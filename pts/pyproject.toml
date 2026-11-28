@@ -1,6 +1,6 @@
 [project]
 name = "PTS"
-version = "26.12.0.dev9"
+version = "26.12.0.dev10"
 description = "Open Targets Pipeline Transformation Stage"
 authors = [{ name = "Open Targets Core Team", email = "devs@opentargets.net" }]
 readme = "README.md"
@@ -62,6 +62,8 @@ explicit = true
 torch = [{ index = "pytorch-cpu" }]
 ot-datamodels = { path = "../datamodels", editable = true }
 cellex = { git = "https://github.com/perslab/CELLEX", rev = "119c7ca" }
+# ds/ppp-2612-2 only: otter fix/http-429-retry, untested so not released.
+opentargets-otter = { url = "https://github.com/opentargets/otter/archive/69554daa698aa1759de0f7cbd52f10205d9b393d.tar.gz" }
 
 [project.scripts]
 pts = "pts.core:main"
