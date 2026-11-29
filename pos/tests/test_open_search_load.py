@@ -1,4 +1,4 @@
-"""open_search_load reads the JSON files under its datasets.yaml input_dir."""
+"""open_search_load reads the JSON files of its index (`pos.opensearch_indices`)."""
 
 import json
 from pathlib import Path
@@ -11,11 +11,10 @@ from pos.tasks import open_search_load
 from pos.tasks.open_search_load import OpenSearchLoad, OpenSearchLoadError, OpenSearchLoadSpec
 
 ROOT = Path(__file__).parents[1]
-DATASETS = ROOT / 'config' / 'datasets.yaml'
 
 
 @pytest.mark.parametrize(
-    ('dataset', 'folder'), [('search_disease', 'export/search_disease'), ('croissant', 'croissant')]
+    ('dataset', 'folder'), [('search_disease', 'search/search_disease'), ('croissant', 'croissant')]
 )
 def test_json_files_come_from_input_dir(tmp_path, dataset, folder):
     data = tmp_path / 'release_data' / folder
@@ -27,21 +26,37 @@ def test_json_files_come_from_input_dir(tmp_path, dataset, folder):
         dataset=dataset,
         json_parent='release_data',
         prefix='platform2612',
-        dataset_config_path=str(DATASETS),
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
     assert task._get_json_files() == [data / 'part-0.json']
 
 
+def test_an_unknown_dataset_is_refused():
+    spec = OpenSearchLoadSpec(name='open_search_load dataset nope', dataset='nope', json_parent='d', prefix='p')
+    with pytest.raises(OpenSearchLoadError, match='nope is not an OpenSearch index'):
+        OpenSearchLoad(spec, MagicMock())
+
+
+@pytest.mark.parametrize(('dataset', 'ids'), [('croissant', ['croissant', 'croissant']), ('search_disease', None)])
+def test_croissant_has_one_fixed_document_id_and_search_datasets_none(tmp_path, dataset, ids):
+    spec = OpenSearchLoadSpec(name=f'open_search_load dataset {dataset}', dataset=dataset, json_parent='d', prefix='p')
+    task = OpenSearchLoad(spec, MagicMock())
+    (tmp_path / 'part.json').write_text('{"a": 1}\n{"a": 2}\n')
+    docs = list(task._generate_data(tmp_path / 'part.json'))
+    if ids is None:
+        assert docs == ['{"a": 1}\n', '{"a": 2}\n']
+    else:
+        assert [d['_id'] for d in docs if isinstance(d, dict)] == ids
+
+
 def test_open_search_load_fails_on_no_json(tmp_path, monkeypatch):
-    (tmp_path / 'release_data' / 'export' / 'search_disease').mkdir(parents=True)
+    (tmp_path / 'release_data' / 'search' / 'search_disease').mkdir(parents=True)
     monkeypatch.setattr(open_search_load, 'connect', lambda host, port: MagicMock())
     spec = OpenSearchLoadSpec(
         name='open_search_load dataset search_disease',
         dataset='search_disease',
         json_parent='release_data',
         prefix='platform2612',
-        dataset_config_path=str(DATASETS),
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
     with pytest.raises(OpenSearchLoadError, match=r'no \.json files'):
@@ -49,7 +64,7 @@ def test_open_search_load_fails_on_no_json(tmp_path, monkeypatch):
 
 
 def test_open_search_load_raises_on_bulk_failures(tmp_path, monkeypatch):
-    data = tmp_path / 'release_data' / 'export' / 'search_disease'
+    data = tmp_path / 'release_data' / 'search' / 'search_disease'
     data.mkdir(parents=True)
     (data / 'part-0.json').write_text('{"id": "a"}\n{"id": "b"}\n{"id": "c"}\n')
     client = MagicMock()
@@ -61,7 +76,6 @@ def test_open_search_load_raises_on_bulk_failures(tmp_path, monkeypatch):
         dataset='search_disease',
         json_parent='release_data',
         prefix='platform2612',
-        dataset_config_path=str(DATASETS),
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
     with pytest.raises(OpenSearchLoadError, match='2 documents failed to index into platform2612_search_disease'):
@@ -69,7 +83,7 @@ def test_open_search_load_raises_on_bulk_failures(tmp_path, monkeypatch):
 
 
 def test_load_restores_refresh_interval_then_refreshes(tmp_path, monkeypatch):
-    data = tmp_path / 'release_data' / 'export' / 'search_disease'
+    data = tmp_path / 'release_data' / 'search' / 'search_disease'
     data.mkdir(parents=True)
     (data / 'part-0.json').write_text('{"id": "a"}\n')
     client = MagicMock()
@@ -81,7 +95,6 @@ def test_load_restores_refresh_interval_then_refreshes(tmp_path, monkeypatch):
         dataset='search_disease',
         json_parent='release_data',
         prefix='platform2612',
-        dataset_config_path=str(DATASETS),
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
     OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]

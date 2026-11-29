@@ -7,12 +7,14 @@ import pytest
 import yaml
 
 from pos.clickhouse_ddl import input_dir, served_views
+from pos.opensearch_indices import indices
 
 ROOT = Path(__file__).parents[1]
-DATASETS = yaml.safe_load((ROOT / 'config' / 'datasets.yaml').read_text())
+#: the OpenSearch loads: the search datasets, derived from their models, and croissant
+OPENSEARCH = {name: {'input_dir': index.input_dir} for name, index in indices().items()}
 #: the ClickHouse loads: the served views, derived from their models
 CLICKHOUSE = {name: {'input_dir': input_dir(model)} for name, model in served_views().items()}
-PTS_PREFIXES = ('output', 'view', 'export')
+PTS_PREFIXES = ('output', 'view', 'search')
 # written by pos itself: the croissant doc by ot_croissant
 POS_WRITTEN = ('croissant',)
 
@@ -50,7 +52,7 @@ PTS_DESTINATIONS = _destinations(yaml.safe_load((_repo_root() / 'pts/config.yaml
 def _inputs(*prefixes: str) -> list[tuple[str, str]]:
     """The (section/dataset, input path) pairs read under the prefixes."""
     pairs = []
-    for section, entries in (('opensearch', DATASETS['opensearch']), ('clickhouse', CLICKHOUSE)):
+    for section, entries in (('opensearch', OPENSEARCH), ('clickhouse', CLICKHOUSE)):
         for name, entry in entries.items():
             path = entry['input_dir']
             if path.split('/')[0] in prefixes:
@@ -67,8 +69,8 @@ def test_destinations_found():
     assert 'output/disease' in PTS_DESTINATIONS
 
 
-def test_datasets_yaml_holds_only_the_opensearch_indices():
-    assert set(DATASETS) == {'opensearch'}
+def test_no_datasets_yaml():
+    assert not (ROOT / 'config' / 'datasets.yaml').exists()
 
 
 @pytest.mark.parametrize(('dataset', 'path'), _inputs('output', 'view'), ids=lambda v: v)
@@ -76,19 +78,19 @@ def test_contract_output_and_view(dataset, path):
     assert _written(path), f'{dataset} reads {path}, which pts/config.yaml does not write'
 
 
-@pytest.mark.parametrize(('dataset', 'path'), _inputs('export'), ids=lambda v: v)
-def test_contract_export(dataset, path):
+@pytest.mark.parametrize(('dataset', 'path'), _inputs('search'), ids=lambda v: v)
+def test_contract_search(dataset, path):
     assert _written(path), f'{dataset} reads {path}, which pts/config.yaml does not write'
 
 
-def test_search_indices_read_export():
-    search = {n: e['input_dir'] for n, e in DATASETS['opensearch'].items() if n != 'croissant'}
+def test_search_indices_read_search():
+    search = {n: e['input_dir'] for n, e in OPENSEARCH.items() if n != 'croissant'}
     assert len(search) == 7
-    assert all(p.startswith('export/') for p in search.values()), search
+    assert search == {n: f'search/{n}' for n in search}
 
 
 def test_every_input_is_accounted_for():
-    for section, entries in (('opensearch', DATASETS['opensearch']), ('clickhouse', CLICKHOUSE)):
+    for section, entries in (('opensearch', OPENSEARCH), ('clickhouse', CLICKHOUSE)):
         for name, entry in entries.items():
             path = entry['input_dir']
             assert path.split('/')[0] in PTS_PREFIXES or path.startswith(POS_WRITTEN), f'{section}/{name}: {path}'
