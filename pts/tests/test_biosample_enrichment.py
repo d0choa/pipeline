@@ -17,6 +17,7 @@ from pts.transformers.biosample_enrichment import (
     biosample_sources,
     gene_covariates,
     gwas_studies,
+    mean_expression,
     specificity_matrix,
 )
 from pts.transformers.enrichment.load_cellect_ldsc import load_cellect_ldsc
@@ -37,6 +38,7 @@ def _target(n: int = N_GENES) -> pl.DataFrame:
     starts = np.r_[np.arange(half), np.arange(n - half)] * 50_000 + 1_000
     rng = np.random.default_rng(3)
     lengths = rng.integers(1_000, 200_000, size=n)
+    loeufs = rng.uniform(0.1, 1.8, size=n)
     return pl.DataFrame({
         'id': [f'ENSG{i:011d}' for i in range(n)],
         'biotype': ['protein_coding'] * (n - 10) + ['lncRNA'] * 10,
@@ -45,11 +47,21 @@ def _target(n: int = N_GENES) -> pl.DataFrame:
             {'chromosome': '1' if i < half else '2', 'start': int(s), 'end': int(s + ln), 'strand': 1}
             for i, (s, ln) in enumerate(zip(starts, lengths, strict=True))
         ],
+        'constraint': [
+            [{'constraintType': 'mis', 'oeUpper': 0.5}]
+            if i % 20 == 0
+            else [
+                {'constraintType': 'mis', 'oeUpper': 0.8},
+                {'constraintType': 'lof', 'oeUpper': None if i % 15 == 0 else float(loeufs[i])},
+            ]
+            for i in range(n)
+        ],
     })
 
 
 def _baseline_expression(genes: list[str], rng: np.random.Generator) -> tuple[pl.DataFrame, np.ndarray]:
     specificity = rng.beta(0.3, 3.0, size=(len(genes), len(TISSUES)))
+    tissue_medians = rng.lognormal(mean=1.0, sigma=0.8, size=(len(genes), len(TISSUES)))
     rows = [
         {
             'targetId': gene,
@@ -58,6 +70,7 @@ def _baseline_expression(genes: list[str], rng: np.random.Generator) -> tuple[pl
             'celltypeBiosampleId': None,
             'tissueBiosampleFromSource': f'{tissue} source',
             'celltypeBiosampleFromSource': None,
+            'median': float(tissue_medians[g, t]),
             'specificity_score': float(specificity[g, t]),
         }
         for g, gene in enumerate(genes)
@@ -72,6 +85,7 @@ def _baseline_expression(genes: list[str], rng: np.random.Generator) -> tuple[pl
             'celltypeBiosampleId': None,
             'tissueBiosampleFromSource': 'X',
             'celltypeBiosampleFromSource': None,
+            'median': 10.0,
             'specificity_score': 1.0,
         },
         {
@@ -81,14 +95,16 @@ def _baseline_expression(genes: list[str], rng: np.random.Generator) -> tuple[pl
             'celltypeBiosampleId': 'CL_1',
             'tissueBiosampleFromSource': 'A pair',
             'celltypeBiosampleFromSource': 'CL 1',
+            'median': 10.0,
             'specificity_score': 1.0,
         },
     ]
     # a repeated gene and tissue, as several source ids mapping to one target produce
     rows.append(rows[0])
     # tabula_sapiens: cell types on their own, and CL_1 profiled in every tissue, each pair with its
-    # tissue's specificity, so UBERON_HOT|CL_1 carries the planted signal
+    # tissue's specificity and median expression, so UBERON_HOT|CL_1 carries the planted signal
     cell_specificity = rng.beta(0.3, 3.0, size=(len(genes), len(CELLTYPES)))
+    cell_medians = rng.lognormal(mean=1.0, sigma=0.8, size=(len(genes), len(CELLTYPES)))
     rows += [
         {
             'targetId': gene,
@@ -97,6 +113,7 @@ def _baseline_expression(genes: list[str], rng: np.random.Generator) -> tuple[pl
             'celltypeBiosampleId': celltype,
             'tissueBiosampleFromSource': None,
             'celltypeBiosampleFromSource': f'{celltype} cell',
+            'median': float(cell_medians[g, c]),
             'specificity_score': float(cell_specificity[g, c]),
         }
         for g, gene in enumerate(genes)
@@ -110,6 +127,7 @@ def _baseline_expression(genes: list[str], rng: np.random.Generator) -> tuple[pl
             'celltypeBiosampleId': 'CL_1',
             'tissueBiosampleFromSource': f'{tissue} organ',
             'celltypeBiosampleFromSource': 'CL_1 cell',
+            'median': float(tissue_medians[g, t]),
             'specificity_score': float(specificity[g, t]),
         }
         for g, gene in enumerate(genes)
@@ -480,3 +498,94 @@ def test_cellect_ldsc_results_join_the_regression_for_released_studies(cellect) 
     assert loaded.height == 3
     report = validation_report(cellect['out'], BiosampleEnrichment)
     assert report.is_empty(), format_report(report)
+
+
+def test_gene_covariates_extract_loeuf_constraint() -> None:
+    target = pl.DataFrame({
+        'id': ['g_lof', 'g_mis_only', 'g_null', 'g_empty'],
+        'biotype': ['protein_coding'] * 4,
+        'tss': [100, 200, 300, 400],
+        'genomicLocation': [
+            {'chromosome': '1', 'start': 100, 'end': 500, 'strand': 1},
+            {'chromosome': '1', 'start': 200, 'end': 600, 'strand': 1},
+            {'chromosome': '1', 'start': 300, 'end': 700, 'strand': 1},
+            {'chromosome': '1', 'start': 400, 'end': 800, 'strand': 1},
+        ],
+        'constraint': [
+            [{'constraintType': 'mis', 'oeUpper': 0.9}, {'constraintType': 'lof', 'oeUpper': 0.35}],
+            [{'constraintType': 'mis', 'oeUpper': 0.4}],
+            [{'constraintType': 'lof', 'oeUpper': None}],
+            [],
+        ],
+    })
+    cov = gene_covariates(target.lazy(), density_window=1_000).sort('geneId')
+    assert dict(cov.select('geneId', 'loeuf').iter_rows()) == {
+        'g_empty': None,
+        'g_lof': pytest.approx(0.35),
+        'g_mis_only': None,
+        'g_null': None,
+    }
+
+
+def test_mean_expression_averages_across_panel_including_null_specificity() -> None:
+    expression = pl.DataFrame(
+        {
+            'targetId': ['g1', 'g1', 'g1', 'g2'],
+            'datasourceId': ['gtex'] * 4,
+            'tissueBiosampleId': ['U1', 'U1', 'U2', 'U1'],
+            'celltypeBiosampleId': [None, None, None, None],
+            'median': [3.0, 3.0, 5.0, 7.0],
+            'specificity_score': [0.5, 0.5, None, None],
+        },
+        schema_overrides={'celltypeBiosampleId': pl.String},
+    )
+    out = mean_expression(expression.lazy(), Panel('gtex', 'tissue'), n_biosamples=2).sort('geneId')
+    assert out['geneId'].to_list() == ['g1', 'g2']
+    np.testing.assert_allclose(out['logMeanExpression'].to_numpy(), np.log1p([(3.0 + 5.0) / 2, 7.0 / 2]))
+
+
+def test_global_specificity_and_expression_confounders_do_not_produce_enrichment(tmp_path: Path) -> None:
+    rng = np.random.default_rng(19)
+    n = 300
+    target = _target(n)
+    genes = target['id'].to_list()
+    coding = genes[:-10]
+    # Plant a strong gene-level baseline offset shared across all tissues + random per-tissue noise:
+    # the top shared genes have high specificity everywhere and high expression.
+    shared_gene_offset = rng.uniform(0.0, 0.8, size=len(coding))
+    spec = np.clip(shared_gene_offset[:, None] + rng.normal(0.0, 0.08, size=(len(coding), len(TISSUES))), 0.0, 1.0)
+    medians = np.exp(3.0 * shared_gene_offset) - 1.0
+    rows = [
+        {
+            'targetId': gene,
+            'datasourceId': 'gtex',
+            'tissueBiosampleId': tissue,
+            'celltypeBiosampleId': None,
+            'tissueBiosampleFromSource': f'{tissue} source',
+            'celltypeBiosampleFromSource': None,
+            'median': float(medians[g]),
+            'specificity_score': float(spec[g, t]),
+        }
+        for g, gene in enumerate(coding)
+        for t, tissue in enumerate(TISSUES)
+    ]
+    # Study prioritises genes strictly by the global shared offset, with no tissue preference
+    top = np.argsort(-shared_gene_offset)[:50]
+    l2g = pl.DataFrame({
+        'credibleSetId': [f'cs{i}' for i in range(len(top))],
+        'geneId': [coding[g] for g in top],
+        'score': [0.8] * len(top),
+    })
+    cs = published_credible_set(*[{'id': f'cs{i}', 'studyId': 'GCST_CONF'} for i in range(len(top))])
+    study = pl.DataFrame({'studyId': ['GCST_CONF'], 'studyType': ['gwas'], 'diseaseIds': [['EFO_CONF']]})
+    source = {
+        'l2g_prediction': _write(l2g, tmp_path / 'l2g'),
+        'credible_set': _write(cs, tmp_path / 'cs'),
+        'study': _write(study, tmp_path / 'study'),
+        'target': _write(target, tmp_path / 'target'),
+        'baseline_expression': _write(pl.DataFrame(rows, infer_schema_length=None), tmp_path / 'be'),
+    }
+    out_dir = str(tmp_path / 'out')
+    biosample_enrichment(source, out_dir, {'panels': [{'datasourceId': 'gtex', 'biosampleType': 'tissue'}]}, None)
+    out = pl.read_parquet(f'{out_dir}/*.parquet')
+    assert out['pValue'].min() > 0.05 / len(TISSUES)

@@ -1,7 +1,8 @@
 """Biosample enrichment dataset generation.
 
 For each GWAS study and each tissue or cell type in a specificity panel, tests whether the genes
-L2G prioritises are more specific to that biosample than gene length and gene density explain.
+L2G prioritises are more specific to that biosample than gene length, TSS density, evolutionary
+constraint (LOEUF), mean panel specificity, and log mean panel expression explain.
 The regression itself is in `pts.transformers.enrichment.regression`. Precomputed results of
 other approaches (`pts.transformers.enrichment.load_cellect_ldsc`) are added to the same dataset.
 """
@@ -149,20 +150,20 @@ class Settings:
 
 
 def gene_covariates(target: pl.LazyFrame, density_window: int) -> pl.DataFrame:
-    """Gene length, TSS density and position per gene, for every gene with a usable location.
+    """Gene length, TSS density, LOEUF constraint and position per gene, for every gene with a usable location.
 
-    Long genes in gene-poor regions are more often both GWAS hits and tissue specific, so these
-    are adjusted for to stop that alone looking like enrichment.
+    Long genes in gene-poor regions and constrained genes are more often both GWAS/L2G hits and
+    biosample specific, so these are adjusted for to stop that alone looking like enrichment.
 
     The TSS is the target's own or, where it has none, the strand-aware end of its location
     (`tss_lut`).
 
     Args:
-        target: the target index, with `id`, `biotype`, `tss` and `genomicLocation`.
+        target: the target index, with `id`, `biotype`, `tss`, `genomicLocation`, and optionally `constraint`.
         density_window: half-width, in base pairs, of the window around each TSS.
 
     Returns:
-        `geneId`, `biotype`, `chromosome`, `tss`, `logLength` and `density`, one row per gene.
+        `geneId`, `biotype`, `chromosome`, `tss`, `logLength`, `density` and `loeuf`, one row per gene.
     """
     genes = (
         target
@@ -180,6 +181,19 @@ def gene_covariates(target: pl.LazyFrame, density_window: int) -> pl.DataFrame:
         .sort('geneId')
         .collect()
     )
+    if 'constraint' in target.collect_schema().names():
+        loeuf = (
+            target
+            .select(pl.col('id').alias('geneId'), 'constraint')
+            .explode('constraint')
+            .filter(pl.col('constraint').struct.field('constraintType') == 'lof')
+            .select('geneId', pl.col('constraint').struct.field('oeUpper').cast(pl.Float64).alias('loeuf'))
+            .unique('geneId', keep='first')
+            .collect()
+        )
+        genes = genes.join(loeuf, on='geneId', how='left')
+    else:
+        genes = genes.with_columns(pl.lit(None, pl.Float64).alias('loeuf'))
     # TSSs within the window, the gene's own included, counting every biotype: any gene adds to
     # how crowded a region is
     density = np.empty(genes.height, dtype=np.int64)
@@ -290,6 +304,35 @@ def specificity_matrix(baseline_expression: pl.LazyFrame, panel: Panel) -> pl.Da
     return wide.select('geneId', *biosamples).sort('geneId')
 
 
+def mean_expression(baseline_expression: pl.LazyFrame, panel: Panel, n_biosamples: int) -> pl.DataFrame:
+    """Log1p mean median expression per gene across a panel's biosamples.
+
+    Includes rows whose `specificity_score` is null so constitutively expressed genes retain their
+    expression level.
+
+    Args:
+        baseline_expression: the baseline expression dataset.
+        panel: the panel to read.
+        n_biosamples: number of biosamples in the panel denominator.
+
+    Returns:
+        `geneId` and `logMeanExpression`, one row per gene present in the panel.
+    """
+    if 'median' not in baseline_expression.collect_schema().names() or n_biosamples <= 0:
+        return pl.DataFrame(schema={'geneId': pl.String, 'logMeanExpression': pl.Float64})
+    columns = _panel_columns(panel.biosample_type)
+    return (
+        baseline_expression
+        .filter(pl.col('datasourceId') == panel.datasource_id, columns.rows)
+        .group_by(pl.col('targetId').alias('geneId'), columns.key.alias('biosampleKey'))
+        .agg(pl.col('median').max().cast(pl.Float64))
+        .group_by('geneId')
+        .agg((pl.col('median').fill_null(0.0).sum() / n_biosamples).log1p().alias('logMeanExpression'))
+        .sort('geneId')
+        .collect()
+    )
+
+
 def biosample_sources(baseline_expression: pl.LazyFrame, panel: Panel) -> pl.DataFrame:
     """The released ids and source name of each biosample in a panel.
 
@@ -331,6 +374,7 @@ def score_panel(
     covariates: pl.DataFrame,
     settings: Settings,
     *,
+    expression: pl.DataFrame | None = None,
     max_bytes: int = regression.DEFAULT_MAX_BYTES,
 ) -> pl.DataFrame:
     """Fit every unit against every biosample of one panel.
@@ -340,6 +384,7 @@ def score_panel(
         specificity: the panel, from `specificity_matrix`.
         covariates: per-gene covariates, from `gene_covariates`.
         settings: for the standard errors and their region window.
+        expression: optional `geneId` and `logMeanExpression` from `mean_expression`.
         max_bytes: passed to `regression.enrichment`.
 
     Returns:
@@ -347,10 +392,21 @@ def score_panel(
         the universe has no rows.
     """
     # L2G only scores protein-coding genes; any other gene could never be prioritised
+    universe = covariates.filter(pl.col('biotype') == 'protein_coding').join(specificity, on='geneId')
+    if expression is not None:
+        universe = universe.join(expression, on='geneId', how='left')
+    else:
+        universe = universe.with_columns(pl.lit(0.0, pl.Float64).alias('logMeanExpression'))
+    if 'loeuf' not in universe.columns:
+        universe = universe.with_columns(pl.lit(None, pl.Float64).alias('loeuf'))
+    loeuf_median = universe['loeuf'].median()
+    loeuf_fill = float(loeuf_median) if isinstance(loeuf_median, (int, float)) else 0.0
     universe = (
-        covariates
-        .filter(pl.col('biotype') == 'protein_coding')
-        .join(specificity, on='geneId')
+        universe
+        .with_columns(
+            pl.col('logMeanExpression').fill_null(0.0),
+            pl.col('loeuf').fill_null(loeuf_fill),
+        )
         .sort('geneId')
         .with_row_index('geneIndex')
     )
@@ -366,9 +422,16 @@ def score_panel(
     unit_index = cells.select('unitId', 'unitIndex').unique()
     logger.info(f'{unit_index.height} units with at least one scored gene')
 
+    predictors = universe.select(biosamples).fill_null(0.0).to_numpy().astype(np.float64)
+    mean_specificity = predictors.mean(axis=1)
+    covariate_matrix = np.column_stack([
+        universe.select('logLength', 'density', 'loeuf', 'logMeanExpression').to_numpy().astype(np.float64),
+        mean_specificity,
+    ])
+
     results = regression.enrichment(
-        universe.select('logLength', 'density').to_numpy().astype(np.float64),
-        universe.select(biosamples).fill_null(0.0).to_numpy().astype(np.float64),
+        covariate_matrix,
+        predictors,
         regression.Outcomes(
             genes=cells['geneIndex'].to_numpy(),
             units=cells['unitIndex'].to_numpy(),
@@ -436,7 +499,9 @@ def biosample_enrichment(
     results = []
     for panel in options.panels:
         logger.info(f'scoring panel {panel}')
-        fitted = score_panel(scores, specificity_matrix(baseline_expression, panel), covariates, options)
+        specificity = specificity_matrix(baseline_expression, panel)
+        panel_expression = mean_expression(baseline_expression, panel, len(specificity.columns) - 1)
+        fitted = score_panel(scores, specificity, covariates, options, expression=panel_expression)
         results.append(
             fitted
             .join(labels, on='unitId')

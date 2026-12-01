@@ -144,3 +144,15 @@ def test_standardise_centres_and_scales_columns_and_only_centres_a_constant_one(
     np.testing.assert_allclose(out.mean(0), 0.0, atol=1e-12)
     np.testing.assert_allclose(out[:, 0].std(), 1.0)
     np.testing.assert_array_equal(out[:, 1], 0.0)
+
+
+def test_enrichment_ignores_constant_covariate_columns(data) -> None:
+    genes, units = np.nonzero(data['y'])
+    outcomes = regression.Outcomes(genes, units, data['y'][genes, units], N_UNITS)
+    base_cov = data['c'][:, 1:]
+    with_const = np.column_stack([base_cov, np.full(N_GENES, 3.5), np.zeros(N_GENES)])
+    expected = list(regression.enrichment(base_cov, data['x'], outcomes, 'region', data['labels']))[0]
+    actual = list(regression.enrichment(with_const, data['x'], outcomes, 'region', data['labels']))[0]
+    np.testing.assert_allclose(actual.beta, expected.beta, rtol=1e-12)
+    np.testing.assert_allclose(actual.standard_error, expected.standard_error, rtol=1e-12)
+    np.testing.assert_allclose(actual.p_value, expected.p_value, rtol=1e-12)

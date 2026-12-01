@@ -297,8 +297,13 @@ def enrichment(
     """
     n_genes = predictors.shape[0]
     clusters = None if regions is None else Clusters.from_labels(regions)
+    # Drop constant covariates before QR: qr() gives an arbitrary orthonormal column for a zero column.
+    varying = covariates[:, covariates.std(0) > 0] if covariates.shape[1] else covariates
+    design_covariates = (
+        np.column_stack([np.ones(n_genes), standardise(varying)]) if varying.shape[1] else np.ones((n_genes, 1))
+    )
     design = Design(
-        np.column_stack([np.ones(n_genes), standardise(covariates)]),
+        design_covariates,
         predictors,
         standard_errors,
         clusters,
