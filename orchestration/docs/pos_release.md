@@ -91,8 +91,9 @@ gcloud secrets add-iam-policy-binding pos-aws-credentials --project open-targets
 
 ### Hugging Face bot and tokens (prod, apply when publishing is approved)
 
-The pos `huggingface` step writes with a bot account, one token per product. The `release` DAG does
-not run the step yet; until it does, run it by hand (`pos/AGENTS.md`, Hugging Face).
+The pos `huggingface` step writes with a bot account, one token per product. The `release` DAG mounts
+the product's secret (`huggingface_secrets` in `release.yaml`) at `huggingface_token_path` and sets
+`HF_TOKEN_PATH` to it; by hand, set `HF_TOKEN` (`pos/AGENTS.md`, Hugging Face).
 
 Until the bot exists, the step uses the existing secret `hfhub-key` (the token the gentropy cluster
 mounts as `HF_TOKEN`) for both products. It needs write access to the four `locus_to_gene` repos
@@ -274,8 +275,11 @@ The unified pipeline triggers this DAG at the end when `release_candidate: true`
 
 DAG `release`, params `release_uri` and `scratch` (default false). It reads the
 hand-off, restores the disks from the snapshots and runs the hand-off's own pos image:
-`tarballs`, `gcs_sync`, `aws_sync`, `bigquery`, then the manifest last. `aws_sync` is
-skipped in scratch mode and for PPP; `bigquery` is skipped for PPP.
+`tarballs`, `gcs_sync`, `aws_sync`, `bigquery`, `huggingface` (after both syncs), then the
+manifest last. `aws_sync` is skipped in scratch mode and for PPP; `bigquery` is skipped for PPP;
+`huggingface` is skipped when the candidate's `pos_version` is older than
+`huggingface_min_pos_version`. In scratch mode `huggingface` publishes to the private
+`*_scratch` repos.
 
 `scratch=true` requires the candidate's `pos_version` >= `26.12.0rc6` and writes only to:
 
