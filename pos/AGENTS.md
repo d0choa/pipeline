@@ -37,7 +37,7 @@ datasets) from it. A task with `products: [...]` runs only for those products.
 | `gcs_sync` | `<release_uri>` to the public release bucket, except `view/` | |
 | `aws_sync` | rclone to S3, without `view/` (Platform only) | `AWS_SHARED_CREDENTIALS_FILE` |
 | `ftp_sync` | manual, from a workstation: `uv run pos -s ftp_sync -r <release_uri>`; over SSH to the EBI cluster, where `gcloud` runs; leaves out `view/` and `excluded/` (Platform only) | SSH key for `$USER` (unset in a container, so paramiko would log in as root) |
-| `huggingface` | after `gcs_sync` and `aws_sync`: publishes the run's L2G model to the product's Hugging Face repo, on a version branch that is validated, then on `main` with a release tag (see Hugging Face) | `HF_TOKEN` or `HF_TOKEN_PATH`: the bot token with write access to the product's repo |
+| `huggingface` | after `gcs_sync` and `aws_sync`: publishes the run's L2G model to `opentargets/locus_to_gene`: a version branch, checked, then `main` and a release tag (Platform only; see Hugging Face) | `HF_TOKEN` or `HF_TOKEN_PATH`: the bot token with write access to the repo |
 | `publish_manifest` | last, after every other step: copies `<release_uri>/manifest.json` to the release bucket and S3 (S3 Platform only) | `AWS_SHARED_CREDENTIALS_FILE` |
 | `scratch_cleanup` | scratch mode only: drops the scratch BigQuery datasets (Platform only; for PPP it does nothing and exits 0) | BigQuery access |
 
@@ -108,27 +108,48 @@ cd pos && uv run pos-ddl --all --product ppp
 
 ## Hugging Face
 
-The `huggingface` step publishes the L2G model of a run to the Hub repo of its product
-(`repos:` in the step; `scratch_repos:` in scratch mode). Two tasks, a plan file between them:
+The `huggingface` step publishes the L2G model of a Platform run to the Hub repo in `repos:`
+(`scratch_repos:` in scratch mode); PPP models are not published. Its one task,
+`huggingface_publish`, works in phases:
 
-- `huggingface_publish` copies the run files named in `files:` (a path without a suffix is a
-  directory holding one parquet file), renders `config.json`, `requirements.txt` and the card
-  from the model's asset directory, and compares them with `main`:
-  - `main` holds other files: it deletes the release's leftover branches (`26.12`, `26.12.N`),
-    creates a version branch from `main` and commits the files to it. `validate()` checks the
-    branch holds exactly them (LFS sha256, git blob id).
-  - `main` already holds them: no commit; `tag` if no tag of the release points at `main`,
-    `noop` if one does.
-- `huggingface_release` replays the files onto `main` (refused if `main` moved since the branch
-  was cut), checks `main` equals the validated branch, deletes the branch and tags `main`.
-  `validate()` checks the tag is `main`'s head and holds the files.
+1. **Gather** reads the repo: the `main` commit and its files, the branches, and the release's tags.
+2. **Build** copies the run files named in `files:` (a path without a suffix is a directory holding
+   one parquet file) and renders `config.json`, `requirements.txt` and the card from the model's asset
+   directory. It fails before any Hub write when an input is missing.
+3. **Plan** decides what the repo needs, without reading or writing anything (`make_plan`). The action
+   is `noop` when `main` holds the files and a tag of the release points at it, `tag` when `main`
+   holds them untagged, and `publish` otherwise.
+4. **Execute** deletes the release's leftover branches, then for `publish` creates a version branch
+   from `main`, commits the files to it, checks the branch holds them, commits the same files onto
+   `main` (refused when `main` moved), and tags that commit. The version branch is deleted on every
+   outcome.
+5. **Validate** checks the tag exists and points at the commit the task tagged.
 
-Versions come from tags alone: the first publish of a release is `26.12`, the next `26.12.1`.
-A failed validation leaves the branch for inspection and no tag; the next run deletes it.
+Versions come from tags alone: the first publish of a release is `26.12`, the next `26.12.1`. A
+release adds or overwrites its own files and leaves every other file on `main` as it is.
 
-The asset directory (`config/huggingface/locus_to_gene/`) holds `model.yaml`, the facts the card
-and `config.json` state (`pos.huggingface.ModelAsset`), and the Jinja card template. The card
-states only what the run's files show; the exact values live in `config.json` and `metrics.json`.
+Every Hub call is retried under the step's `retry:` policy (`pos.retry.RetryPolicy`): timeouts,
+dropped connections, 408, 429 and 5xx answers are retried with jittered exponential waits, honouring
+`Retry-After`; other errors fail at once. `pos.retry` is generic: a classifier next to a service's
+code decides what is transient for it.
+
+A write that reached the Hub before its reply was lost counts once: branches and tags are created
+with `exist_ok`, deleting a branch that is already gone is done, and a commit refused because the
+branch moved is accepted when the branch head sits on the expected parent and holds exactly the
+release's files. Anyone else's change fails the step.
+
+The engine (`pos.huggingface`) knows no particular model. A model's asset directory
+(`config/huggingface/locus_to_gene/`) holds `model.yaml`, which names its renderer and the model and
+states the facts the renderer needs, and the renderer's templates. The renderer
+(`pos.huggingface.renderers`, here `l2g`) turns the files copied from the run into the generated
+files: `config.json`, `requirements.txt` and the card. Another model adds an asset directory and a
+step entry, and a renderer only when its run files or card differ. The card states only what the
+run's files show; the exact values live in `config.json` and `metrics.json`.
+
+The card's usage example is `usage.py` in the asset directory, included verbatim with its
+`REPO_ID` line set to the repo published to. It needs the model's libraries, which pos does not
+install, so pts runs it (`pts/tests/test_l2g_usage_snippet.py`) against a model pts trains and checks
+it reproduces pts's scores. A pos test keeps `model.yaml`'s pinned libraries equal to `pts/uv.lock`.
 
 ```sh
 cd pos && HF_TOKEN=... uv run pos -s huggingface -r gs://open-targets-pipeline-runs/<prefix>/platform-2612-3
@@ -147,8 +168,7 @@ destinations, for test runs that must not touch the public release:
 - `release_gcs_bucket` becomes `gs://open-targets-pos-scratch/<product>`; BigQuery
   goes to `open-targets-eu-dev`, datasets `platform_scratch` and
   `platform_scratch_staging` (`SCRATCH_PRODUCTS` in `src/pos/run.py`).
-- `huggingface` publishes to the private `opentargets/locus_to_gene_scratch` (Platform) or
-  `opentargets/locus_to_gene_ppp_scratch` (PPP).
+- `huggingface` publishes to the private `opentargets/locus_to_gene_scratch`.
 - There is no FTP or AWS address: `aws_sync`, `ftp_sync` and the S3 copy in
   `publish_manifest` are `scratch: skip`, and `aws_sync` and `ftp_sync` refuse to run.
 - `scratch_cleanup` (`scratch: only`) drops the scratch datasets; it refuses any
@@ -174,7 +194,7 @@ destinations, for test runs that must not touch the public release:
   `/app/config/clickhouse/`. Extract them and write them to the ClickHouse data disk
   root before starting ClickHouse, so `tarballs` contains them.
 - **Secrets:** `AWS_SHARED_CREDENTIALS_FILE` for `aws_sync` and `publish_manifest`, and
-  `HF_TOKEN_PATH` (the product's Hugging Face bot token) for `huggingface`, each as a file mount
+  `HF_TOKEN_PATH` (the Hugging Face bot token) for `huggingface`, each as a file mount
   from Secret Manager; the service account reads the secret for the mount.
 - **Exit code:** non-zero on failure.
 - **Outputs:**
@@ -183,7 +203,7 @@ destinations, for test runs that must not touch the public release:
   - `tarballs`: `<release_uri>/disk_images/`.
   - `gcs_sync`: the release bucket.
   - `aws_sync`: S3.
-  - `huggingface`: the product's Hugging Face repo: `main` and a release tag.
+  - `huggingface`: `opentargets/locus_to_gene`: `main` and a release tag.
   - `bigquery`: BigQuery.
   - `publish_manifest`: the manifest in the release bucket and S3; in scratch mode, the
     scratch bucket only.
