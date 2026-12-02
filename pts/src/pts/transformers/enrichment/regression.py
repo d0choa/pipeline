@@ -24,6 +24,96 @@ _NO_VARIANCE = 1e-10
 """Residual sum of squares, relative to the predictor's own, below which it counts as zero."""
 
 StandardErrors = Literal['region', 'gene', 'classical']
+ConditionalStatus = Literal['independent', 'indistinguishable', 'explained']
+
+
+@dataclass(frozen=True)
+class ConditionalHit:
+    """Conditional classification and statistics for one marginally significant (unit, biosample) pair."""
+
+    unit: int
+    biosample: int
+    status: ConditionalStatus
+    round: int | None
+    beta: float
+    standard_error: float
+    p_value: float
+    lead_biosample: int
+    reverse_p_value: float | None
+
+
+def _cluster_or_gene_se(
+    x_star: np.ndarray,
+    residuals: np.ndarray,
+    sxx: np.ndarray,
+    standard_errors: StandardErrors,
+    clusters: Clusters | None,
+    df: int,
+) -> np.ndarray:
+    """Standard errors for pre-residualised predictors `x_star` (G x m) and residuals `residuals` (G x m)."""
+    if standard_errors == 'classical':
+        rss = np.maximum((residuals**2).sum(0), 0.0)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            return np.where(sxx > 0, np.sqrt(rss / df / sxx), np.nan)
+    prod = x_star * residuals
+    noise = (clusters.sum(prod) ** 2).sum(0) if clusters is not None else (prod**2).sum(0)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return np.where(sxx > 0, np.sqrt(np.maximum(noise, 0.0)) / sxx, np.nan)
+
+
+def _conditional_fit_given_basis(
+    y_tilde: np.ndarray,
+    x_cand_tilde: np.ndarray,
+    q_cond: np.ndarray,
+    orig_x2_cand: np.ndarray,
+    standard_errors: StandardErrors,
+    clusters: Clusters | None,
+    base_p: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Fit `y_tilde` on each column of `x_cand_tilde`, additionally conditioning on orthonormal `q_cond`."""
+    y_star = y_tilde - q_cond @ (q_cond.T @ y_tilde)
+    x_star = x_cand_tilde - q_cond @ (q_cond.T @ x_cand_tilde)
+    sxx_raw = (x_star**2).sum(0)
+    sxx = np.where(sxx_raw > _NO_VARIANCE * orig_x2_cand, sxx_raw, 0.0)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        beta = np.where(sxx > 0, (x_star.T @ y_star) / sxx, np.nan)
+    residuals = y_star[:, None] - x_star * np.nan_to_num(beta)[None, :]
+    df = y_tilde.shape[0] - (base_p + q_cond.shape[1]) - 1
+    se = np.where(np.isnan(beta), np.nan, _cluster_or_gene_se(x_star, residuals, sxx, standard_errors, clusters, df))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        z = beta / se
+    z = np.where(np.isfinite(z), z, np.nan)
+    return beta, se, z, upper_tail_p(z), sxx
+
+
+def _conditional_fit_pairwise(
+    y_tilde: np.ndarray,
+    x_target_tilde: np.ndarray,
+    x_cond_tilde: np.ndarray,
+    orig_x2_target: np.ndarray,
+    standard_errors: StandardErrors,
+    clusters: Clusters | None,
+    base_p: int,
+) -> np.ndarray:
+    """Vectorized 1-vs-1 reverse conditional fits of `x_target_tilde[:, j]` given `x_cond_tilde[:, j]`."""
+    c_norm = np.linalg.norm(x_cond_tilde, axis=0)
+    q_col = x_cond_tilde / np.where(c_norm > 0, c_norm, 1.0)
+    has_cond = c_norm > 0
+    x_star = np.where(
+        has_cond[None, :], x_target_tilde - q_col * (q_col * x_target_tilde).sum(0)[None, :], x_target_tilde
+    )
+    y_star = np.where(has_cond[None, :], y_tilde[:, None] - q_col * (q_col.T @ y_tilde)[None, :], y_tilde[:, None])
+    sxx_raw = (x_star**2).sum(0)
+    sxx = np.where(sxx_raw > _NO_VARIANCE * orig_x2_target, sxx_raw, 0.0)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        beta = np.where(sxx > 0, (y_star * x_star).sum(0) / sxx, np.nan)
+    residuals = y_star - x_star * np.nan_to_num(beta)[None, :]
+    df = y_tilde.shape[0] - (base_p + 1) - 1
+    se = np.where(np.isnan(beta), np.nan, _cluster_or_gene_se(x_star, residuals, sxx, standard_errors, clusters, df))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        z = beta / se
+    z = np.where(np.isfinite(z), z, np.nan)
+    return upper_tail_p(z)
 
 
 def residualise(covariates: np.ndarray, matrix: np.ndarray) -> np.ndarray:
@@ -152,8 +242,10 @@ class Design:
         self._xr = residualise(covariates, predictors)
         # a predictor the covariates explain leaves rounding noise, not zero; treat it as none
         sxx = (self._xr**2).sum(0)
-        self._sxx = np.where(sxx > _NO_VARIANCE * (predictors**2).sum(0), sxx, 0.0)
-        self._df = covariates.shape[0] - covariates.shape[1] - 1
+        self._orig_x2 = (predictors**2).sum(0)
+        self._sxx = np.where(sxx > _NO_VARIANCE * self._orig_x2, sxx, 0.0)
+        self._base_p = covariates.shape[1]
+        self._df = covariates.shape[0] - self._base_p - 1
         self._clusters = clusters if standard_errors == 'region' else None
         if self._clusters is not None:
             # per-region totals that `_noise_by_region` reuses for every unit
@@ -226,6 +318,164 @@ class Design:
             noise[start:stop] = (scores**2).sum(0)
         return noise
 
+    def conditional_unit(
+        self,
+        unit: int,
+        y: np.ndarray,
+        sig_indices: np.ndarray,
+        marg_beta: np.ndarray,
+        marg_se: np.ndarray,
+        marg_p: np.ndarray,
+        alpha: float,
+        *,
+        max_steps: int = 20,
+    ) -> list[ConditionalHit]:
+        """Run forward stepwise selection and reverse pairwise checks over one unit's significant biosamples.
+
+        Reuses `self._q`, `self._xr`, and `self._clusters` via Frisch-Waugh-Lovell rather than
+        rebuilding the full covariate design at every step.
+
+        Args:
+            unit: global unit index for the returned `ConditionalHit` records.
+            y: genes outcome vector for this unit.
+            sig_indices: indices of marginally significant biosamples (`marg_p < alpha`).
+            marg_beta: marginal slopes (length biosamples).
+            marg_se: marginal standard errors (length biosamples).
+            marg_p: marginal p-values (length biosamples).
+            alpha: one-sided significance threshold for selecting and retaining conditional leads.
+            max_steps: maximum number of forward stepwise leads to select.
+
+        Returns:
+            One `ConditionalHit` per biosample in `sig_indices`.
+        """
+        if len(sig_indices) == 0:
+            return []
+        marg_z = np.where(marg_se[sig_indices] > 0, marg_beta[sig_indices] / marg_se[sig_indices], -np.inf)
+        # Deterministic ordering: lowest p-value first, breaking float64 underflow ties by highest z.
+        order = np.lexsort((-marg_z, marg_p[sig_indices]))
+        sig = sig_indices[order]
+        if len(sig) == 1:
+            b = int(sig[0])
+            return [
+                ConditionalHit(
+                    unit=unit,
+                    biosample=b,
+                    status='independent',
+                    round=1,
+                    beta=float(marg_beta[b]),
+                    standard_error=float(marg_se[b]),
+                    p_value=float(marg_p[b]),
+                    lead_biosample=b,
+                    reverse_p_value=None,
+                )
+            ]
+
+        y_tilde = y - self._q @ (self._q.T @ y)
+        u = self._xr[:, sig]
+        orig_x2 = self._orig_x2[sig]
+        k = len(sig)
+
+        leads_local = [0]
+        lead_stats: dict[int, tuple[int, float, float, float]] = {
+            0: (1, float(marg_beta[sig[0]]), float(marg_se[sig[0]]), float(marg_p[sig[0]]))
+        }
+        v0 = u[:, 0]
+        q_cond = (v0 / np.linalg.norm(v0))[:, None]
+
+        for step in range(2, min(max_steps, k) + 1):
+            rem = [i for i in range(k) if i not in leads_local]
+            if not rem:
+                break
+            beta_r, se_r, z_r, p_r, _ = _conditional_fit_given_basis(
+                y_tilde, u[:, rem], q_cond, orig_x2[rem], self.standard_errors, self._clusters, self._base_p
+            )
+            passing = np.flatnonzero(np.isfinite(p_r) & (p_r < alpha))
+            if len(passing) == 0:
+                break
+            best_pos = int(passing[np.argmax(z_r[passing])])
+            chosen = rem[best_pos]
+            leads_local.append(chosen)
+            lead_stats[chosen] = (step, float(beta_r[best_pos]), float(se_r[best_pos]), float(p_r[best_pos]))
+            # Two-pass modified Gram-Schmidt keeps q_cond orthonormal as leads are appended.
+            v = u[:, chosen].copy()
+            v -= q_cond @ (q_cond.T @ v)
+            v -= q_cond @ (q_cond.T @ v)
+            norm = float(np.linalg.norm(v))
+            if norm > 0.0:
+                q_cond = np.column_stack([q_cond, v / norm])
+
+        hits: dict[int, ConditionalHit] = {}
+        for idx in leads_local:
+            rnd, cb, cse, cp = lead_stats[idx]
+            b = int(sig[idx])
+            hits[idx] = ConditionalHit(
+                unit=unit,
+                biosample=b,
+                status='independent',
+                round=rnd,
+                beta=cb,
+                standard_error=cse,
+                p_value=cp,
+                lead_biosample=b,
+                reverse_p_value=None,
+            )
+
+        non_leads = [i for i in range(k) if i not in leads_local]
+        if non_leads:
+            nl_arr = np.asarray(non_leads, dtype=np.int64)
+            beta_nl, se_nl, _, p_nl, _ = _conditional_fit_given_basis(
+                y_tilde, u[:, nl_arr], q_cond, orig_x2[nl_arr], self.standard_errors, self._clusters, self._base_p
+            )
+            if len(leads_local) == 1:
+                best_lead_pos = np.zeros(len(non_leads), dtype=np.int64)
+            else:
+                z_given_lead = np.empty((len(leads_local), len(non_leads)), dtype=np.float64)
+                sxx_given_lead = np.empty((len(leads_local), len(non_leads)), dtype=np.float64)
+                for li, lead_loc in enumerate(leads_local):
+                    vl = u[:, lead_loc]
+                    ql = (vl / np.linalg.norm(vl))[:, None]
+                    _, _, zl, _, sxxl = _conditional_fit_given_basis(
+                        y_tilde, u[:, nl_arr], ql, orig_x2[nl_arr], self.standard_errors, self._clusters, self._base_p
+                    )
+                    z_given_lead[li] = zl
+                    sxx_given_lead[li] = sxxl
+                # If collinear with a lead (sxx == 0), treat that lead as completely explaining it; else lowest z.
+                score_for_lead = np.where(sxx_given_lead == 0.0, -np.inf, z_given_lead)
+                best_lead_pos = np.array(
+                    [
+                        0 if np.all(np.isnan(score_for_lead[:, ni])) else int(np.nanargmin(score_for_lead[:, ni]))
+                        for ni in range(len(non_leads))
+                    ],
+                    dtype=np.int64,
+                )
+
+            explaining_leads = np.asarray([leads_local[pos] for pos in best_lead_pos], dtype=np.int64)
+            rev_p = _conditional_fit_pairwise(
+                y_tilde,
+                u[:, explaining_leads],
+                u[:, nl_arr],
+                orig_x2[explaining_leads],
+                self.standard_errors,
+                self._clusters,
+                self._base_p,
+            )
+            for ni, nl_loc in enumerate(non_leads):
+                rp = float(rev_p[ni])
+                status: ConditionalStatus = 'indistinguishable' if (np.isnan(rp) or rp >= alpha) else 'explained'
+                hits[nl_loc] = ConditionalHit(
+                    unit=unit,
+                    biosample=int(sig[nl_loc]),
+                    status=status,
+                    round=None,
+                    beta=float(beta_nl[ni]),
+                    standard_error=float(se_nl[ni]),
+                    p_value=float(p_nl[ni]),
+                    lead_biosample=int(sig[explaining_leads[ni]]),
+                    reverse_p_value=rp,
+                )
+
+        return [hits[i] for i in range(k)]
+
 
 _ERFC = np.vectorize(math.erfc, otypes=[float])
 
@@ -271,6 +521,7 @@ class Enrichment:
     beta: np.ndarray
     standard_error: np.ndarray
     p_value: np.ndarray
+    conditional: tuple[ConditionalHit, ...] = ()
 
 
 def enrichment(
@@ -281,6 +532,8 @@ def enrichment(
     regions: np.ndarray | None = None,
     *,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    conditional_alpha: float | None = None,
+    max_conditional_steps: int = 20,
 ) -> Iterator[Enrichment]:
     """Regress every unit's outcomes on each predictor, with an intercept and the standardised covariates.
 
@@ -291,6 +544,9 @@ def enrichment(
         standard_errors: as for `Design`.
         regions: one label per gene, the clusters for `region` standard errors.
         max_bytes: size of the largest array a batch of units holds.
+        conditional_alpha: when set, run stepwise + pairwise conditional analysis over marginally
+            significant biosamples (`p_value < conditional_alpha`) in each unit.
+        max_conditional_steps: maximum forward selection steps per unit when `conditional_alpha` is set.
 
     Yields:
         The results, a batch of units at a time, in unit order.
@@ -322,4 +578,22 @@ def enrichment(
         with np.errstate(divide='ignore', invalid='ignore'):
             z = fit.beta / fit.standard_error
         z = np.where(np.isfinite(z), z, np.nan)
-        yield Enrichment(start, fit.beta, fit.standard_error, upper_tail_p(z))
+        p = upper_tail_p(z)
+        conditional_hits: list[ConditionalHit] = []
+        if conditional_alpha is not None:
+            for u_local in range(stop - start):
+                sig = np.flatnonzero(np.isfinite(p[u_local]) & (p[u_local] < conditional_alpha))
+                if len(sig):
+                    conditional_hits.extend(
+                        design.conditional_unit(
+                            start + u_local,
+                            y[:, u_local],
+                            sig,
+                            fit.beta[u_local],
+                            fit.standard_error[u_local],
+                            p[u_local],
+                            conditional_alpha,
+                            max_steps=max_conditional_steps,
+                        )
+                    )
+        yield Enrichment(start, fit.beta, fit.standard_error, p, tuple(conditional_hits))

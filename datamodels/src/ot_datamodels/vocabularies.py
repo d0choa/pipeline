@@ -33,6 +33,7 @@ __all__ = [
     'ClinicalStage',
     'CodingVariantDatasource',
     'ColocalisationMethod',
+    'ConditionalStatus',
     'ConstraintType',
     'Datasource',
     'Datatype',
@@ -200,6 +201,7 @@ ConstraintType = Literal['lof', 'mis', 'syn']
 MechanismCuration = Literal['electronic', 'manual']
 # pts `biosample_enrichment` and `enrichment.load_cellect_ldsc` constants
 EnrichmentApproach = Literal['l2g_regression', 'cellect_ldsc']
+ConditionalStatus = Literal['independent', 'indistinguishable', 'explained']
 # sorted, then the types pts accepts that 2612-3 lacks; append new ones
 IntervalType = Literal['genic', 'intergenic', 'promoter', 'enhancer', 'intragenic']
 LiteratureKeywordType = Literal['CD', 'DS', 'GP']

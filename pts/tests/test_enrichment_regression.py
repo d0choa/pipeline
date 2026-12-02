@@ -156,3 +156,89 @@ def test_enrichment_ignores_constant_covariate_columns(data) -> None:
     np.testing.assert_allclose(actual.beta, expected.beta, rtol=1e-12)
     np.testing.assert_allclose(actual.standard_error, expected.standard_error, rtol=1e-12)
     np.testing.assert_allclose(actual.p_value, expected.p_value, rtol=1e-12)
+
+
+def _conditional_fixture(seed: int = 42) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    n = 400
+    cov = rng.normal(size=(n, 2))
+    b0 = rng.gamma(0.5, size=n)
+    b1 = b0 + rng.normal(0.0, 0.05, size=n)  # near-duplicate of b0 (indistinguishable)
+    b2 = 0.55 * b0 + rng.normal(0.0, 0.6, size=n)  # attenuated proxy of b0 (explained)
+    b3 = rng.gamma(0.5, size=n)  # orthogonal independent signal 2
+    x = np.column_stack([b0, b1, b2, b3])
+    y = 0.8 * b0 + 0.6 * b3 + 0.3 * cov[:, 0] + rng.normal(0.0, 0.7, size=n)
+    labels = rng.integers(0, 60, size=n)
+    return cov, x, y, labels
+
+
+def _ols_one_sided_p(
+    y: np.ndarray, target: np.ndarray, controls: np.ndarray, se_kind: str, labels: np.ndarray
+) -> tuple[float, float, float]:
+    fit_kwargs: dict = {}
+    if se_kind == 'gene':
+        fit_kwargs = {'cov_type': 'HC0'}
+    elif se_kind == 'region':
+        fit_kwargs = {'cov_type': 'cluster', 'cov_kwds': {'groups': labels, 'use_correction': False}}
+    res = sm.OLS(y, np.column_stack([target, controls])).fit(**fit_kwargs)
+    beta = float(res.params[0])
+    se = float(res.bse[0])
+    p = float(norm.sf(beta / se))
+    return beta, se, p
+
+
+@pytest.mark.parametrize('standard_errors', ['region', 'gene', 'classical'])
+def test_conditional_unit_matches_statsmodels_for_all_se_kinds(standard_errors) -> None:
+    cov, x, y, labels = _conditional_fixture()
+    base_c = np.column_stack([np.ones(len(y)), regression.standardise(cov)])
+    clusters = regression.Clusters.from_labels(labels)
+    fit = regression.Design(base_c, x, standard_errors, clusters).fit(y[:, None])
+    marg_z = fit.beta[0] / fit.standard_error[0]
+    marg_p = regression.upper_tail_p(marg_z)
+    alpha = 0.01
+    hits = regression.Design(base_c, x, standard_errors, clusters).conditional_unit(
+        0, y, np.flatnonzero(marg_p < alpha), fit.beta[0], fit.standard_error[0], marg_p, alpha
+    )
+    by_bio = {h.biosample: h for h in hits}
+    assert len(by_bio) == 4
+    # Near-duplicates {0, 1} split into round-1 independent lead + indistinguishable twin; 3 enters round 2
+    lead_01 = 0 if by_bio[0].status == 'independent' else 1
+    twin_01 = 1 - lead_01
+    b_lead, b3 = by_bio[lead_01], by_bio[3]
+    assert (b_lead.status, b_lead.round) == ('independent', 1)
+    assert (b3.status, b3.round) == ('independent', 2)
+    np.testing.assert_allclose(
+        [b3.beta, b3.standard_error, b3.p_value],
+        _ols_one_sided_p(y, x[:, 3], np.column_stack([base_c, x[:, [lead_01]]]), standard_errors, labels),
+        rtol=1e-10,
+    )
+    # Non-leads conditioned on both leads [lead_01, 3], and reverse pairwise test p(lead | non_lead)
+    both_leads = np.column_stack([base_c, x[:, [lead_01, 3]]])
+    for nl in (twin_01, 2):
+        h = by_bio[nl]
+        np.testing.assert_allclose(
+            [h.beta, h.standard_error, h.p_value],
+            _ols_one_sided_p(y, x[:, nl], both_leads, standard_errors, labels),
+            rtol=1e-10,
+        )
+        _, _, exp_rev_p = _ols_one_sided_p(
+            y, x[:, h.lead_biosample], np.column_stack([base_c, x[:, [nl]]]), standard_errors, labels
+        )
+        assert h.reverse_p_value == pytest.approx(exp_rev_p, rel=1e-10)
+
+
+def test_conditional_unit_distinguishes_independent_indistinguishable_and_explained() -> None:
+    cov, x, y, labels = _conditional_fixture()
+    outcomes = regression.Outcomes(np.arange(len(y)), np.zeros(len(y), dtype=int), y, n_units=1)
+    batch = list(regression.enrichment(cov, x, outcomes, 'region', labels, conditional_alpha=0.01))[0]
+    by_bio = {h.biosample: h for h in batch.conditional}
+    lead_01 = 0 if by_bio[0].status == 'independent' else 1
+    twin_01 = 1 - lead_01
+    assert by_bio[lead_01].round == 1
+    assert by_bio[3].status == 'independent' and by_bio[3].round == 2
+    assert by_bio[twin_01].status == 'indistinguishable' and by_bio[twin_01].lead_biosample == lead_01
+    rev_twin = by_bio[twin_01].reverse_p_value
+    assert rev_twin is not None and rev_twin >= 0.01
+    rev_expl = by_bio[2].reverse_p_value
+    assert by_bio[2].status == 'explained' and by_bio[2].lead_biosample == lead_01
+    assert rev_expl is not None and rev_expl < 0.01

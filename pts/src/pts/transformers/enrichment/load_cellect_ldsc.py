@@ -142,6 +142,11 @@ def load_cellect_ldsc(
             pl.col('datasourceId').alias('biosampleDataset'),
             pl.lit(ENRICHMENT_APPROACH).alias('enrichmentApproach'),
             pl.col('beta', 'betaError', 'pValue').fill_nan(None),
+            *(
+                pl.lit(None, dtype).alias(name)
+                for name, dtype in biosample_enrichment_schema.items()
+                if name.startswith('conditional')
+            ),
         )
         .select([pl.col(name).cast(dtype) for name, dtype in biosample_enrichment_schema.items()])
         .sort('studyId', 'biosampleDataset', 'biosampleId', 'tissueBiosampleId', nulls_last=True)

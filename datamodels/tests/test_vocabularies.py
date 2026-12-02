@@ -104,6 +104,7 @@ FIELDS: dict[str, Any] = {
             'orphanet',
         )
     },
+    'biosample_enrichment.conditionalStatus': v.ConditionalStatus,
     'biosample_enrichment.enrichmentApproach': v.EnrichmentApproach,
     'credible_set.fineMappingMethod': v.FineMappingMethod,
     'enhancer_to_gene.intervalType': v.IntervalType,

@@ -699,3 +699,38 @@ def test_score_panel_excludes_mhc_genes_from_universe(tmp_path: Path) -> None:
     np.testing.assert_allclose(bg_with['beta'].to_numpy(), bg_without['beta'].to_numpy())
     np.testing.assert_allclose(bg_with['betaError'].to_numpy(), bg_without['betaError'].to_numpy())
     np.testing.assert_allclose(bg_with['pValue'].to_numpy(), bg_without['pValue'].to_numpy())
+
+
+def test_conditional_columns_distinguish_leads_and_populate_tissue_context(workspace) -> None:
+    panels = [{'datasourceId': 'gtex', 'biosampleType': 'tissue'}, TABULA_PANELS[1]]
+    out = _run(workspace, panels=panels)
+    hot = out.filter(pl.col('studyId') == 'GCST_HOT')
+
+    gtex_hot = hot.filter(pl.col('biosampleDataset') == 'gtex', pl.col('biosampleId') == 'UBERON_HOT').row(
+        0, named=True
+    )
+    assert gtex_hot['conditionalStatus'] == 'independent'
+    assert gtex_hot['conditionalRound'] == 1
+    assert gtex_hot['conditionalLeadBiosampleId'] == 'UBERON_HOT'
+    assert gtex_hot['conditionalLeadTissueBiosampleId'] is None
+
+    pair_hot = hot.filter(
+        pl.col('biosampleDataset') == 'tabula_sapiens', pl.col('tissueBiosampleId') == 'UBERON_HOT'
+    ).row(0, named=True)
+    assert pair_hot['conditionalStatus'] == 'independent'
+    assert pair_hot['conditionalRound'] == 1
+    assert pair_hot['conditionalLeadBiosampleId'] == 'CL_1'
+    assert pair_hot['conditionalLeadTissueBiosampleId'] == 'UBERON_HOT'
+
+    # Non-significant rows leave all conditional columns null; significant rows always carry status + lead
+    for dataset, n_bio in [('gtex', len(TISSUES)), ('tabula_sapiens', len(TISSUES))]:
+        sub = out.filter(pl.col('biosampleDataset') == dataset)
+        sig = sub.filter(pl.col('pValue') < 0.05 / n_bio)
+        nonsig = sub.filter(pl.col('pValue') >= 0.05 / n_bio)
+        assert sig['conditionalStatus'].null_count() == 0
+        assert sig['conditionalLeadBiosampleId'].null_count() == 0
+        assert nonsig['conditionalStatus'].null_count() == nonsig.height
+        assert nonsig['conditionalLeadBiosampleId'].null_count() == nonsig.height
+
+    report = validation_report(workspace['out'], BiosampleEnrichment)
+    assert report.is_empty(), format_report(report)

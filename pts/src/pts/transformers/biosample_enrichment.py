@@ -446,6 +446,17 @@ def score_panel(
         mean_specificity,
     ])
 
+    conditional_schema = {
+        'unitIndex': pl.UInt32,
+        'biosampleId': pl.String,
+        'conditionalStatus': pl.String,
+        'conditionalRound': pl.Int32,
+        'conditionalBeta': pl.Float64,
+        'conditionalBetaError': pl.Float64,
+        'conditionalPValue': pl.Float64,
+        'conditionalLeadKey': pl.String,
+        'conditionalReversePValue': pl.Float64,
+    }
     results = regression.enrichment(
         covariate_matrix,
         predictors,
@@ -458,22 +469,42 @@ def score_panel(
         settings.standard_errors,
         regression.region_labels(universe['chromosome'].to_numpy(), universe['tss'].to_numpy(), settings.region_window),
         max_bytes=max_bytes,
+        conditional_alpha=0.05 / len(biosamples),
     )
-    frames = [
-        pl.DataFrame({
-            'unitIndex': np.repeat(np.arange(batch.start, batch.start + len(batch.beta)), len(biosamples)),
-            'biosampleId': np.tile(biosamples, len(batch.beta)),
-            'beta': batch.beta.ravel(),
-            'betaError': batch.standard_error.ravel(),
-            'pValue': batch.p_value.ravel(),
-        }).with_columns(pl.col('unitIndex').cast(pl.UInt32))
-        for batch in results
-    ]
+    frames = []
+    cond_rows = []
+    for batch in results:
+        frames.append(
+            pl.DataFrame({
+                'unitIndex': np.repeat(np.arange(batch.start, batch.start + len(batch.beta)), len(biosamples)),
+                'biosampleId': np.tile(biosamples, len(batch.beta)),
+                'beta': batch.beta.ravel(),
+                'betaError': batch.standard_error.ravel(),
+                'pValue': batch.p_value.ravel(),
+            }).with_columns(pl.col('unitIndex').cast(pl.UInt32))
+        )
+        cond_rows.extend(
+            (
+                hit.unit,
+                biosamples[hit.biosample],
+                hit.status,
+                hit.round,
+                hit.beta,
+                hit.standard_error,
+                hit.p_value,
+                biosamples[hit.lead_biosample],
+                hit.reverse_p_value,
+            )
+            for hit in batch.conditional
+        )
     if not frames:
-        return pl.DataFrame(schema={'unitId': pl.UInt32, **biosample_enrichment_statistics_schema})
+        empty_cond = {k: v for k, v in conditional_schema.items() if k not in ('unitIndex', 'biosampleId')}
+        return pl.DataFrame(schema={'unitId': pl.UInt32, **biosample_enrichment_statistics_schema, **empty_cond})
+    cond_df = pl.DataFrame(cond_rows, schema=conditional_schema, orient='row')
     return (
         pl
         .concat(frames)
+        .join(cond_df, on=['unitIndex', 'biosampleId'], how='left')
         .join(unit_index, on='unitIndex')
         .drop('unitIndex')
         # undefined statistics (a biosample with no specificity variance left) are null, not NaN
@@ -519,13 +550,20 @@ def biosample_enrichment(
         specificity = specificity_matrix(baseline_expression, panel)
         panel_expression = mean_expression(baseline_expression, panel, len(specificity.columns) - 1)
         fitted = score_panel(scores, specificity, covariates, options, expression=panel_expression)
+        sources = biosample_sources(baseline_expression, panel)
+        lead_sources = sources.select(
+            pl.col('biosampleKey').alias('conditionalLeadKey'),
+            pl.col('biosampleId').alias('conditionalLeadBiosampleId'),
+            pl.col('tissueBiosampleId').alias('conditionalLeadTissueBiosampleId'),
+        )
         results.append(
             fitted
             .join(labels, on='unitId')
             # the fit names each biosample by its specificity matrix column
             .rename({'biosampleId': 'biosampleKey'})
-            .join(biosample_sources(baseline_expression, panel), on='biosampleKey', how='left')
-            .drop('biosampleKey')
+            .join(sources, on='biosampleKey', how='left')
+            .join(lead_sources, on='conditionalLeadKey', how='left')
+            .drop('biosampleKey', 'conditionalLeadKey')
             .with_columns(
                 pl.lit(panel.datasource_id).alias('biosampleDataset'),
                 pl.lit(ENRICHMENT_APPROACH).alias('enrichmentApproach'),

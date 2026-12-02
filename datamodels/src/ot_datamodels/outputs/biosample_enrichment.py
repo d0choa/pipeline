@@ -24,7 +24,7 @@ from pydantic import Field
 
 from ot_datamodels import DatasetModel, PolarsDtype, Reference, RowCheck
 from ot_datamodels.outputs.patterns import ONTOLOGY_ID
-from ot_datamodels.vocabularies import EnrichmentApproach
+from ot_datamodels.vocabularies import ConditionalStatus, EnrichmentApproach
 
 
 class BiosampleEnrichment(DatasetModel):
@@ -49,6 +49,14 @@ class BiosampleEnrichment(DatasetModel):
         'beta': 0.12,
         'betaError': 0.03,
         'pValue': 0.0004,
+        'conditionalStatus': 'independent',
+        'conditionalRound': 1,
+        'conditionalBeta': 0.12,
+        'conditionalBetaError': 0.03,
+        'conditionalPValue': 0.0004,
+        'conditionalLeadBiosampleId': 'CL_0000236',
+        'conditionalLeadTissueBiosampleId': 'UBERON_0002048',
+        'conditionalReversePValue': None,
     }
     row_checks: ClassVar[tuple[RowCheck, ...]] = (
         RowCheck(
@@ -92,3 +100,49 @@ class BiosampleEnrichment(DatasetModel):
     beta: float | None = Field(description='Estimated effect size of the biosample enrichment')
     betaError: float | None = Field(ge=0.0, description='Standard error of the biosample enrichment effect size')
     pValue: float | None = Field(ge=0.0, le=1.0, description='P-value for the biosample enrichment')
+    conditionalStatus: Annotated[ConditionalStatus, PolarsDtype(pl.Enum)] | None = Field(
+        description=(
+            'Conditional status among marginally Bonferroni-significant biosamples in the panel: '
+            '`independent` (selected in forward stepwise regression), `indistinguishable` (statistically '
+            'tied with a selected lead in reverse conditioning), or `explained` (attenuated by a lead); '
+            'null when marginally non-significant or for approaches without conditional analysis'
+        )
+    )
+    conditionalRound: Annotated[int | None, PolarsDtype(pl.Int32)] = Field(
+        ge=1,
+        description='1-based stepwise selection round in which an independent lead biosample entered; null otherwise',
+    )
+    conditionalBeta: float | None = Field(
+        description=(
+            'Conditional slope for a marginally significant biosample: at the step it entered for `independent` '
+            'leads, or conditioned on all selected leads for non-lead significant biosamples'
+        )
+    )
+    conditionalBetaError: float | None = Field(
+        ge=0.0, description='Standard error of the conditional biosample enrichment slope'
+    )
+    conditionalPValue: float | None = Field(
+        ge=0.0, le=1.0, description='One-sided p-value for the conditional biosample enrichment slope'
+    )
+    conditionalLeadBiosampleId: Annotated[str | None, Reference('biosample', 'biosampleId')] = Field(
+        min_length=1,
+        description=(
+            'Ontology identifier of the selected lead biosample itself (for `independent`), or the lead '
+            'that best explains this biosample (for `indistinguishable` / `explained`)'
+        ),
+    )
+    conditionalLeadTissueBiosampleId: Annotated[str | None, Reference('biosample', 'biosampleId')] = Field(
+        min_length=1,
+        description=(
+            'Ontology identifier of the tissue context of `conditionalLeadBiosampleId` for tissue x cell type '
+            'panels; null otherwise'
+        ),
+    )
+    conditionalReversePValue: float | None = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            'Reverse conditional p-value of the explaining lead given this non-lead biosample; null for '
+            '`independent` leads or marginally non-significant rows'
+        ),
+    )

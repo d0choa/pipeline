@@ -13,6 +13,14 @@ biosample_enrichment_schema = pl.Schema({
     'beta': pl.Float64(),
     'betaError': pl.Float64(),
     'pValue': pl.Float64(),
+    'conditionalStatus': pl.String(),
+    'conditionalRound': pl.Int32(),
+    'conditionalBeta': pl.Float64(),
+    'conditionalBetaError': pl.Float64(),
+    'conditionalPValue': pl.Float64(),
+    'conditionalLeadBiosampleId': pl.String(),
+    'conditionalLeadTissueBiosampleId': pl.String(),
+    'conditionalReversePValue': pl.Float64(),
 })
 """Release schema, as in the croissant `biosample_enrichment` record set.
 
