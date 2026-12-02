@@ -19,7 +19,10 @@ from pts.transformers.biosample_enrichment import (
     gwas_studies,
     mean_expression,
     specificity_matrix,
+    study_gene_scores,
 )
+from pts.transformers.credible_set.flags import CredibleSetFlag
+from pts.transformers.credible_set.region import KnownGenomicRegion
 from pts.transformers.enrichment.load_cellect_ldsc import load_cellect_ldsc
 from tests.credible_set_fixtures import published_credible_set
 
@@ -588,4 +591,111 @@ def test_global_specificity_and_expression_confounders_do_not_produce_enrichment
     out_dir = str(tmp_path / 'out')
     biosample_enrichment(source, out_dir, {'panels': [{'datasourceId': 'gtex', 'biosampleType': 'tissue'}]}, None)
     out = pl.read_parquet(f'{out_dir}/*.parquet')
-    assert out['pValue'].min() > 0.05 / len(TISSUES)
+    assert (out['pValue'] > 0.05 / len(TISSUES)).all()
+
+
+def test_study_gene_scores_excludes_unresolved_ld_and_harmonisation_flags() -> None:
+    l2g = pl.DataFrame({
+        'credibleSetId': ['cs_unres', 'cs_palin', 'cs_nopop', 'cs_outld', 'cs_clean'],
+        'geneId': ['g_unres', 'g_palin', 'g_nopop', 'g_outld', 'g_clean'],
+        'score': [0.9, 0.8, 0.7, 0.6, 0.5],
+    })
+    credible_set = published_credible_set(
+        {
+            'id': 'cs_unres',
+            'studyId': 'GCST_1',
+            'qualityControls': [CredibleSetFlag.OUT_OF_SAMPLE_LD.value, CredibleSetFlag.UNRESOLVED_LD.value],
+        },
+        {'id': 'cs_palin', 'studyId': 'GCST_1', 'qualityControls': [CredibleSetFlag.PALINDROMIC_ALLELE_FLAG.value]},
+        {'id': 'cs_nopop', 'studyId': 'GCST_1', 'qualityControls': [CredibleSetFlag.NO_POPULATION.value]},
+        {
+            'id': 'cs_outld',
+            'studyId': 'GCST_1',
+            'qualityControls': [CredibleSetFlag.OUT_OF_SAMPLE_LD.value, CredibleSetFlag.REPLICATED.value],
+        },
+        {'id': 'cs_clean', 'studyId': 'GCST_1', 'qualityControls': []},
+    )
+    units = pl.DataFrame({'studyId': ['GCST_1'], 'unitId': [0]})
+    scores = study_gene_scores(l2g.lazy(), credible_set.lazy(), units.lazy()).collect().sort('geneId')
+    assert scores['geneId'].to_list() == ['g_clean', 'g_outld']
+
+
+def test_score_panel_excludes_mhc_genes_from_universe(tmp_path: Path) -> None:
+    rng = np.random.default_rng(23)
+    base_target = _target(100)
+    mhc = KnownGenomicRegion.MHC.value
+    chr6_positions = [
+        ('MHC_BEFORE', mhc.start - 1),
+        ('MHC_START', mhc.start),
+        ('MHC_MID', (mhc.start + mhc.end) // 2),
+        ('MHC_END', mhc.end),
+        ('MHC_AFTER', mhc.end + 1),
+    ]
+    chr6_target = pl.DataFrame(
+        {
+            'id': [gid for gid, _ in chr6_positions],
+            'biotype': ['protein_coding'] * len(chr6_positions),
+            'tss': [pos for _, pos in chr6_positions],
+            'genomicLocation': [
+                {'chromosome': mhc.chromosome, 'start': pos, 'end': pos + 10_000, 'strand': 1}
+                for _, pos in chr6_positions
+            ],
+            'constraint': [[{'constraintType': 'lof', 'oeUpper': 0.5}] for _ in chr6_positions],
+        },
+        schema=base_target.schema,
+    )
+    target = pl.concat([base_target, chr6_target])
+    coding = base_target.filter(pl.col('biotype') == 'protein_coding')['id'].to_list()
+    all_coding = [*coding, *(gid for gid, _ in chr6_positions)]
+    expression, _ = _baseline_expression(all_coding, rng)
+
+    l2g = pl.DataFrame({
+        'credibleSetId': [f'bg{i}' for i in range(10)] + ['mhc0', 'mhc1', 'edge0', 'edge1'],
+        'geneId': [*coding[:10], 'MHC_START', 'MHC_END', 'MHC_BEFORE', 'MHC_AFTER'],
+        'score': [0.7] * 14,
+    })
+    cs = published_credible_set(*[
+        {'id': sid, 'studyId': st}
+        for sid, st in zip(
+            l2g['credibleSetId'],
+            ['GCST_BG'] * 10 + ['GCST_MHC_ONLY', 'GCST_MHC_ONLY', 'GCST_EDGE', 'GCST_EDGE'],
+            strict=True,
+        )
+    ])
+    study = pl.DataFrame({
+        'studyId': ['GCST_BG', 'GCST_MHC_ONLY', 'GCST_EDGE'],
+        'studyType': ['gwas', 'gwas', 'gwas'],
+        'diseaseIds': [['EFO_BG'], ['EFO_MHC'], ['EFO_EDGE']],
+    })
+    panels = [{'datasourceId': 'gtex', 'biosampleType': 'tissue'}]
+
+    with_mhc_source = {
+        'l2g_prediction': _write(l2g, tmp_path / 'l2g'),
+        'credible_set': _write(cs, tmp_path / 'cs'),
+        'study': _write(study, tmp_path / 'study'),
+        'target': _write(target, tmp_path / 'target'),
+        'baseline_expression': _write(expression, tmp_path / 'be'),
+    }
+    with_mhc_out = str(tmp_path / 'out_with_mhc')
+    biosample_enrichment(with_mhc_source, with_mhc_out, {'panels': panels}, None)
+    res_with_mhc = pl.read_parquet(f'{with_mhc_out}/*.parquet')
+
+    # Genes inside MHC (including boundaries) are excluded; boundary neighbours stay in universe
+    assert sorted(res_with_mhc['studyId'].unique()) == ['GCST_BG', 'GCST_EDGE']
+
+    # Removing an interior MHC gene (> density_window from edges) leaves GCST_BG's statistics identical
+    mhc_ids = ['MHC_MID']
+    no_mhc_source = {
+        **with_mhc_source,
+        'target': _write(target.filter(~pl.col('id').is_in(mhc_ids)), tmp_path / 'target_no_mhc'),
+        'baseline_expression': _write(expression.filter(~pl.col('targetId').is_in(mhc_ids)), tmp_path / 'be_no_mhc'),
+    }
+    no_mhc_out = str(tmp_path / 'out_no_mhc')
+    biosample_enrichment(no_mhc_source, no_mhc_out, {'panels': panels}, None)
+    res_no_mhc = pl.read_parquet(f'{no_mhc_out}/*.parquet')
+
+    bg_with = res_with_mhc.filter(pl.col('studyId') == 'GCST_BG').sort('biosampleId')
+    bg_without = res_no_mhc.filter(pl.col('studyId') == 'GCST_BG').sort('biosampleId')
+    np.testing.assert_allclose(bg_with['beta'].to_numpy(), bg_without['beta'].to_numpy())
+    np.testing.assert_allclose(bg_with['betaError'].to_numpy(), bg_without['betaError'].to_numpy())
+    np.testing.assert_allclose(bg_with['pValue'].to_numpy(), bg_without['pValue'].to_numpy())

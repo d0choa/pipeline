@@ -21,6 +21,8 @@ from otter.config.model import Config
 from pts.schemas.biosample_enrichment import biosample_enrichment_schema, biosample_enrichment_statistics_schema
 from pts.schemas.dataset.conform import conform, without_enums
 from pts.task_outputs import writes
+from pts.transformers.credible_set.flags import CredibleSetFlag
+from pts.transformers.credible_set.region import KnownGenomicRegion
 from pts.transformers.enrichment import regression
 from pts.transformers.enrichment.regression import StandardErrors
 from pts.transformers.utils.dataset import scan_dataset, write_dataset
@@ -76,6 +78,13 @@ def _panel_columns(biosample_type: BiosampleType) -> _PanelColumns:
 
 ENRICHMENT_APPROACH = 'l2g_regression'
 """Value of `enrichmentApproach` for this method."""
+
+EXCLUDED_CREDIBLE_SET_FLAGS: tuple[str, ...] = (
+    CredibleSetFlag.UNRESOLVED_LD.value,
+    CredibleSetFlag.PALINDROMIC_ALLELE_FLAG.value,
+    CredibleSetFlag.NO_POPULATION.value,
+)
+"""Credible set quality control flags excluded from L2G enrichment: sets whose LD or alleles could not be resolved."""
 
 
 @dataclass(frozen=True)
@@ -249,6 +258,8 @@ def study_gene_scores(l2g: pl.LazyFrame, credible_set: pl.LazyFrame, units: pl.L
     """Highest L2G score per GWAS study and gene, over the study's credible sets.
 
     The release keeps only scores above its L2G threshold, so a missing gene is read as 0 later.
+    Credible sets carrying any flag in `EXCLUDED_CREDIBLE_SET_FLAGS` (unresolved LD or
+    unharmonisable alleles) are excluded.
 
     Args:
         l2g: the L2G predictions.
@@ -258,6 +269,9 @@ def study_gene_scores(l2g: pl.LazyFrame, credible_set: pl.LazyFrame, units: pl.L
     Returns:
         `studyId`, `unitId`, `geneId` and `score`.
     """
+    if 'qualityControls' in credible_set.collect_schema().names():
+        excluded = pl.col('qualityControls').list.eval(pl.element().is_in(EXCLUDED_CREDIBLE_SET_FLAGS)).list.any()
+        credible_set = credible_set.filter(~excluded.fill_null(False))
     sets = credible_set.select(pl.col('id').alias('credibleSetId'), 'studyId').unique()
     return (
         l2g
@@ -391,8 +405,11 @@ def score_panel(
         `unitId`, `biosampleId`, `beta`, `betaError` and `pValue`. A unit with no scored gene in
         the universe has no rows.
     """
-    # L2G only scores protein-coding genes; any other gene could never be prioritised
-    universe = covariates.filter(pl.col('biotype') == 'protein_coding').join(specificity, on='geneId')
+    # L2G only scores protein-coding genes outside the MHC (credible sets in the MHC are
+    # excluded upstream by set QC); any other gene could never be prioritised.
+    mhc = KnownGenomicRegion.MHC.value
+    in_mhc = (pl.col('chromosome') == mhc.chromosome) & pl.col('tss').is_between(mhc.start, mhc.end)
+    universe = covariates.filter((pl.col('biotype') == 'protein_coding') & ~in_mhc).join(specificity, on='geneId')
     if expression is not None:
         universe = universe.join(expression, on='geneId', how='left')
     else:
