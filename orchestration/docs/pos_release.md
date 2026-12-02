@@ -91,12 +91,11 @@ gcloud secrets add-iam-policy-binding pos-aws-credentials --project open-targets
 
 ### Hugging Face bot token (prod)
 
-The pos `huggingface` step publishes the Platform L2G model as the Hub user `OpenTargetsBot`, a member
-of the `opentargets` organisation with the write role. Its fine-grained token has write access to
-`opentargets/locus_to_gene` and `opentargets/locus_to_gene_scratch` only, and lives in the secret
-`pos-huggingface`. The `release` DAG mounts it (`huggingface_secret` in `release.yaml`) at
-`huggingface_token_path` and sets `HF_TOKEN_PATH` to it; by hand, set `HF_TOKEN`. The release account
-reads the secret to mount it:
+The pos `huggingface` step publishes the Platform L2G model as the Hub user `OpenTargetsBot`, an
+administrator of the `opentargets` organisation. Its fine-grained token has write access to the
+organisation's repositories and lives in the secret `pos-huggingface`. The `release` DAG mounts it
+(`huggingface_secret` in `release.yaml`) at `huggingface_token_path` and sets `HF_TOKEN_PATH` to it; by
+hand, set `HF_TOKEN`. The release account reads the secret to mount it:
 
 ```sh
 gcloud secrets create pos-huggingface --project open-targets-eu-dev \
