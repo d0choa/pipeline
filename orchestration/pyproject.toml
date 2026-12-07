@@ -21,11 +21,11 @@ dependencies = [
 
 
 [dependency-groups]
-dev = ["graphviz>=0.21", "ruff==0.16.10", "ty==0.0.85"]
+dev = ["graphviz>=0.21", "ruff==0.17.6", "ty==0.0.85"]
 test = ["pytest>=9.1.1"]
 
 [build-system]
-requires = ["uv_build>=0.11.26,<0.12.0"]
+requires = ["uv_build>=0.13.13,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
