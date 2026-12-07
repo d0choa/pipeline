@@ -1,4 +1,4 @@
-FROM apache/airflow:slim-3.3.2-python3.12
+FROM apache/airflow:slim-3.4.0-python3.12
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b /uv /bin/uv
 COPY pyproject.toml uv.lock README.md ./
