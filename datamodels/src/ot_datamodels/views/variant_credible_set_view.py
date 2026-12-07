@@ -61,7 +61,7 @@ class VariantCredibleSetView(DatasetModel):
         'The credible sets of each variant, with their lead variant, study and top L2G gene'
     )
     dataset_tags: ClassVar[tuple[str, ...]] = ('Genetics',)
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='mergetree',
         order_by=('studyType', 'variantId', 'topL2GScore', 'credibleSetId'),
         column_types={

@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["ruff==0.17.6", "ty==0.0.85", "deptry>=0.23.0"]
+dev = ["ruff==0.17.6", "ty==0.0.115", "deptry>=0.23.0"]
 test = ["pytest>=9.0.3", "pytest-mock>=3.14.1", "pyyaml>=6.0.2"]
 
 [tool.uv.sources]

@@ -84,7 +84,7 @@ def run_pipeline(commands: list[list[str]]) -> None:
                 procs.append(subprocess.Popen(command, stdin=stdin, stdout=stdout, stderr=errors[i]))
                 if i:
                     # only the next stage holds the read end, so a dead reader stops the writer
-                    procs[-2].stdout.close()  # ty: ignore[unresolved-attribute]
+                    procs[-2].stdout.close()  # ty: ignore[missing-union-attribute]
             codes = [p.wait() for p in procs]
         finally:
             for p in procs:

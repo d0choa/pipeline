@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["ruff==0.17.6", "ty==0.0.85"]
+dev = ["ruff==0.17.6", "ty==0.0.115"]
 test = ["pytest>=9.0.3"]
 
 [project.scripts]

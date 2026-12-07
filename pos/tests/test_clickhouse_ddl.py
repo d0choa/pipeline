@@ -1,7 +1,7 @@
 """pos.clickhouse_ddl: ClickHouse landing DDL generated from the dataset models."""
 
 import dataclasses
-import datetime
+import datetime as dt
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -112,7 +112,7 @@ class Toy(DatasetModel):
     literal: Literal['a', 'b']
     enum: Annotated[Literal['x', 'y'], PolarsDtype(pl.Enum)]
     flag: bool
-    day: datetime.date
+    day: dt.date
     score: float | None
     tags: list[str]
     maybe_tags: list[str | None]

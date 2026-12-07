@@ -84,7 +84,7 @@ def _task(tmp_path, spec: ClickhouseLoadSpec | None = None) -> ClickhouseLoad:
 
 
 def _run(task):
-    ClickhouseLoad.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+    ClickhouseLoad.run.__wrapped__(task)  # ty: ignore[missing-attribute]
 
 
 def _parts(tmp_path, dataset: str, n: int) -> None:

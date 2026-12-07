@@ -57,7 +57,7 @@ def messages():
 
 def _run(task):
     # the undecorated run: otter's @report turns exceptions into a failed manifest entry
-    return OpenSearchCreateIndex.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+    return OpenSearchCreateIndex.run.__wrapped__(task)  # ty: ignore[missing-attribute]
 
 
 def test_create_index_created(make_task, messages):

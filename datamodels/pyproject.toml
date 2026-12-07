@@ -13,7 +13,7 @@ dependencies = ["polars>=1.41.2", "pydantic>=2.13.4"]
 constraint-dependencies = ["polars<3"]
 
 [dependency-groups]
-dev = ["ruff==0.17.6", "ty==0.0.85"]
+dev = ["ruff==0.17.6", "ty==0.0.115"]
 test = ["pytest>=9.0.3"]
 
 [build-system]

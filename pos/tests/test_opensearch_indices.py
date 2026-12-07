@@ -78,7 +78,7 @@ def test_the_load_task_generates_a_create_then_a_load_per_index():
         name='open_search_load_indices load indices', json_parent='data', prefix='platform2612', product='platform'
     )
     context = MagicMock()
-    OpenSearchLoadIndices.run.__wrapped__(OpenSearchLoadIndices(spec, context))  # ty: ignore[unresolved-attribute]
+    OpenSearchLoadIndices.run.__wrapped__(OpenSearchLoadIndices(spec, context))  # ty: ignore[missing-attribute]
     (added,) = context.add_specs.call_args.args
     creates = [s for s in added if isinstance(s, OpenSearchCreateIndexSpec)]
     loads = [s for s in added if isinstance(s, OpenSearchLoadSpec)]
