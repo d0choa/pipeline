@@ -325,7 +325,7 @@ class CloudLoggingAsyncHook(GoogleBaseHook):
 
         if logs and logs.entries:
             entry = logs.entries[0]
-            return int(entry.json_payload['message'].split('exit status', 1)[1].strip())  # ty:ignore[unresolved-attribute]
+            return int(entry.json_payload['message'].split('exit status', 1)[1].strip())
 
         self.log.info('No log entries with an exit status found yet.')
         return None
@@ -717,7 +717,7 @@ class ComputeEngineRunContainerizedWorkloadSensor(BaseSensorOperator):
         )
         for entry in entries:
             payload = entry.json_payload or {}
-            self.log.info(payload.get('message', 'Empty log message'))  # ty:ignore[unresolved-attribute]
+            self.log.info(payload.get('message', 'Empty log message'))
 
     def poke(self, context: Context) -> bool:
         """Check if the instance is still running in a synchronous way."""
