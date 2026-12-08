@@ -877,7 +877,7 @@ wheels = [
 
 [[package]]
 name = "ot-datamodels"
-version = "26.12.0rc30"
+version = "26.12.0rc31"
 source = { editable = "../datamodels" }
 dependencies = [
     { name = "polars" },
@@ -1002,7 +1002,7 @@ wheels = [
 
 [[package]]
 name = "pos"
-version = "26.12.0rc46"
+version = "26.12.0rc47"
 source = { editable = "." }
 dependencies = [
     { name = "clickhouse-connect" },
