@@ -16,7 +16,7 @@ class FacetSearch(DatasetModel):
     """A search facet: a label in a category, and the entities carrying it."""
 
     dataset_tags: ClassVar[tuple[str, ...]] = ('Search',)
-    opensearch: ClassVar[Indexed] = Indexed(mappings='facet_search')
+    opensearch: ClassVar[Indexed | None] = Indexed(mappings='facet_search')
 
     label: str = Field(min_length=1, description='Facet label')
     category: str = Field(min_length=1, description='Facet category')

@@ -138,7 +138,7 @@ class TargetView(Target):
         'Targets with their homologues, tractability, safety liabilities, chemical probes and transcripts '
         'nested in, in the shape target had before they were split out of it'
     )
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='rocksdb',
         dictionaries=(ClickHouseDictionary('target_symbols', key='id', attributes=('approvedSymbol',)),),
         column_types={

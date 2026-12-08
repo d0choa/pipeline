@@ -21,7 +21,7 @@ class StudyView(Study):
     dataset_name: ClassVar[str] = 'study_view'
     dataset_title: ClassVar[str] = 'Study view'
     dataset_description: ClassVar[str] = 'Studies with the identifiers of their credible sets nested in'
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='rocksdb',
         column_types={
             'publicationJournal': 'LowCardinality(String)',

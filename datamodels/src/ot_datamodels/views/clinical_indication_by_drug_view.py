@@ -23,7 +23,7 @@ class ClinicalIndicationByDrugView(DatasetModel):
     dataset_title: ClassVar[str] = 'Clinical indications by drug'
     dataset_description: ClassVar[str] = 'The clinical indications of each drug molecule, as served by molecule'
     dataset_tags: ClassVar[tuple[str, ...]] = ClinicalIndication.dataset_tags
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='mergetree',
         order_by=('drugId', 'id'),
         column_types={'drugId': 'LowCardinality(String)', 'diseaseId': 'LowCardinality(String)'},

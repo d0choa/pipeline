@@ -4,7 +4,7 @@
 unless `POS_REQUIRE_CLICKHOUSE=1`.
 """
 
-import datetime
+import datetime as dt
 import json
 import os
 import urllib.request
@@ -120,7 +120,7 @@ def _as_strings(dtype):
 
 SCALARS = {
     pl.String: 'x', pl.Boolean: True, pl.Int32: 1, pl.Int64: 1, pl.Float32: 0.5, pl.Float64: 0.5,
-    pl.Date: datetime.date(2026, 1, 1),
+    pl.Date: dt.date(2026, 1, 1),
 }  # fmt: skip
 
 

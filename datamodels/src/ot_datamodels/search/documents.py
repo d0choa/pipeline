@@ -19,7 +19,7 @@ class SearchDocument(DatasetModel):
     """A search document: an entity's name and the strings it is matched on, ranked by `multiplier`."""
 
     dataset_tags: ClassVar[tuple[str, ...]] = ('Search',)
-    opensearch: ClassVar[Indexed] = Indexed(mappings='search')
+    opensearch: ClassVar[Indexed | None] = Indexed(mappings='search')
 
     id: Annotated[str, PrimaryKey()] = Field(min_length=1, description='Entity identifier')
     name: str = Field(min_length=1, description='Entity display name')
@@ -56,8 +56,8 @@ class SearchDisease(SearchDocument):
         'multiplier': 1.2,
     }
 
-    entity: Literal['disease'] = Field(description='Entity type')
-    category: list[_Token] | None = Field(description='Names of the therapeutic areas; null for a disease with none')
+    entity: Literal['disease'] = Field(description='Entity type')  # ty: ignore[incompatible-mutable-override]
+    category: list[_Token] | None = Field(description='Names of the therapeutic areas; null for a disease with none')  # ty: ignore[incompatible-attribute-override]
 
 
 class SearchDrug(SearchDocument):
@@ -81,7 +81,7 @@ class SearchDrug(SearchDocument):
         'multiplier': 0.01,
     }
 
-    entity: Literal['drug'] = Field(description='Entity type')
+    entity: Literal['drug'] = Field(description='Entity type')  # ty: ignore[incompatible-mutable-override]
 
 
 class SearchStudy(SearchDocument):
@@ -105,7 +105,7 @@ class SearchStudy(SearchDocument):
         'multiplier': 2.0,
     }
 
-    entity: Literal['study'] = Field(description='Entity type')
+    entity: Literal['study'] = Field(description='Entity type')  # ty: ignore[incompatible-mutable-override]
 
 
 class SearchTarget(SearchDocument):
@@ -129,7 +129,7 @@ class SearchTarget(SearchDocument):
         'multiplier': 0.01,
     }
 
-    entity: Literal['target'] = Field(description='Entity type')
+    entity: Literal['target'] = Field(description='Entity type')  # ty: ignore[incompatible-mutable-override]
 
 
 class SearchVariant(SearchDocument):
@@ -153,4 +153,4 @@ class SearchVariant(SearchDocument):
         'multiplier': 1.0,
     }
 
-    entity: Literal['variant'] = Field(description='Entity type')
+    entity: Literal['variant'] = Field(description='Entity type')  # ty: ignore[incompatible-mutable-override]

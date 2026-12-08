@@ -39,7 +39,7 @@ class StudyCredibleSetView(DatasetModel):
         'The GWAS credible sets of each study, with their lead variant and top L2G gene'
     )
     dataset_tags: ClassVar[tuple[str, ...]] = ('Genetics',)
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='mergetree',
         order_by=('studyId', 'pValueExponent', 'pValueMantissa', 'credibleSetId'),
         column_types={'topL2GApprovedSymbol': 'LowCardinality(String)'},

@@ -64,7 +64,7 @@ class TranscriptView(DatasetModel):
     dataset_name: ClassVar[str] = 'transcript_view'
     dataset_title: ClassVar[str] = 'Transcript view'
     dataset_description: ClassVar[str] = 'The transcripts of each target, by transcriptId'
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='rocksdb',
         column_types={
             'transcripts[]/strand': "Enum8('-1' = -1, '0' = 0, '1' = 1)",

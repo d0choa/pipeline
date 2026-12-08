@@ -28,7 +28,7 @@ def _run_sync_bucket(tmp_path, mocker, source, destination, returncode=0, stderr
     run = _rclone(mocker, returncode, stderr)
     context = SimpleNamespace(config=SimpleNamespace(work_path=tmp_path, pool_size=7))
     task = SyncBucket(SyncBucketSpec(name='sync_bucket x', source=source, destination=destination, **spec), context)  # ty: ignore[invalid-argument-type]
-    task.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+    task.run.__wrapped__(task)  # ty: ignore[missing-attribute]
     return run
 
 
@@ -169,7 +169,7 @@ def test_rclone_copyto_command(mocker):
     run = mocker.patch('pos.tasks.rclone_copyto.run_rclone')
     spec = RcloneCopytoSpec(name='rclone_copyto x', source='gs://a/b/manifest.json', destination='s3://c/d/manifest.json')
     task = RcloneCopyto(spec, SimpleNamespace())  # ty: ignore[invalid-argument-type]
-    task.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+    task.run.__wrapped__(task)  # ty: ignore[missing-attribute]
     argv = run.call_args.args[0]
     assert argv[:6] == ['rclone', '--config', RCLONE_CONFIG, 'copyto', 'gcs:a/b/manifest.json', 'aws:c/d/manifest.json']
     assert argv[6:] == STATS

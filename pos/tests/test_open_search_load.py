@@ -60,7 +60,7 @@ def test_open_search_load_fails_on_no_json(tmp_path, monkeypatch):
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
     with pytest.raises(OpenSearchLoadError, match=r'no \.json files'):
-        OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+        OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[missing-attribute]
 
 
 def test_open_search_load_raises_on_bulk_failures(tmp_path, monkeypatch):
@@ -79,7 +79,7 @@ def test_open_search_load_raises_on_bulk_failures(tmp_path, monkeypatch):
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
     with pytest.raises(OpenSearchLoadError, match='2 documents failed to index into platform2612_search_disease'):
-        OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+        OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[missing-attribute]
 
 
 def test_load_restores_refresh_interval_then_refreshes(tmp_path, monkeypatch):
@@ -97,7 +97,7 @@ def test_load_restores_refresh_interval_then_refreshes(tmp_path, monkeypatch):
         prefix='platform2612',
     )
     task = OpenSearchLoad(spec, MagicMock(config=MagicMock(work_path=tmp_path)))
-    OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[unresolved-attribute]
+    OpenSearchLoad.run.__wrapped__(task)  # ty: ignore[missing-attribute]
     assert [c[0] for c in client.indices.method_calls] == ['put_settings', 'refresh']
     put, refresh = client.indices.method_calls
     # search.json sets no refresh_interval: null resets it to the server default

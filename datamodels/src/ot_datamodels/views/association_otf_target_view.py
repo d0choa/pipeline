@@ -36,7 +36,7 @@ class AssociationOtfTargetView(DatasetModel):
         'for associations computed on the fly'
     )
     dataset_tags: ClassVar[tuple[str, ...]] = ('Target-Disease',)
-    clickhouse: ClassVar[Serving] = Serving(
+    clickhouse: ClassVar[Serving | None] = Serving(
         engine='mergetree',
         order_by=('A', 'B', 'datasourceId'),
         column_types={
