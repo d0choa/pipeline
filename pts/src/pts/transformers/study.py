@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pts.schemas.dataset.conform import conform
 from pts.schemas.study import STUDY_TYPES, study_schema
 from pts.task_outputs import writes
-from pts.transformers.disease.coalescing import MEASUREMENT
 from pts.transformers.evidence.utils.luts import build_disease_lut
 from pts.transformers.utils.dataset import scan_dataset, sink_dataset
 from pts.transformers.utils.quality_flags import flag_rows, resolve_flag_names, valid_rows
@@ -40,18 +39,12 @@ class QualityFlag(StrEnum):
     ONE_ONLY_CASE_OR_CONTROL = 'Study has only cases or only controls'
     MEASUREMENT_STUDY_DESIGN = 'Study has non empty or zero nSamples with empty nCases and nControls'
     FALSE_POSITIVE_SUMMARY_STATISTICS = 'Study summary statistics give many false positive associations'
-    DISEASE_CASES_NOT_FEWER_THAN_CONTROLS = 'Disease study does not have fewer cases than controls'
-    DISEASE_FEW_SAMPLES = 'Disease study has fewer than 1000 samples'
-    DISEASE_LOW_CASE_FRACTION = 'Disease study has a case fraction below 0.001'
-    MEASUREMENT_FEWER_CASES_THAN_CONTROLS = 'Measurement study has fewer cases than controls'
-
-
-MIN_DISEASE_SAMPLES = 1000
-"""The smallest sample size of a disease GWAS without DISEASE_FEW_SAMPLES."""
+    CASES_NOT_FEWER_THAN_CONTROLS = 'Study has no fewer cases than controls'
+    LOW_CASE_FRACTION = 'Study has a case fraction below 0.001'
 
 
 MIN_CASE_FRACTION = 0.001
-"""The smallest `nCases / nSamples` of a disease GWAS without DISEASE_LOW_CASE_FRACTION."""
+"""The smallest `nCases / nSamples` of a study without LOW_CASE_FRACTION."""
 
 
 class StudySource(BaseModel):
@@ -268,7 +261,11 @@ def validate_analysis_flags(studies: pl.LazyFrame) -> pl.LazyFrame:
 
 
 def validate_ccs(studies: pl.LazyFrame) -> pl.LazyFrame:
-    """Annotate sample validity and case-control or measurement study designs."""
+    """Annotate sample validity, case-control or measurement study designs, and the balance of cases.
+
+    CASES_NOT_FEWER_THAN_CONTROLS needs positive cases and controls, and LOW_CASE_FRACTION
+    positive cases and samples: a study without them is described by its design flag alone.
+    """
     logger.info('Validating case, control and sample counts')
     cases, controls, samples = pl.col('nCases'), pl.col('nControls'), pl.col('nSamples')
     positive_cases = cases > 0
@@ -287,82 +284,11 @@ def validate_ccs(studies: pl.LazyFrame) -> pl.LazyFrame:
             ((positive_cases & empty_controls) | (empty_cases & positive_controls)) & positive_samples,
             QualityFlag.ONE_ONLY_CASE_OR_CONTROL,
         ),
+        (positive_cases & positive_controls & (cases >= controls), QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS),
+        (positive_cases & positive_samples & (cases / samples < MIN_CASE_FRACTION), QualityFlag.LOW_CASE_FRACTION),
     ]:
         studies = flag_rows(studies, condition, flag)
     return studies
-
-
-def validate_gwas_designs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
-    """Flag disease and measurement GWAS whose design is weak for analysis.
-
-    A GWAS is a measurement study when any of its `diseaseIds` has the measurement therapeutic
-    area, and a disease study when it has disease terms and none of them is a measurement. A term
-    absent from the disease index is a disease.
-
-    - DISEASE_CASES_NOT_FEWER_THAN_CONTROLS: a disease study without fewer cases than controls,
-      including one without case or control counts;
-    - DISEASE_FEW_SAMPLES: a disease study with fewer than `MIN_DISEASE_SAMPLES` samples, or none;
-    - DISEASE_LOW_CASE_FRACTION: a disease study with `nCases / nSamples` below `MIN_CASE_FRACTION`;
-    - MEASUREMENT_FEWER_CASES_THAN_CONTROLS: a measurement study with fewer cases than controls.
-
-    Examples:
-        >>> disease = pl.LazyFrame({
-        ...     'id': ['ibd', 'bmi'],
-        ...     'therapeuticAreas': [['EFO_0000540'], [MEASUREMENT]],
-        ... })
-        >>> studies = pl.LazyFrame({
-        ...     'studyId': ['disease', 'small', 'bmi', 'bmi-cases', 'qtl'],
-        ...     'studyType': ['gwas', 'gwas', 'gwas', 'gwas', 'eqtl'],
-        ...     'diseaseIds': [['ibd'], ['ibd'], ['bmi'], ['bmi'], []],
-        ...     'nCases': [1_000, 10, None, 10, None],
-        ...     'nControls': [9_000, 90, None, 90, None],
-        ...     'nSamples': [10_000, 100, 5_000, 100, 500],
-        ...     'qualityControls': [[], [], [], [], []],
-        ... })
-        >>> validate_gwas_designs(studies, disease).collect()['qualityControls'].to_list()
-        [[], ['Disease study has fewer than 1000 samples'], [], ['Measurement study has fewer cases than controls'], []]
-    """
-    logger.info('Validating disease and measurement GWAS designs')
-    terms = (
-        studies
-        .select('studyId', pl.col('diseaseIds').alias('id'))
-        .explode('id')
-        .drop_nulls('id')
-        .join(disease.select('id', 'therapeuticAreas'), on='id', how='left')
-        .group_by('studyId')
-        .agg(pl.col('therapeuticAreas').list.contains(MEASUREMENT).fill_null(False).any().alias('_measurement'))
-    )
-    cases, controls, samples = (pl.col(name).cast(pl.Float64) for name in ('nCases', 'nControls', 'nSamples'))
-    gwas = pl.col('studyType') == 'gwas'
-    # a GWAS without terms has no row in `terms`, so it is neither a disease nor a measurement study
-    disease_study = gwas & pl.col('_measurement').not_()
-    measurement_study = gwas & pl.col('_measurement')
-    fewer_cases = (cases < controls).fill_null(False)
-    return (
-        studies
-        .join(terms, on='studyId', how='left', maintain_order='left')
-        .pipe(
-            flag_rows,
-            (disease_study & fewer_cases.not_()).fill_null(False),
-            QualityFlag.DISEASE_CASES_NOT_FEWER_THAN_CONTROLS,
-        )
-        .pipe(
-            flag_rows,
-            (disease_study & (samples >= MIN_DISEASE_SAMPLES).fill_null(False).not_()).fill_null(False),
-            QualityFlag.DISEASE_FEW_SAMPLES,
-        )
-        .pipe(
-            flag_rows,
-            (disease_study & (cases / samples < MIN_CASE_FRACTION)).fill_null(False),
-            QualityFlag.DISEASE_LOW_CASE_FRACTION,
-        )
-        .pipe(
-            flag_rows,
-            (measurement_study & fewer_cases).fill_null(False),
-            QualityFlag.MEASUREMENT_FEWER_CASES_THAN_CONTROLS,
-        )
-        .drop('_measurement')
-    )
 
 
 def collect_heritability(studies: pl.LazyFrame, heritability: pl.LazyFrame) -> pl.LazyFrame:
@@ -431,7 +357,6 @@ def study(
     target = scan_dataset(sources.target)
     biosample = scan_dataset(sources.biosample)
     disease = build_disease_lut(sources.disease).lazy().rename({'diseaseFromSourceMappedId': 'efo'})
-    disease_terms = scan_dataset(sources.disease).select('id', 'therapeuticAreas')
     heritability = scan_dataset(sources.heritability)
     validated = (
         pl
@@ -451,7 +376,6 @@ def study(
         .pipe(validate_biosample, biosample)
         .pipe(validate_analysis_flags)
         .pipe(validate_ccs)
-        .pipe(validate_gwas_designs, disease_terms)
         .pipe(collect_heritability, heritability)
         .pipe(sort_study_collections)
         .select(study_schema.names())

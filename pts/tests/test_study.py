@@ -22,7 +22,6 @@ from pts.transformers.study import (
     validate_biosample,
     validate_ccs,
     validate_disease,
-    validate_gwas_designs,
     validate_project_id,
     validate_pubmed_id,
     validate_study_type,
@@ -201,6 +200,40 @@ def test_validate_ccs(cases, controls, samples, flag):
     """Sample-count design branches retain the exact null, zero and negative semantics."""
     result = validate_ccs(studies_frame([{'nCases': cases, 'nControls': controls, 'nSamples': samples}])).collect()
     assert result['qualityControls'].to_list() == [[flag] if flag else []]
+
+
+@pytest.mark.parametrize(
+    ('cases', 'controls', 'samples', 'flags'),
+    [
+        (10, 20, 30, []),
+        (20, 20, 40, [QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS]),
+        (30, 10, 40, [QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS]),
+        (30, 10, 50, [QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS]),
+        (1, 999, 1_000, []),
+        (99, 99_901, 100_000, [QualityFlag.LOW_CASE_FRACTION]),
+        (99, None, 100_000, [QualityFlag.LOW_CASE_FRACTION]),
+        (0, 20, 30, []),
+        (None, None, 30, []),
+        (10, 0, 10, []),
+    ],
+    ids=[
+        'fewer',
+        'equal',
+        'more',
+        'more-sum-neq',
+        'fraction-0.001',
+        'fraction-below',
+        'cases-only',
+        'no-cases',
+        'no-counts',
+        'no-controls',
+    ],
+)
+def test_validate_ccs_flags_the_balance_of_cases(cases, controls, samples, flags):
+    """Cases no fewer than controls and a low case fraction are flagged only on positive counts."""
+    result = validate_ccs(studies_frame([{'nCases': cases, 'nControls': controls, 'nSamples': samples}])).collect()
+    balance = {QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS, QualityFlag.LOW_CASE_FRACTION}
+    assert [flag for flag in result['qualityControls'][0] if flag in balance] == sorted(flags)
 
 
 def test_validate_disease_normalizes_foreground_and_background_and_replaces_old_annotations():
@@ -439,11 +472,7 @@ def test_study_writes_one_parquet_file_per_accepted_and_excluded_dataset(tmp_pat
         ]).collect(),
         'target': pl.DataFrame({'id': ['gene']}),
         'biosample': pl.DataFrame({'biosampleId': ['tissue']}),
-        'disease': pl.DataFrame({
-            'id': ['disease'],
-            'obsoleteTerms': [['old']],
-            'therapeuticAreas': [['EFO_0000540']],
-        }),
+        'disease': pl.DataFrame({'id': ['disease'], 'obsoleteTerms': [['old']]}),
         'heritability': heritability_frame([{'studyId': 'valid', 'runStatus': 'success', 'h2': 0.5}]).collect(),
     }
     paths = {}
@@ -598,73 +627,6 @@ def test_validators_replace_derived_columns_carried_by_the_source():
         [],
     )
     assert (rows['qtl']['diseaseIds'], rows['qtl']['biosampleId'], rows['qtl']['qualityControls']) == ([], 'known', [])
-
-
-QUALIFICATION_DISEASES = pl.LazyFrame({'id': ['ibd', 'bmi'], 'therapeuticAreas': [['EFO_0000540'], ['EFO_0001444']]})
-"""A disease and a measurement."""
-
-NOT_FEWER = QualityFlag.DISEASE_CASES_NOT_FEWER_THAN_CONTROLS
-FEW_SAMPLES = QualityFlag.DISEASE_FEW_SAMPLES
-LOW_FRACTION = QualityFlag.DISEASE_LOW_CASE_FRACTION
-MEASUREMENT_FEWER = QualityFlag.MEASUREMENT_FEWER_CASES_THAN_CONTROLS
-
-
-@pytest.mark.parametrize(
-    ('row', 'flags'),
-    [
-        ({}, []),
-        ({'nCases': 9_000, 'nControls': 1_000}, [NOT_FEWER]),
-        ({'nCases': 5_000, 'nControls': 5_000}, [NOT_FEWER]),
-        ({'nCases': None, 'nControls': None}, [NOT_FEWER]),
-        ({'nSamples': 999, 'nCases': 100, 'nControls': 899}, [FEW_SAMPLES]),
-        ({'nSamples': None}, [FEW_SAMPLES]),
-        ({'nSamples': 1_000, 'nCases': 1, 'nControls': 999}, []),
-        ({'nSamples': 100_000, 'nCases': 99, 'nControls': 99_901}, [LOW_FRACTION]),
-        ({'nSamples': 500, 'nCases': 0, 'nControls': 500}, [FEW_SAMPLES, LOW_FRACTION]),
-        ({'studyType': 'eqtl', 'nCases': None, 'nControls': None}, []),
-        ({'diseaseIds': [], 'nCases': None, 'nControls': None}, []),
-        ({'diseaseIds': ['unknown'], 'nCases': None, 'nControls': None}, [NOT_FEWER]),
-        ({'diseaseIds': ['bmi'], 'nCases': None, 'nControls': None}, []),
-        ({'diseaseIds': ['bmi'], 'nCases': 5_000, 'nControls': 5_000}, []),
-        ({'diseaseIds': ['bmi']}, [MEASUREMENT_FEWER]),
-        ({'diseaseIds': ['ibd', 'bmi'], 'nCases': None, 'nControls': None}, []),
-        ({'diseaseIds': ['ibd', 'bmi']}, [MEASUREMENT_FEWER]),
-    ],
-    ids=[
-        'disease',
-        'more-cases',
-        'equal-cases',
-        'no-counts',
-        'small',
-        'no-samples',
-        'smallest',
-        'low-case-fraction',
-        'small-and-no-cases',
-        'qtl',
-        'no-disease',
-        'term-not-in-index',
-        'measurement',
-        'measurement-equal-cases',
-        'measurement-fewer-cases',
-        'disease-and-measurement',
-        'disease-and-measurement-fewer-cases',
-    ],
-)
-def test_validate_gwas_designs(row, flags):
-    """A disease or measurement GWAS is flagged for each weak point of its design."""
-    base = {
-        'studyId': 's',
-        'studyType': 'gwas',
-        'diseaseIds': ['ibd'],
-        'nCases': 1_000,
-        'nControls': 9_000,
-        'nSamples': 10_000,
-        'qualityControls': ['existing'],
-    }
-    studies = studies_frame([{**base, **row}], schema=study_schema)
-    result = validate_gwas_designs(studies, QUALIFICATION_DISEASES).collect()
-    assert result['qualityControls'].to_list() == [sorted(['existing', *flags])]
-    assert result.schema == study_schema
 
 
 @pytest.mark.parametrize(

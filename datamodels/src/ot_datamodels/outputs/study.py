@@ -188,10 +188,8 @@ class Study(DatasetModel):
             'Study has only cases or only controls',
             'Study has non empty or zero nSamples with empty nCases and nControls',
             'Study summary statistics give many false positive associations',
-            'Disease study does not have fewer cases than controls',
-            'Disease study has fewer than 1000 samples',
-            'Disease study has a case fraction below 0.001',
-            'Measurement study has fewer cases than controls',
+            'Study has no fewer cases than controls',
+            'Study has a case fraction below 0.001',
         ]
     ] = Field(description='Control metrics refining study validation')
     analysisFlags: list[Annotated[str, Field(min_length=1)]] = Field(
