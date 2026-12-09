@@ -12,7 +12,7 @@ PKG     := $(PACKAGE)
 MARKERS ?= not e2e
 UV_RUN  := UV_PROJECT_ENVIRONMENT='$(CURDIR)/$(DIR)/.venv' uv run --frozen --exact --all-groups --package $(PACKAGE) --directory $(DIR)
 
-.PHONY: sync lint test sync-all lint-all test-all
+.PHONY: sync lint test schema schema-check sync-all lint-all test-all
 sync: ## Install a member's closure and its groups into its environment
 	@UV_PROJECT_ENVIRONMENT='$(CURDIR)/$(DIR)/.venv' uv sync --frozen --exact --all-groups --package $(PACKAGE)
 
@@ -21,6 +21,12 @@ lint: ## Lint a member (MEMBER=<name>, unset for core) in its environment
 
 test: ## Test a member (MEMBER=<name>, unset for core) in its environment, spark tier included
 	@$(UV_RUN) pytest -rxs -m '$(MARKERS)'
+
+schema: ## Write a member's settings schema, sources/<MEMBER>/steps.schema.json, in its environment
+	@$(UV_RUN) pps schema --package $(PACKAGE)
+
+schema-check: ## Fail if a member's committed settings schema is missing or stale
+	@$(UV_RUN) pps schema --package $(PACKAGE) --check
 
 sync-all lint-all test-all: %-all:
 	@$(MAKE) --no-print-directory $*

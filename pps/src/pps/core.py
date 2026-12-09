@@ -9,12 +9,13 @@ from loguru import logger
 from otter import Runner
 from otter.manifest.model import Result
 
-from pps import decisions
+from pps import decisions, schema
 from pps.local import ENV_OPTION, with_environment
 from pps.workspace import TASKS_ENTRY_POINT_GROUP
 
 TOOLS: dict[str, Callable[[list[str]], int]] = {
     'adr': decisions.main,
+    'schema': schema.main,
 }
 """Tooling subcommands, picked by the first argument; each takes the remaining arguments."""
 
