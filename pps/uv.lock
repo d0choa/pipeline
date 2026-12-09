@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "pps",
+    "pps-smoke-spark",
     "pps-spark",
 ]
 
@@ -1913,6 +1914,37 @@ test = [
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-asyncio", specifier = ">=1.1.0" },
 ]
+
+[[package]]
+name = "pps-smoke-spark"
+version = "0.0.0"
+source = { editable = "sources/smoke_spark" }
+dependencies = [
+    { name = "pps-spark" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ruff" },
+    { name = "ty" },
+]
+test = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pps-spark", editable = "sources/spark" },
+    { name = "pydantic", specifier = ">=2.11.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "ruff", specifier = "==0.17.6" },
+    { name = "ty", specifier = "==0.0.115" },
+]
+test = [{ name = "pytest", specifier = ">=9.0.3" }]
 
 [[package]]
 name = "pps-spark"

@@ -108,7 +108,8 @@ def test_cli_prints_the_affected_members_as_json_with_the_standard_library_only(
         env={**os.environ, 'PYTHONPATH': str(ROOT / 'src')},
     )
 
-    assert json.loads(result.stdout) == [{'member': 'spark', 'package': 'pps-spark'}]
+    # with its dependants, e.g. pps-smoke-spark
+    assert {'member': 'spark', 'package': 'pps-spark'} in json.loads(result.stdout)
 
 
 def test_cli_prints_every_member():
