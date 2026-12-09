@@ -21,6 +21,7 @@ jobs:
       has_pts: ${{ steps.compute.outputs.has_pts }}
       pps: ${{ steps.compute.outputs.pps }}
       decisions: ${{ steps.compute.outputs.decisions }}
+      pps_pins: ${{ steps.compute.outputs.pps_pins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,15 +33,20 @@ jobs:
         # (all of them for a core, lockfile or Dockerfile change), a call with pps all,
         # a call with members (pps-<member>) those members and their dependants.
         # pps decision records are checked when a PR changes one.
+        # DAG pps.yaml pins are checked when a PR changes pps, a DAG config or the pin check.
         run: |
           packages='${{ inputs.packages || '["orchestration","pis","pps","pts","pos","datamodels"]' }}'
           include=$(jq -c '[.[] | select(. != "pts" and . != "pps" and (startswith("pps-") | not)) | {package: .}]' <<< "$packages")
           has_pts=$(jq -c 'any(. == "pts")' <<< "$packages")
           decisions=false
+          pps_pins=false
           if [[ "${{ github.event_name }}" == pull_request ]]; then
             pps=$(git diff --name-only HEAD^1 HEAD | PYTHONPATH=pps/src python3 -m pps.workspace affected)
             if git diff --name-only HEAD^1 HEAD | grep -qE '^pps/docs/(sources/[^/]+/)?decisions/'; then
               decisions=true
+            fi
+            if git diff --name-only HEAD^1 HEAD | grep -qE '^(pps/|orchestration/src/orchestration/dags/[^/]+/(pps|config)\.yaml$|orchestration/src/orchestration/utils/pps_pins\.py$)'; then
+              pps_pins=true
             fi
           elif jq -e 'any(. == "pps")' <<< "$packages" > /dev/null; then
             pps=$(PYTHONPATH=pps/src python3 -m pps.workspace members)
@@ -53,6 +59,7 @@ jobs:
           echo "has_pts=$has_pts" >> "$GITHUB_OUTPUT"
           echo "pps=$pps" >> "$GITHUB_OUTPUT"
           echo "decisions=$decisions" >> "$GITHUB_OUTPUT"
+          echo "pps_pins=$pps_pins" >> "$GITHUB_OUTPUT"
 
   test:
     needs: matrix
@@ -200,6 +207,11 @@ jobs:
       - name: Lint
         run: make -C pps lint MEMBER='${{ matrix.member }}'
 
+      # PRs only, so a stale schema never blocks a release
+      - name: Check the settings schema
+        if: matrix.member != '' && github.event_name == 'pull_request'
+        run: make -C pps schema-check MEMBER='${{ matrix.member }}'
+
   test-pps-gate:
     name: Test pps
     # stable context for branch protection; green when no pps member is affected
@@ -226,6 +238,24 @@ jobs:
       - name: Check the decision records
         working-directory: pps
         run: uv run --frozen --no-dev pps adr check
+
+  check-pps-pins:
+    needs: matrix
+    if: needs.matrix.outputs.pps_pins == 'true'
+    name: Check pps pins of the DAGs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the schema of each pin is read from its tag
+          fetch-tags: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.13'
+          prune-cache: true # v9 flipped the default; keep the cache free of pre-built wheels
+      - name: Validate each pps.yaml against the settings schema at its pin
+        working-directory: orchestration
+        run: uv run --frozen --all-groups python -m orchestration.utils.pps_pins
 
   test-scripts:
     name: Test release scripts
