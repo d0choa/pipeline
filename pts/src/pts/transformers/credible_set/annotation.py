@@ -110,7 +110,7 @@ def annotation(
         .pipe(assign_confidence)
         .pipe(flag_matching_ids, 'id', trans_set, CredibleSetFlag.TRANS_QTL)
         .pipe(flag_matching_ids, 'id', replicated, CredibleSetFlag.REPLICATED)
-        .pipe(flag_weak_leads, credible_set_variant, study, disease)
+        .pipe(flag_weak_leads, credible_set_variant, study)
     )
     logger.info(
         'Writing credible sets to {} and variants to {}', destinations.credible_set, destinations.credible_set_variant

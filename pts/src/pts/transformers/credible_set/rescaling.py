@@ -37,8 +37,8 @@ def rescaled_effect_size(
     `|z|` is the square root of `_chi2_from_pvalue`, `varG = 2 * AF * (1 - AF)` and N is the study
     `nSamples`. The trait class comes from the study design flag:
 
-    - MEASUREMENT_STUDY_DESIGN, quantitative: `SE = sqrt(1 / (varG * N))`;
-    - CASE_CONTROL_STUDY_DESIGN, binary, with the prevalence `nCases / nSamples`:
+    - MEASUREMENT_STUDY_DESIGN, a quantitative measurement GWAS or QTL: `SE = sqrt(1 / (varG * N))`;
+    - CASE_CONTROL_STUDY_DESIGN, a binary disease GWAS, with the prevalence `nCases / nSamples`:
       `SE = sqrt(1 / (varG * N * prev * (1 - prev)))`.
 
     `rescaledAbsBeta = |z| * SE`, `rescaledStandardError = SE`, and `rescaledDirection` is the sign

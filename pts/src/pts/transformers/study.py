@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pts.schemas.dataset.conform import conform
 from pts.schemas.study import STUDY_TYPES, study_schema
 from pts.task_outputs import writes
+from pts.transformers.disease.coalescing import MEASUREMENT
 from pts.transformers.evidence.utils.luts import build_disease_lut
 from pts.transformers.utils.dataset import scan_dataset, sink_dataset
 from pts.transformers.utils.quality_flags import flag_rows, resolve_flag_names, valid_rows
@@ -34,16 +35,20 @@ class QualityFlag(StrEnum):
     CASE_CASE_STUDY_DESIGN = 'Case-case study design'
     DEPRECATED_PROJECT = 'Deprecated project'
     INVALID_SAMPLE_SIZE = 'Sample size is null or equal to zero'
-    CASE_CONTROL_STUDY_DESIGN = 'Study has non empty or zero nCases, nControls & nSamples with matching sum'
+    CASE_CONTROL_STUDY_DESIGN = 'Disease study has positive nCases and nControls that sum to nSamples'
     CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE = 'Study has non empty or zero nCases, nControls & nSamples with non matching sum'
     ONE_ONLY_CASE_OR_CONTROL = 'Study has only cases or only controls'
-    MEASUREMENT_STUDY_DESIGN = 'Study has non empty or zero nSamples with empty nCases and nControls'
+    MEASUREMENT_STUDY_DESIGN = 'Quantitative trait study has a positive nSamples'
     CASES_NOT_FEWER_THAN_CONTROLS = 'Study has no fewer cases than controls'
     LOW_CASE_FRACTION = 'Study has a case fraction below 0.001'
 
 
 MIN_CASE_FRACTION = 0.001
 """The smallest `nCases / nSamples` of a study without LOW_CASE_FRACTION."""
+
+
+QUANTITATIVE_AREAS = (MEASUREMENT, 'EFO_0000651', 'GO_0008150', 'EFO_0002571')
+"""Measurement, phenotype, biological process and medical procedure: the therapeutic areas of quantitative traits."""
 
 
 class StudySource(BaseModel):
@@ -248,13 +253,63 @@ def validate_analysis_flags(studies: pl.LazyFrame) -> pl.LazyFrame:
     )
 
 
-def validate_ccs(studies: pl.LazyFrame) -> pl.LazyFrame:
-    """Annotate sample validity, case-control or measurement study designs, and the balance of cases.
+def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
+    """Annotate sample validity, case-control or quantitative study designs, and the balance of cases.
 
-    CASES_NOT_FEWER_THAN_CONTROLS needs positive cases and controls, and LOW_CASE_FRACTION
-    positive cases and samples: a study without them is described by its design flag alone.
+    The design flags follow the trait as well as the counts. A `diseaseIds` term is quantitative
+    when all its therapeutic areas are in `QUANTITATIVE_AREAS`, and a disease term when any is not;
+    a term without areas, or absent from the disease index, is neither.
+
+    - MEASUREMENT_STUDY_DESIGN, with a positive `nSamples`: a QTL study, or a GWAS with only
+      quantitative terms, whatever its case and control counts, as a trait can be measured in a
+      case-control cohort; or a GWAS with both kinds of terms and no cases or no controls, such as
+      a survival or age at onset measured in cases.
+    - CASE_CONTROL_STUDY_DESIGN: a GWAS with a disease term, and positive cases and controls that
+      sum to `nSamples`.
+
+    The other flags describe the counts alone. CASES_NOT_FEWER_THAN_CONTROLS needs positive cases
+    and controls, and LOW_CASE_FRACTION positive cases and samples.
+
+    Examples:
+        >>> disease = pl.LazyFrame({
+        ...     'id': ['ibd', 'bmi', 't2d', 'survival'],
+        ...     'therapeuticAreas': [['EFO_0000540'], [MEASUREMENT], ['EFO_0000651', 'MONDO_0005151'], [MEASUREMENT]],
+        ... })
+        >>> studies = pl.LazyFrame({
+        ...     'studyId': ['ibd', 'ibd without counts', 'bmi', 'bmi in a cohort', 't2d', 'survival in cases', 'qtl'],
+        ...     'studyType': ['gwas'] * 6 + ['eqtl'],
+        ...     'diseaseIds': [['ibd'], ['ibd'], ['bmi'], ['bmi'], ['t2d'], ['ibd', 'survival'], []],
+        ...     'nCases': [100, None, None, 100, 100, 100, None],
+        ...     'nControls': [900, None, None, 900, 900, None, None],
+        ...     'nSamples': [1_000, 1_000, 1_000, 1_000, 1_000, 100, 500],
+        ...     'qualityControls': [[]] * 7,
+        ... })
+        >>> for study_id, flags in validate_ccs(studies, disease).select('studyId', 'qualityControls').collect().rows():
+        ...     print(f'{study_id}: {[QualityFlag(flag).name for flag in flags if flag.endswith("nSamples")]}')
+        ibd: ['CASE_CONTROL_STUDY_DESIGN']
+        ibd without counts: []
+        bmi: ['MEASUREMENT_STUDY_DESIGN']
+        bmi in a cohort: ['MEASUREMENT_STUDY_DESIGN']
+        t2d: ['CASE_CONTROL_STUDY_DESIGN']
+        survival in cases: ['MEASUREMENT_STUDY_DESIGN']
+        qtl: ['MEASUREMENT_STUDY_DESIGN']
     """
     logger.info('Validating case, control and sample counts')
+    term_kind = disease.select(
+        'id',
+        pl.col('therapeuticAreas').list.eval(~pl.element().is_in(QUANTITATIVE_AREAS)).list.any().alias('_disease'),
+        pl.col('therapeuticAreas').list.len().gt(0).alias('_any_area'),
+    ).select('id', '_disease', (pl.col('_any_area') & ~pl.col('_disease')).alias('_quantitative'))
+    gwas_kind = (
+        studies
+        .filter(pl.col('studyType') == 'gwas')
+        .select('studyId', pl.col('diseaseIds').alias('id'))
+        .explode('id')
+        .join(term_kind, on='id')
+        .group_by('studyId')
+        .agg(pl.col('_quantitative').any(), pl.col('_disease').any())
+    )
+    studies = studies.join(gwas_kind, on='studyId', how='left', maintain_order='left')
     cases, controls, samples = pl.col('nCases'), pl.col('nControls'), pl.col('nSamples')
     positive_cases = cases > 0
     positive_controls = controls > 0
@@ -263,9 +318,15 @@ def validate_ccs(studies: pl.LazyFrame) -> pl.LazyFrame:
     empty_controls = controls.is_null() | (controls == 0)
     both = positive_cases & positive_controls & positive_samples
     matching = cases + controls == samples
+    quantitative_term, disease_term = pl.col('_quantitative').fill_null(False), pl.col('_disease').fill_null(False)
+    quantitative = (
+        (pl.col('studyType') != 'gwas').fill_null(False)
+        | (quantitative_term & ~disease_term)
+        | (quantitative_term & disease_term & (empty_cases | empty_controls))
+    )
     for condition, flag in [
-        (both & matching, QualityFlag.CASE_CONTROL_STUDY_DESIGN),
-        (empty_cases & empty_controls & positive_samples, QualityFlag.MEASUREMENT_STUDY_DESIGN),
+        (disease_term & both & matching, QualityFlag.CASE_CONTROL_STUDY_DESIGN),
+        (quantitative & positive_samples, QualityFlag.MEASUREMENT_STUDY_DESIGN),
         (samples.is_null() | (samples == 0), QualityFlag.INVALID_SAMPLE_SIZE),
         (both & ~matching, QualityFlag.CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE),
         (
@@ -276,7 +337,7 @@ def validate_ccs(studies: pl.LazyFrame) -> pl.LazyFrame:
         (positive_cases & positive_samples & (cases / samples < MIN_CASE_FRACTION), QualityFlag.LOW_CASE_FRACTION),
     ]:
         studies = flag_rows(studies, condition, flag)
-    return studies
+    return studies.drop('_quantitative', '_disease')
 
 
 def collect_heritability(studies: pl.LazyFrame, heritability: pl.LazyFrame) -> pl.LazyFrame:
@@ -345,6 +406,7 @@ def study(
     target = scan_dataset(sources.target)
     biosample = scan_dataset(sources.biosample)
     disease = build_disease_lut(sources.disease).lazy().rename({'diseaseFromSourceMappedId': 'efo'})
+    therapeutic_area = scan_dataset(sources.disease).select('id', 'therapeuticAreas')
     heritability = scan_dataset(sources.heritability)
     validated = (
         pl
@@ -362,7 +424,7 @@ def study(
         .pipe(validate_disease, disease)
         .pipe(validate_biosample, biosample)
         .pipe(validate_analysis_flags)
-        .pipe(validate_ccs)
+        .pipe(validate_ccs, therapeutic_area)
         .pipe(collect_heritability, heritability)
         .pipe(sort_study_collections)
         .select(study_schema.names())

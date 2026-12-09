@@ -4,12 +4,8 @@ A GWAS set is flagged when its lead variant has:
 
 - LEAD_LOW_EXPECTED_MAC: an expected minor allele count `2 * MAF * N` below `MIN_EXPECTED_MAC`,
   or none, with the MAF from the lead's `effectAlleleFrequency`, and N the study `nSamples` for a
-  measurement study, one with a `diseaseIds` term under the measurement therapeutic area, or its
-  `nCases` otherwise;
+  MEASUREMENT_STUDY_DESIGN, its `nCases` for a CASE_CONTROL_STUDY_DESIGN, and none otherwise;
 - LEAD_LARGE_EFFECT: a rescaled effect size `rescaledAbsBeta` above `MAX_RESCALED_ABS_BETA`, or none.
-
-A measurement study counts all its samples whatever its case and control counts: its trait is
-quantitative, even when measured in a case-control cohort.
 """
 
 from __future__ import annotations
@@ -17,7 +13,7 @@ from __future__ import annotations
 import polars as pl
 
 from pts.transformers.credible_set.flags import CredibleSetFlag
-from pts.transformers.disease.coalescing import MEASUREMENT
+from pts.transformers.study import QualityFlag as StudyQualityFlag
 from pts.transformers.utils.quality_flags import flag_matching_ids
 
 MIN_EXPECTED_MAC = 20
@@ -29,7 +25,7 @@ MAX_RESCALED_ABS_BETA = 3
 
 
 def flag_weak_leads(
-    credible_set: pl.LazyFrame, credible_set_variant: pl.LazyFrame, study: pl.LazyFrame, disease: pl.LazyFrame
+    credible_set: pl.LazyFrame, credible_set_variant: pl.LazyFrame, study: pl.LazyFrame
 ) -> pl.LazyFrame:
     """Flag GWAS sets whose lead has a low expected minor allele count or a large effect, keeping rows and order.
 
@@ -49,12 +45,15 @@ def flag_weak_leads(
         ... })
         >>> study = pl.LazyFrame({
         ...     'studyId': ['disease', 'measurement', 'qtl'],
-        ...     'diseaseIds': [['ibd'], ['bmi'], []],
         ...     'nCases': [5_000, 5_000, None],
         ...     'nSamples': [50_000, 50_000, 100],
+        ...     'qualityControls': [
+        ...         [StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value],
+        ...         [StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value],
+        ...         [StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value],
+        ...     ],
         ... })
-        >>> disease = pl.LazyFrame({'id': ['ibd', 'bmi'], 'therapeuticAreas': [['EFO_0000540'], [MEASUREMENT]]})
-        >>> flagged = flag_weak_leads(credible_set, credible_set_variant, study, disease).collect()
+        >>> flagged = flag_weak_leads(credible_set, credible_set_variant, study).collect()
         >>> for flags in flagged['qualityControls']:
         ...     print(flags.to_list())
         []
@@ -69,21 +68,14 @@ def flag_weak_leads(
         pl.col('effectAlleleFrequency').cast(pl.Float64).alias('_eaf'),
         pl.col('rescaledAbsBeta').cast(pl.Float64).alias('_beta'),
     )
-    measurement_term = disease.filter(pl.col('therapeuticAreas').list.contains(MEASUREMENT)).select('id')
-    measurement_study = (
-        study
-        .select('studyId', pl.col('diseaseIds').alias('id'))
-        .explode('id')
-        .join(measurement_term, on='id', how='semi')
-        .select('studyId', pl.lit(True).alias('_measurement'))
-        .unique()
-    )
-    sample_size = study.join(measurement_study, on='studyId', how='left').select(
+    design = pl.col('qualityControls')
+    sample_size = study.select(
         'studyId',
         pl
-        .when(pl.col('_measurement'))
+        .when(design.list.contains(StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value))
         .then(pl.col('nSamples'))
-        .otherwise(pl.col('nCases'))
+        .when(design.list.contains(StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value))
+        .then(pl.col('nCases'))
         .cast(pl.Float64)
         .alias('_n'),
     )
