@@ -79,6 +79,11 @@ Versions are per package, and tags name the package (`pts@v26.12.0rc48`).
 - **rc versions come from CI.** `.github/workflows/bump.yaml` runs `scripts/pr.py` on
   every push to `main`: it bumps each package changed since its last tag, commits,
   tags and pushes, and the tag builds the image. Merging a PR is how an rc is cut.
+- **pps workspace members get date versions from CI.** The same script releases each
+  member (`pps-<member>@v2026.12.9`, `.1` for a later same-day release) when its folder,
+  a member it depends on, its `uv export` or its `pps/Dockerfile` stage changed; docs,
+  `.agents/` and Markdown never count. Core `pps` keeps the rc cycle, bumped only for
+  core changes. `make test-scripts` tests the release scripts.
 - **A dev image comes from a dev version.** On a feature branch, set one with
   `uv --directory <package> version <base>.dev<N>` (`scripts/tag.py` builds only dev
   versions off `main`), then run `make build` inside the package directory. It pushes

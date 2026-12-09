@@ -4,9 +4,12 @@ Standard library only, so CI can run it before installing anything:
 
     git diff --name-only HEAD^1 HEAD | PYTHONPATH=pps/src python -m pps.workspace affected
     PYTHONPATH=pps/src python -m pps.workspace members
+    echo pps-spark | PYTHONPATH=pps/src python -m pps.workspace dependants
+    PYTHONPATH=pps/src python -m pps.workspace stages
 
-Both print a JSON list of ``{"member": <name>, "package": <distribution>}``, with an
-empty name for core.
+The first three print a JSON list of ``{"member": <name>, "package": <distribution>}``,
+with an empty name for core; ``stages`` prints the named stages of the workspace
+Dockerfile.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = 'sources'
 DOCS = 'docs'
 TASKS_ENTRY_POINT_GROUP = 'pps.tasks'
+DOCKERFILE = 'Dockerfile'
 REPO_TRIGGERS = frozenset({'ruff.toml', '.github/workflows/check.yaml'})
 """Repository files outside the workspace whose change affects every member."""
 REPO_TRIGGER_FOLDERS = ('orchestration/tests/fixtures/pps_step_configs/',)
@@ -86,6 +90,37 @@ def task_type_collisions(root: Path = ROOT) -> dict[str, list[str]]:
     return {t: packages for t, packages in sorted(declaring.items()) if len(packages) > 1}
 
 
+def dependencies(all_members: list[Member], package: str) -> set[str]:
+    """Packages of the members `package` depends on, directly or not."""
+    by_package = {m.package: m for m in all_members}
+    found: set[str] = set()
+    pending = set(by_package[package].workspace_dependencies)
+    while pending:
+        found |= pending
+        pending = {d for p in pending for d in by_package[p].workspace_dependencies} - found
+    return found
+
+
+def dependants(all_members: list[Member], packages: set[str]) -> list[Member]:
+    """The members of `packages` and every member depending on one of them, directly or not."""
+    return [m for m in all_members if m.package in packages or dependencies(all_members, m.package) & packages]
+
+
+def dockerfile_stages(text: str) -> dict[str, str]:
+    """Each named stage of a Dockerfile, from its `FROM … AS <name>` line to the next `FROM`.
+
+    Names are lowercase, as Docker matches them. The text outside named stages is under ''.
+    """
+    stages: dict[str, str] = {'': ''}
+    name = ''
+    for line in text.splitlines(keepends=True):
+        if m := re.match(r'\s*FROM\s+(?:--\S+\s+)*\S+(?:\s+AS\s+(\S+))?\s*$', line, re.IGNORECASE):
+            name = (m.group(1) or '').lower()
+            stages.setdefault(name, '')
+        stages[name] += line
+    return stages
+
+
 def affected(root: Path, changed: list[str]) -> list[Member]:
     """Members to check after a change to `changed`, paths relative to the repository root.
 
@@ -110,13 +145,7 @@ def affected(root: Path, changed: list[str]) -> list[Member]:
             return all_members
         if len(parts) > 1 and parts[1] in by_name:
             selected.add(by_name[parts[1]].package)
-
-    grew = True
-    while grew:
-        dependants = {m.package for m in all_members if m.workspace_dependencies & selected}
-        grew = not dependants <= selected
-        selected |= dependants
-    return [m for m in all_members if m.package in selected]
+    return dependants(all_members, selected)
 
 
 def _print(selected: list[Member]) -> None:
@@ -129,8 +158,13 @@ def main(argv: list[str]) -> int:
             _print(affected(ROOT, [line.strip() for line in sys.stdin if line.strip()]))
         case ['members']:
             _print(members())
+        case ['dependants']:
+            _print(dependants(members(), {canonical_name(line.strip()) for line in sys.stdin if line.strip()}))
+        case ['stages']:
+            stages = dockerfile_stages((ROOT / DOCKERFILE).read_text())
+            print(json.dumps(sorted(n for n in stages if n)))  # noqa: T201
         case _:
-            print('usage: python -m pps.workspace {affected|members}', file=sys.stderr)  # noqa: T201
+            print('usage: python -m pps.workspace {affected|members|dependants|stages}', file=sys.stderr)  # noqa: T201
             return 2
     return 0
 

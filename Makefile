@@ -1,7 +1,7 @@
 ### HOUSEKEEPING TARGETS ###
 COMPONENTS := pis pps pts orchestration pos datamodels
 
-.PHONY: help clean test dev versions
+.PHONY: help clean test test-scripts dev versions
 
 
 #: HOUSEKEEPING TARGETS ############################################################################
@@ -46,7 +46,12 @@ test-pps: dev-pps
 	@$(MAKE) --no-print-directory -C pps test-all
 	@echo "tests completed for pps"
 
-test: $(addprefix test-,$(COMPONENTS))  ## Run tests for all components
+# the release scripts, on a throwaway git repository
+test-scripts:  ## Run the release script tests
+	@uv run --no-project --with pytest==9.0.3 --with packaging==26.2 pytest scripts/tests -rxs
+	@echo "tests completed for scripts"
+
+test: $(addprefix test-,$(COMPONENTS)) test-scripts  ## Run tests for all components
 	@echo "tests completed for all components"
 ####################################################################################################
 

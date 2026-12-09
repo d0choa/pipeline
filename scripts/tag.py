@@ -41,11 +41,13 @@
 #    pos@v26.12.0
 #
 
+import importlib
 import re
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from types import ModuleType
 from typing import NoReturn
 
 from packaging.version import Version
@@ -64,13 +66,17 @@ def bail(msg: str) -> NoReturn:
     sys.exit(1)
 
 
-def member_dirs() -> dict[str, Path]:
-    """The folders of the pps workspace members, relative to the repo root, by distribution name."""
+def load_workspace() -> ModuleType:
+    """`pps.workspace` of this checkout: standard library only, so importable without installing pps."""
     root = Path(subprocess_run(['git', 'rev-parse', '--show-toplevel']))
     sys.path.insert(0, str(root / WORKSPACE / 'src'))
-    from pps.workspace import members  # stdlib only
+    return importlib.import_module('pps.workspace')
 
-    return {m.package: Path(WORKSPACE) / m.path for m in members(root / WORKSPACE) if m.name}
+
+def member_dirs() -> dict[str, Path]:
+    """The folders of the pps workspace members, relative to the repo root, by distribution name."""
+    workspace = load_workspace()
+    return {m.package: Path(WORKSPACE) / m.path for m in workspace.members(workspace.ROOT) if m.name}
 
 
 def parse_args() -> str:
