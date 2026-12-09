@@ -13,7 +13,7 @@ from orchestration.dags.config.app_config import AppConfig
 from orchestration.models.staging_dag import StagingDagConfigModel, StagingEnvironments
 from orchestration.models.staging_dag.placeholders import check_rendered
 from orchestration.models.staging_dag.pps import PPS_VERSION_KEY, PpsConfig
-from orchestration.models.staging_dag.pps_checks import check_placeholder_syntax, check_pps, check_steps
+from orchestration.models.staging_dag.pps_checks import check_images, check_placeholder_syntax, check_pps, check_steps
 from orchestration.models.staging_dag.step import StepKind
 from orchestration.utils.images import REGISTRY
 
@@ -26,7 +26,9 @@ PPS_ENTRYPOINT = 'dataproc_pps_run.py'
 PPS_INIT_ACTION = 'install_dependencies_on_cluster.sh'
 """The init action of the clusters of the pps steps, in `assets/`."""
 PPS_CONFIG_MOUNT = '/mnt/pps'
-"""Where a Batch pps step mounts the folder of the one-step configs of the run."""
+"""Where a Batch pps step mounts the folder of the one-step configs of the run, read-only."""
+PPS_ALLOCATION_KEYS = ('instance', 'service_account_email', 'service_account_scopes')
+"""The infrastructure keys of a Batch pps step that go to the allocation of its job; the others go to its task."""
 
 
 class StagingDagConfig:
@@ -145,6 +147,7 @@ class StagingDagConfig:
 
         raw = {k: v for k, v in self.app_config.config.items() if k not in StagingEnvironments.model_fields}
         check_steps(self.dag_id, raw.get('steps') or {}, self.pps)
+        check_images(self.dag_id, raw.get('steps') or {}, self.pps)
         self.dag = StagingDagConfigModel.model_validate(self._link_pps_steps(raw))
         """The validated DAG config, without the environments (validated once, above)."""
         self.logger.info(f'loaded staging dag {self.dag_id} in environment {self.environments.env}')
@@ -234,7 +237,7 @@ class StagingDagConfig:
 
         The definition of a pps step on Batch holds its infrastructure only: one job, one
         task, running `pps -s <step> -c <config>` in the member image at its pin, with the
-        folder of the one-step configs of the run mounted at `PPS_CONFIG_MOUNT`.
+        folder of the one-step configs of the run mounted read-only at `PPS_CONFIG_MOUNT`.
         """
         if self.pps is None:
             return raw
@@ -278,7 +281,7 @@ class StagingDagConfig:
     def _link_batch_step(self, name: str, step: dict[str, Any]) -> None:
         infrastructure = step.get('definition') or {}
         task_config = {
-            **{k: v for k, v in infrastructure.items() if k != 'instance'},
+            **{k: v for k, v in infrastructure.items() if k not in PPS_ALLOCATION_KEYS},
             'runnable_spec': {
                 'image_uri': self.pps_image,
                 'entrypoint': 'pps',
@@ -286,7 +289,11 @@ class StagingDagConfig:
             },
             'shared_volumes': {
                 'mounting_points': [
-                    {'remote_uri': self.pps_step_config_uri(name).rpartition('/')[0], 'mount_point': PPS_CONFIG_MOUNT}
+                    {
+                        'remote_uri': self.pps_step_config_uri(name).rpartition('/')[0],
+                        'mount_point': PPS_CONFIG_MOUNT,
+                        'mount_options': ['-o ro'],
+                    }
                 ]
             },
         }
@@ -298,7 +305,10 @@ class StagingDagConfig:
                         'task_environments': {'environments': [{}]},
                         'task_config': task_config,
                     },
-                    'allocation': {'instance': infrastructure.get('instance') or {}},
+                    'allocation': {
+                        **{k: infrastructure[k] for k in PPS_ALLOCATION_KEYS if k in infrastructure},
+                        'instance': infrastructure.get('instance') or {},
+                    },
                     'logs': {},
                 }
             }

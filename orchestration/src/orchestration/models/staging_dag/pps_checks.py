@@ -32,9 +32,32 @@ OWN_DEFINITION = {'dataproc': ('main', 'args'), 'batch': ('index', 'job'), 'vm':
 """The definition fields of a step that runs its own program, by step kind."""
 PPS_STEP_INFRASTRUCTURE = {
     'dataproc': ('cluster',),
-    'batch': ('instance', 'instance_resource_spec', 'max_run_duration', 'max_retry_count'),
+    'batch': (
+        'instance',
+        'service_account_email',
+        'service_account_scopes',
+        'instance_resource_spec',
+        'max_run_duration',
+        'max_retry_count',
+        'exit_codes',
+    ),
 }
 """The definition fields of a step linked to `pps.yaml`, by step kind: where it runs; the builder sets the rest."""
+
+
+DOCKERFILE = 'Dockerfile'
+"""The workspace Dockerfile, in `PPS_ROOT`: a member runs in a container only with a stage named after its folder."""
+
+
+def dockerfile_stages(text: str) -> frozenset[str]:
+    r"""The named stages of a Dockerfile, lowercase, by the rule of `pps.workspace.dockerfile_stages`.
+
+    Examples:
+        >>> sorted(dockerfile_stages('FROM python:3.11-slim AS base\nfrom base as Smoke_Polars\nFROM base\n'))
+        ['base', 'smoke_polars']
+    """
+    pattern = re.compile(r'\s*FROM\s+(?:--\S+\s+)*\S+(?:\s+AS\s+(\S+))?\s*$', re.IGNORECASE)
+    return frozenset(m.group(1).lower() for line in text.splitlines() if (m := pattern.match(line)) and m.group(1))
 
 
 class PpsCheckError(ValueError):
@@ -49,15 +72,42 @@ def canonical_name(name: str) -> str:
     return re.sub(r'[-_.]+', '-', name).lower()
 
 
-def workspace_dependencies(package: str, root: Path = PPS_ROOT) -> frozenset[str] | None:
-    """Return the workspace members `package` declares in `[tool.uv.sources]`, or None if it is no member."""
+def _member_pyproject(package: str, root: Path) -> tuple[Path, dict[str, Any]] | None:
+    """The folder and the `pyproject.toml` of the workspace member `package`, or None if it is no member."""
     for pyproject_path in sorted(root.glob('sources/*/pyproject.toml')):
         pyproject = tomllib.loads(pyproject_path.read_text())
-        if canonical_name(pyproject['project']['name']) != package:
-            continue
-        sources = pyproject.get('tool', {}).get('uv', {}).get('sources', {})
-        return frozenset(canonical_name(n) for n, s in sources.items() if s.get('workspace'))
+        if canonical_name(pyproject['project']['name']) == package:
+            return pyproject_path.parent, pyproject
     return None
+
+
+def workspace_dependencies(package: str, root: Path = PPS_ROOT) -> frozenset[str] | None:
+    """Return the workspace members `package` declares in `[tool.uv.sources]`, or None if it is no member."""
+    found = _member_pyproject(package, root)
+    if found is None:
+        return None
+    sources = found[1].get('tool', {}).get('uv', {}).get('sources', {})
+    return frozenset(canonical_name(n) for n, s in sources.items() if s.get('workspace'))
+
+
+def check_images(dag_id: str, steps: dict[str, Any], pps: PpsConfig | None, root: Path = PPS_ROOT) -> None:
+    """Check that the member of the Batch steps of `pps.yaml` has a stage in the workspace Dockerfile.
+
+    A Batch pps step runs the member image, built only from that stage.
+
+    Raises:
+        PpsCheckError: If a step of `pps.yaml` runs on Batch and the member has no stage.
+    """
+    batch = [n for n, s in steps.items() if pps and n in pps.steps and isinstance(s, dict) and s.get('kind') == 'batch']
+    if not batch or pps is None:
+        return
+    found = _member_pyproject(pps.package, root)
+    folder = found[0].name if found else pps.package.removeprefix('pps-').replace('-', '_')
+    dockerfile = root / DOCKERFILE
+    if folder.lower() not in dockerfile_stages(dockerfile.read_text() if dockerfile.exists() else ''):
+        raise PpsCheckError(
+            dag_id, f'step {batch[0]} runs on batch, but {pps.package} has no stage {folder} in {dockerfile}'
+        )
 
 
 def check_placeholder_syntax(dag_id: str, config_text: str, pps_text: str) -> None:

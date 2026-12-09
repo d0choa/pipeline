@@ -255,3 +255,39 @@ def test_templated_scalars_that_do_not_coerce_and_literal_strings_are_rejected(
 
     assert len(errors) == 2
     assert all(error in e for e in errors), errors
+
+
+def batch_dag(tmp_path: Path) -> Path:
+    """The smoke DAG with its pps step on Batch, which runs the member image of the pin."""
+    dag_dir = dag(tmp_path, pps_yaml("{destination: '${output}/output/smoke'}"))
+    config = dag_dir / 'config.yaml'
+    config.write_text(config.read_text().replace('kind: dataproc\n    definition: {cluster: main}', 'kind: batch'))
+    return dag_dir
+
+
+def test_a_batch_step_needs_the_member_stage_in_the_dockerfile_at_the_pin(tmp_path: Path, repo: Path):
+    (repo / 'pps' / 'Dockerfile').write_text('FROM python:3.11-slim AS base\nFROM base AS other\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', V2)
+    git(repo, 'tag', f'pps-smoke-spark@v{V2}')
+
+    errors = validate(batch_dag(tmp_path / V1), repo)
+    assert errors == [
+        f'dag pps_dag, environment {env}: step smoke runs on batch, but tag pps-smoke-spark@v{V1} '
+        'has no pps/Dockerfile stage smoke_spark'
+        for env in ('prod', 'test')
+    ]
+    pinned_v2 = batch_dag(tmp_path / V2)
+    (pinned_v2 / 'config.yaml').write_text((pinned_v2 / 'config.yaml').read_text().replace(V1, V2))
+    assert validate(pinned_v2, repo)[0].endswith(f'tag pps-smoke-spark@v{V2} has no pps/Dockerfile stage smoke_spark')
+
+
+def test_a_batch_step_with_the_member_stage_at_the_pin_is_valid(tmp_path: Path, repo: Path):
+    (repo / 'pps' / 'Dockerfile').write_text('FROM python:3.11-slim AS base\nFROM base AS smoke_spark\nFROM base\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', V2)
+    git(repo, 'tag', f'pps-smoke-spark@v{V2}')
+    dag_dir = batch_dag(tmp_path)
+    (dag_dir / 'config.yaml').write_text((dag_dir / 'config.yaml').read_text().replace(V1, V2))
+
+    assert validate(dag_dir, repo) == []

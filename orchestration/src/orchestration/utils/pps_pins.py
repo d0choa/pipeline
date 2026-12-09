@@ -4,7 +4,8 @@ Each environment of `config.yaml` pins the member of `pps.yaml` (`package`) with
 `pps_version`. The member's `steps.schema.json` at the tag `<package>@v<pps_version>` maps
 each step it can run to the JSON Schema of its settings. Each task's `step` must be in it, and
 its `settings`, rendered with the scratchpad the builder writes for that environment, must
-validate against it. Settings are closed: a key the schema does not declare is a renamed or
+validate against it. A step on Batch runs the member image, so `pps/Dockerfile` at the tag
+must have the member stage. Settings are closed: a key the schema does not declare is a renamed or
 removed setting. A string produced by a placeholder is read as pydantic's lax mode reads
 it at run time: `'100'` is a valid integer, `'0.5'` a number, `'true'` a boolean; a literal
 string stays a string. The schema is read from git history, so no pps environment is needed:
@@ -31,12 +32,13 @@ from jsonschema import Draft202012Validator, ValidationError, validators
 from orchestration.dags.config.app_config import AppConfig
 from orchestration.models.staging_dag import StagingEnvironments
 from orchestration.models.staging_dag.pps import PPS_VERSION_KEY, PpsConfig
-from orchestration.models.staging_dag.pps_checks import OtterTemplate, canonical_name
+from orchestration.models.staging_dag.pps_checks import OtterTemplate, canonical_name, dockerfile_stages
 
 DAGS = Path(__file__).resolve().parents[1] / 'dags'
 REPO = Path(__file__).resolve().parents[4]
 SOURCES = 'pps/sources'
 SCHEMA_FILE = 'steps.schema.json'
+DOCKERFILE = 'pps/Dockerfile'
 
 
 LAX_BOOLEANS = {
@@ -61,6 +63,12 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, check=False)
 
 
+def _member_folder(repo: Path, tag: str, package: str) -> str:
+    """The folder of `package` under `pps/sources/` at `tag`, or a placeholder if it has none."""
+    folders = _git(repo, 'ls-tree', '--name-only', tag, f'{SOURCES}/').stdout.split()
+    return next((f for f in folders if canonical_name(f'pps-{Path(f).name}') == package), f'{SOURCES}/<member>')
+
+
 @cache
 def read_schema(repo: Path, package: str, version: str) -> dict[str, Any]:
     """Read the settings schema of `package` at the tag of `version`, by normalised step reference.
@@ -71,12 +79,19 @@ def read_schema(repo: Path, package: str, version: str) -> dict[str, Any]:
     tag = f'{package}@v{version}'
     if _git(repo, 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}^{{commit}}').returncode != 0:
         raise PinError(f'pin {version} has no tag {tag} (are the tags fetched?)')
-    folders = _git(repo, 'ls-tree', '--name-only', tag, f'{SOURCES}/').stdout.split()
-    folder = next((f for f in folders if canonical_name(f'pps-{Path(f).name}') == package), f'{SOURCES}/<member>')
+    folder = _member_folder(repo, tag, package)
     shown = _git(repo, 'show', f'{tag}:{folder}/{SCHEMA_FILE}')
     if shown.returncode != 0:
         raise PinError(f'tag {tag} has no {folder}/{SCHEMA_FILE}')
     return {_normalise(reference): schema for reference, schema in json.loads(shown.stdout).items()}
+
+
+@cache
+def has_image(repo: Path, package: str, version: str) -> bool:
+    """Whether the workspace Dockerfile at the tag of `version` has the stage of `package`, so the tag has an image."""
+    tag = f'{package}@v{version}'
+    stages = dockerfile_stages(_git(repo, 'show', f'{tag}:{DOCKERFILE}').stdout)
+    return Path(_member_folder(repo, tag, package)).name.lower() in stages
 
 
 def _normalise(reference: str) -> str:
@@ -204,8 +219,11 @@ def _task_errors(schema: dict[str, Any], pin: str, task: dict[str, Any], scratch
 
 def validate(dag_dir: Path, repo: Path = REPO) -> list[str]:
     """Return the errors of the `pps.yaml` of `dag_dir` in each environment, against the schema at its pin."""
-    environments = StagingEnvironments.model_validate(AppConfig.from_file(dag_dir / 'config.yaml').config)
+    raw = AppConfig.from_file(dag_dir / 'config.yaml').config
+    environments = StagingEnvironments.model_validate(raw)
     pps = PpsConfig.from_file(dag_dir / 'pps.yaml')
+    steps = raw.get('steps') or {}
+    batch = [n for n in pps.steps if isinstance(steps.get(n), dict) and steps[n].get('kind') == 'batch']
     errors: list[str] = []
     for env_name, environment in environments.environments.items():
         prefix = f'dag {dag_dir.name}, environment {env_name}'
@@ -218,6 +236,12 @@ def validate(dag_dir: Path, repo: Path = REPO) -> list[str]:
         except PinError as e:
             errors.append(f'{prefix}: {e}')
             continue
+        if batch and not has_image(repo.resolve(), pps.package, version):
+            folder = Path(_member_folder(repo.resolve(), f'{pps.package}@v{version}', pps.package)).name
+            errors.append(
+                f'{prefix}: step {batch[0]} runs on batch, but tag {pps.package}@v{version} '
+                f'has no {DOCKERFILE} stage {folder}'
+            )
         for step_name, tasks in pps.steps.items():
             scratchpad = pps.step_config(step_name, environment)['scratchpad']
             for task in tasks:

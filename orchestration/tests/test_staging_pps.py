@@ -467,12 +467,16 @@ BATCH_DEFINITION = (
 class TestPpsBatchStep:
     """A Batch step in pps.yaml: one job running the pps step in its member's image at the pin."""
 
-    @pytest.fixture
-    def tasks(self, tmp_path: Path) -> dict[str, Any]:
-        config = StagingDagConfig(write_dag(tmp_path, BATCH_CONFIG, BATCH_PPS))
+    @staticmethod
+    def build(tmp_path: Path, config_text: str = BATCH_CONFIG) -> dict[str, Any]:
+        config = StagingDagConfig(write_dag(tmp_path, config_text, BATCH_PPS))
         with DAG(dag_id=config.dag_id, schedule=None, user_defined_filters=FILTERS) as dag:
             build_staging_dag(config)
         return {task.task_id: task for task in dag.tasks if isinstance(task, BaseOperator)}
+
+    @pytest.fixture
+    def tasks(self, tmp_path: Path) -> dict[str, Any]:
+        return self.build(tmp_path)
 
     @staticmethod
     def task_spec(tasks: dict[str, Any]) -> Any:
@@ -514,6 +518,38 @@ class TestPpsBatchStep:
         assert labels['pps_package'] == 'pps-smoke-polars'
         assert labels['pps_version'] == PPS_VERSION.replace('.', '-')
         assert labels['step'] == 'smoke'
+
+    def test_mounts_the_step_configs_read_only(self, tasks: dict[str, Any]) -> None:
+        """A step cannot overwrite the config of another step of the run."""
+        (volume,) = self.task_spec(tasks).volumes
+        assert list(volume.mount_options) == ['-o ro']
+
+    def test_runs_as_the_service_account_of_its_definition(self, tmp_path: Path) -> None:
+        extra = (
+            '      service_account_email: pps-batch@open-targets-genetics-dev.iam.gserviceaccount.com\n'
+            "      service_account_scopes: ['https://www.googleapis.com/auth/cloud-platform']\n"
+        )
+        tasks = self.build(tmp_path, BATCH_CONFIG.replace(BATCH_DEFINITION, BATCH_DEFINITION + extra))
+        account = tasks['smoke.job'].job.allocation_policy.service_account
+        assert account.email == 'pps-batch@open-targets-genetics-dev.iam.gserviceaccount.com'
+        assert list(account.scopes) == ['https://www.googleapis.com/auth/cloud-platform']
+
+    def test_retries_on_the_exit_codes_of_its_definition(self, tmp_path: Path) -> None:
+        extra = '      max_retry_count: 2\n      exit_codes: [137]\n'
+        tasks = self.build(tmp_path, BATCH_CONFIG.replace(BATCH_DEFINITION, BATCH_DEFINITION + extra))
+        spec = self.task_spec(tasks)
+        assert spec.max_retry_count == 2
+        assert list(spec.lifecycle_policies[0].action_condition.exit_codes) == [137]
+
+    def test_rejects_a_member_without_a_dockerfile_stage(self, tmp_path: Path) -> None:
+        """pps-smoke-spark has no image: the job would fail at image pull, after a VM is provisioned."""
+        pps = BATCH_PPS.replace('package: pps-smoke-polars', 'package: pps-smoke-spark').replace(
+            'step: smoke_polars.write_smoke', 'step: smoke_spark.write_smoke'
+        )
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke runs on batch, but pps-smoke-spark has no stage smoke_spark'
+        ):
+            broken(tmp_path, config=BATCH_CONFIG, pps=pps)
 
     @pytest.mark.parametrize(
         'extra',
