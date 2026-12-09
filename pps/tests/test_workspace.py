@@ -15,7 +15,7 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from pps.workspace import Member, affected, members, task_type_collisions
+from pps.workspace import Member, affected, dependants, dependencies, dockerfile_stages, members, task_type_collisions
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -122,6 +122,61 @@ def test_cli_prints_every_member():
     )
 
     assert json.loads(result.stdout) == [{'member': m.name, 'package': m.package} for m in members(ROOT)]
+
+
+def test_dependants_are_the_members_and_every_member_depending_on_them(workspace: Path):
+    assert _packages(dependants(members(workspace), {'pps-a', 'pps-d'})) == ['pps-a', 'pps-b', 'pps-c', 'pps-d']
+
+
+def test_dependencies_are_every_member_a_member_depends_on(workspace: Path):
+    assert dependencies(members(workspace), 'pps-c') == {'pps', 'pps-a', 'pps-b'}
+
+
+def test_cli_prints_the_members_and_their_dependants():
+    result = subprocess.run(
+        [sys.executable, '-S', '-m', 'pps.workspace', 'dependants'],
+        input='pps-spark\n',
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, 'PYTHONPATH': str(ROOT / 'src')},
+    )
+
+    expected = dependants(members(ROOT), {'pps-spark'})
+    assert json.loads(result.stdout) == [{'member': m.name, 'package': m.package} for m in expected]
+    assert {'member': 'smoke_spark', 'package': 'pps-smoke-spark'} in json.loads(result.stdout)
+
+
+DOCKERFILE = """# syntax=docker/dockerfile:1
+ARG PY=3.11
+FROM python:${PY}-slim AS base
+RUN echo base
+
+from base as Spark
+RUN echo spark
+FROM base
+RUN echo last
+"""
+
+
+def test_dockerfile_stages_run_from_their_from_line_to_the_next():
+    assert dockerfile_stages(DOCKERFILE) == {
+        '': '# syntax=docker/dockerfile:1\nARG PY=3.11\nFROM base\nRUN echo last\n',
+        'base': 'FROM python:${PY}-slim AS base\nRUN echo base\n\n',
+        'spark': 'from base as Spark\nRUN echo spark\n',
+    }
+
+
+def test_cli_prints_the_stages_of_the_workspace_dockerfile():
+    result = subprocess.run(
+        [sys.executable, '-S', '-m', 'pps.workspace', 'stages'],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, 'PYTHONPATH': str(ROOT / 'src')},
+    )
+
+    assert json.loads(result.stdout) == sorted(n for n in dockerfile_stages((ROOT / 'Dockerfile').read_text()) if n)
 
 
 def _declare_tasks(root: Path, path: str, package: str, modules: tuple[str, ...]) -> None:
