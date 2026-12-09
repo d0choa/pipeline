@@ -1,94 +1,90 @@
-"""The lead-variant rules of the manuscript's qualified credible sets: power and effect size.
+"""The QUALIFIED rule: GWAS sets fit for analysis, after the manuscript's qualified studies and CSs.
 
-A GWAS set is flagged when its lead variant has:
+A GWAS set is QUALIFIED when every condition is known and holds:
 
-- LEAD_LOW_EXPECTED_MAC: an expected minor allele count `2 * MAF * N` below `MIN_EXPECTED_MAC`,
-  or none, with the MAF from the lead's `effectAlleleFrequency`, and N the study `nSamples` for a
-  QUANTITATIVE_TRAIT_STUDY_DESIGN, its `nCases` for a CASE_CONTROL_STUDY_DESIGN, and none otherwise;
-- LEAD_LARGE_EFFECT: a rescaled effect size `rescaledAbsBeta` above `MAX_RESCALED_ABS_BETA`, or none.
+- its study is qualified: a QUANTITATIVE_TRAIT_STUDY_DESIGN, with N its `nSamples`, or a
+  CASE_CONTROL_STUDY_DESIGN with neither CASES_NOT_FEWER_THAN_CONTROLS nor LOW_CASE_FRACTION, with
+  N its `nCases`;
+- its lead variant has an expected minor allele count `2 * MAF * N` of at least
+  `MIN_EXPECTED_MAC`, with the MAF from the lead's `effectAlleleFrequency`;
+- its lead variant has a rescaled effect size `rescaledAbsBeta` of at most `MAX_RESCALED_ABS_BETA`.
+
+A set whose lead lacks a frequency or a rescaled effect is not qualified.
 """
 
 from __future__ import annotations
 
 import polars as pl
 
-from pts.transformers.credible_set.flags import CredibleSetFlag
 from pts.transformers.study import QualityFlag as StudyQualityFlag
-from pts.transformers.utils.quality_flags import flag_matching_ids
 
 MIN_EXPECTED_MAC = 20
-"""The smallest expected minor allele count of the lead variant without LEAD_LOW_EXPECTED_MAC."""
+"""The smallest expected minor allele count of the lead variant of a qualified set."""
 
 
 MAX_RESCALED_ABS_BETA = 3
-"""The largest rescaled effect size of the lead variant without LEAD_LARGE_EFFECT."""
+"""The largest rescaled effect size of the lead variant of a qualified set."""
 
 
-def flag_weak_leads(
-    credible_set: pl.LazyFrame, credible_set_variant: pl.LazyFrame, study: pl.LazyFrame
-) -> pl.LazyFrame:
-    """Flag GWAS sets whose lead has a low expected minor allele count or a large effect, keeping rows and order.
+def qualified_sets(credible_set: pl.LazyFrame, credible_set_variant: pl.LazyFrame, study: pl.LazyFrame) -> pl.LazyFrame:
+    """The `id` of the GWAS sets that are QUALIFIED.
 
     Examples:
         >>> credible_set = pl.LazyFrame({
-        ...     'id': ['a', 'b', 'c', 'd', 'e'],
-        ...     'studyId': ['disease', 'disease', 'disease', 'measurement', 'qtl'],
-        ...     'studyType': ['gwas', 'gwas', 'gwas', 'gwas', 'eqtl'],
-        ...     'leadVariantId': ['v', 'rare', 'large', 'rare', 'rare'],
-        ...     'qualityControls': [[], [], [], [], []],
+        ...     'id': ['a', 'b', 'c', 'd', 'e', 'f'],
+        ...     'studyId': ['disease', 'disease', 'disease', 'measurement', 'more cases', 'qtl'],
+        ...     'studyType': ['gwas', 'gwas', 'gwas', 'gwas', 'gwas', 'eqtl'],
+        ...     'leadVariantId': ['v', 'rare', 'large', 'rare', 'v', 'v'],
         ... })
         >>> credible_set_variant = pl.LazyFrame({
-        ...     'credibleSetId': ['a', 'b', 'c', 'd', 'e'],
-        ...     'variantId': ['v', 'rare', 'large', 'rare', 'rare'],
-        ...     'effectAlleleFrequency': [0.6, 0.001, 0.2, 0.001, 0.001],
-        ...     'rescaledAbsBeta': [0.1, 0.1, 3.5, 0.1, 0.1],
+        ...     'credibleSetId': ['a', 'b', 'c', 'd', 'e', 'f'],
+        ...     'variantId': ['v', 'rare', 'large', 'rare', 'v', 'v'],
+        ...     'effectAlleleFrequency': [0.6, 0.001, 0.2, 0.001, 0.6, 0.6],
+        ...     'rescaledAbsBeta': [0.1, 0.1, 3.5, 0.1, 0.1, 0.1],
         ... })
+        >>> case_control = StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value
+        >>> quantitative = StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value
+        >>> more_cases = StudyQualityFlag.CASES_NOT_FEWER_THAN_CONTROLS.value
         >>> study = pl.LazyFrame({
-        ...     'studyId': ['disease', 'measurement', 'qtl'],
-        ...     'nCases': [5_000, 5_000, None],
-        ...     'nSamples': [50_000, 50_000, 100],
-        ...     'qualityControls': [
-        ...         [StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value],
-        ...         [StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value],
-        ...         [StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value],
-        ...     ],
+        ...     'studyId': ['disease', 'measurement', 'more cases', 'qtl'],
+        ...     'nCases': [5_000, None, 6_000, None],
+        ...     'nSamples': [50_000, 50_000, 10_000, 100],
+        ...     'qualityControls': [[case_control], [quantitative], [case_control, more_cases], [quantitative]],
         ... })
-        >>> flagged = flag_weak_leads(credible_set, credible_set_variant, study).collect()
-        >>> for flags in flagged['qualityControls']:
-        ...     print(flags.to_list())
-        []
-        ['Lead variant expected minor allele count is below 20 or unknown']
-        ['Lead variant rescaled effect size is above 3 or unknown']
-        []
-        []
+        >>> qualified_sets(credible_set, credible_set_variant, study).collect()['id'].sort().to_list()
+        ['a', 'd']
     """
+    design = pl.col('qualityControls')
+    case_control = design.list.contains(StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value)
+    balanced = ~design.list.contains(StudyQualityFlag.CASES_NOT_FEWER_THAN_CONTROLS.value) & ~design.list.contains(
+        StudyQualityFlag.LOW_CASE_FRACTION.value
+    )
+    sample_size = study.select(
+        'studyId',
+        pl
+        .when(design.list.contains(StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value))
+        .then(pl.col('nSamples'))
+        .when(case_control & balanced)
+        .then(pl.col('nCases'))
+        .cast(pl.Float64)
+        .alias('_n'),
+    )
     lead = credible_set_variant.select(
         pl.col('credibleSetId').alias('id'),
         pl.col('variantId').alias('leadVariantId'),
         pl.col('effectAlleleFrequency').cast(pl.Float64).alias('_eaf'),
         pl.col('rescaledAbsBeta').cast(pl.Float64).alias('_beta'),
     )
-    design = pl.col('qualityControls')
-    sample_size = study.select(
-        'studyId',
-        pl
-        .when(design.list.contains(StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value))
-        .then(pl.col('nSamples'))
-        .when(design.list.contains(StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value))
-        .then(pl.col('nCases'))
-        .cast(pl.Float64)
-        .alias('_n'),
-    )
-    leads = (
+    maf = pl.min_horizontal(pl.col('_eaf'), 1 - pl.col('_eaf'))
+    return (
         credible_set
         .filter(pl.col('studyType') == 'gwas')
         .select('id', 'studyId', 'leadVariantId')
-        .join(lead, on=['id', 'leadVariantId'], how='left')
-        .join(sample_size, on='studyId', how='left')
-    )
-    maf = pl.min_horizontal(pl.col('_eaf'), 1 - pl.col('_eaf'))
-    low_mac = leads.filter((2 * maf * pl.col('_n') >= MIN_EXPECTED_MAC).fill_null(False).not_())
-    large_effect = leads.filter((pl.col('_beta') <= MAX_RESCALED_ABS_BETA).fill_null(False).not_())
-    return credible_set.pipe(flag_matching_ids, 'id', low_mac.select('id'), CredibleSetFlag.LEAD_LOW_EXPECTED_MAC).pipe(
-        flag_matching_ids, 'id', large_effect.select('id'), CredibleSetFlag.LEAD_LARGE_EFFECT
+        .join(lead, on=['id', 'leadVariantId'])
+        .join(sample_size, on='studyId')
+        .filter(
+            ((2 * maf * pl.col('_n') >= MIN_EXPECTED_MAC) & (pl.col('_beta') <= MAX_RESCALED_ABS_BETA)).fill_null(False)
+        )
+        .select('id')
+        .unique()
     )

@@ -46,8 +46,7 @@ class CredibleSetFlag(StrEnum):
     MULTIPLE_CHROMOSOMES = 'Credible set variants lie on more than one chromosome'
     SPAN_TOO_LONG = 'Credible set variants span more than the maximum length'
     UNRESOLVED_RISK_ALLELE_FLAG = 'Unresolved risk allele - cannot harmonize'
-    LEAD_LOW_EXPECTED_MAC = 'Lead variant expected minor allele count is below 20 or unknown'
-    LEAD_LARGE_EFFECT = 'Lead variant rescaled effect size is above 3 or unknown'
+    QUALIFIED = 'Qualified credible set'
 
 
 class CredibleSetVariantFlag(StrEnum):
