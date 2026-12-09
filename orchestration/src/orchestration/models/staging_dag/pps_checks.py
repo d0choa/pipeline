@@ -30,8 +30,11 @@ class OtterTemplate(Template):
 
 OWN_DEFINITION = {'dataproc': ('main', 'args'), 'batch': ('index', 'job'), 'vm': ('image', 'command')}
 """The definition fields of a step that runs its own program, by step kind."""
-PPS_STEP_TARGET = 'cluster'
-"""The only definition field of a step linked to `pps.yaml`: where it runs; the builder sets the rest."""
+PPS_STEP_INFRASTRUCTURE = {
+    'dataproc': ('cluster',),
+    'batch': ('instance', 'instance_resource_spec', 'max_run_duration', 'max_retry_count'),
+}
+"""The definition fields of a step linked to `pps.yaml`, by step kind: where it runs; the builder sets the rest."""
 
 
 class PpsCheckError(ValueError):
@@ -82,7 +85,8 @@ def check_steps(dag_id: str, steps: dict[str, Any], pps: PpsConfig | None) -> No
             continue  # reported by the validation of the steps
         definition = step.get('definition') or {}
         own = [field for field in OWN_DEFINITION[step['kind']] if field in definition]
-        if name in pps_steps and (extra := sorted(set(definition) - {PPS_STEP_TARGET})):
+        allowed = set(PPS_STEP_INFRASTRUCTURE.get(step['kind'], ()))
+        if name in pps_steps and (extra := sorted(set(definition) - allowed)):
             raise PpsCheckError(
                 dag_id, f'step {name} is in pps.yaml and also has its own definition ({", ".join(extra)})'
             )

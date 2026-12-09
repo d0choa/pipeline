@@ -423,3 +423,119 @@ def test_smoke_dag_step_config_holds_its_step_and_environment() -> None:
     assert uploaded['steps'] == {'smoke': pps['steps']['smoke']}
     assert uploaded['scratchpad']['output'] == config.environment.output
     assert uploaded['scratchpad']['pps_version'] == config.environment.scratchpad['pps_version']
+
+
+BATCH_CONFIG = f"""
+description: a staging dag with a pps step on Google Batch
+env: test
+environments:
+  prod:
+    input: {{}}
+    output: gs://data_bucket/prod/20261209T100000
+    scratchpad: {{pps_version: {PPS_VERSION}}}
+  test:
+    input: {{}}
+    output: gs://data_bucket/test/20261209T100000
+    scratchpad: {{pps_version: {PPS_VERSION}}}
+steps:
+  smoke:
+    kind: batch
+    definition:
+      instance: {{machine_type: n2-standard-2, provisioning_model: STANDARD}}
+      instance_resource_spec: {{cpu_milli: 2000, memory_mib: 4096, boot_disk_mib: 20000}}
+      max_run_duration: 600s
+"""
+BATCH_PPS = """
+package: pps-smoke-polars
+scratchpad:
+  output: work/output
+steps:
+  smoke:
+    - name: polars write smoke
+      step: smoke_polars.write_smoke
+      settings:
+        destination: ${output}/output/smoke.parquet
+"""
+BATCH_DEFINITION = (
+    '    definition:\n'
+    '      instance: {machine_type: n2-standard-2, provisioning_model: STANDARD}\n'
+    '      instance_resource_spec: {cpu_milli: 2000, memory_mib: 4096, boot_disk_mib: 20000}\n'
+    '      max_run_duration: 600s\n'
+)
+
+
+class TestPpsBatchStep:
+    """A Batch step in pps.yaml: one job running the pps step in its member's image at the pin."""
+
+    @pytest.fixture
+    def tasks(self, tmp_path: Path) -> dict[str, Any]:
+        config = StagingDagConfig(write_dag(tmp_path, BATCH_CONFIG, BATCH_PPS))
+        with DAG(dag_id=config.dag_id, schedule=None, user_defined_filters=FILTERS) as dag:
+            build_staging_dag(config)
+        return {task.task_id: task for task in dag.tasks if isinstance(task, BaseOperator)}
+
+    @staticmethod
+    def task_spec(tasks: dict[str, Any]) -> Any:
+        return tasks['smoke.job'].job.task_groups[0].task_spec
+
+    def test_runs_the_member_image_at_the_pinned_version(self, tasks: dict[str, Any]) -> None:
+        container = self.task_spec(tasks).runnables[0].container
+        assert container.image_uri == (
+            f'europe-west1-docker.pkg.dev/open-targets-eu-dev/pipeline/pps-smoke-polars:{PPS_VERSION}'
+        )
+        assert container.entrypoint == 'pps'
+        assert list(container.commands) == ['-s', 'smoke', '-c', '/mnt/pps/smoke.yaml']
+
+    def test_mounts_the_folder_of_the_step_configs(self, tasks: dict[str, Any]) -> None:
+        (volume,) = self.task_spec(tasks).volumes
+        assert volume.gcs.remote_path == 'data_bucket/test/20261209T100000/config/pps'
+        assert volume.mount_path == '/mnt/pps'
+
+    def test_runs_one_task_on_the_infrastructure_of_its_definition(self, tasks: dict[str, Any]) -> None:
+        job = tasks['smoke.job'].job
+        spec = self.task_spec(tasks)
+        assert len(job.task_groups[0].task_environments) == 1
+        assert job.task_groups[0].parallelism == 1
+        assert job.allocation_policy.instances[0].policy.machine_type == 'n2-standard-2'
+        assert (spec.compute_resource.cpu_milli, spec.compute_resource.memory_mib) == (2000, 4096)
+        assert spec.max_run_duration.total_seconds() == 600
+        assert 'smoke.index' not in tasks
+
+    def test_waits_for_its_config_upload_only(self, tasks: dict[str, Any]) -> None:
+        """Without a Dataproc pps step, the Dataproc entrypoint and init action are not uploaded."""
+        assert tasks['smoke.job'].upstream_task_ids == {'upload_config', 'upload_pps_config_smoke'}
+        assert str(tasks['upload_pps_config_smoke'].dst_uri) == f'{RUN}/config/pps/smoke.yaml'
+        assert 'upload_pps_entrypoint' not in tasks
+        assert 'upload_pps_init_action' not in tasks
+
+    def test_job_has_the_pps_labels(self, tasks: dict[str, Any]) -> None:
+        labels = dict(tasks['smoke.job'].labels)
+        assert labels['staging_env'] == 'test'
+        assert labels['pps_package'] == 'pps-smoke-polars'
+        assert labels['pps_version'] == PPS_VERSION.replace('.', '-')
+        assert labels['step'] == 'smoke'
+
+    @pytest.mark.parametrize(
+        'extra',
+        [
+            pytest.param('      job: {}\n', id='job'),
+            pytest.param('      index: {}\n', id='index'),
+            pytest.param('      image_uri: gentropy:4.0.0\n', id='image'),
+            pytest.param("      inline_commands: ['-c', 'gentropy']\n", id='command'),
+            pytest.param('      entrypoint: /bin/bash\n', id='entrypoint'),
+        ],
+    )
+    def test_rejects_a_program_in_its_definition(self, tmp_path: Path, extra: str) -> None:
+        config = BATCH_CONFIG.replace(BATCH_DEFINITION, BATCH_DEFINITION + extra)
+        key = extra.strip().split(':')[0]
+        with pytest.raises(
+            ValueError, match=rf'dag a_dag: step smoke is in pps.yaml and also has its own definition \({key}\)'
+        ):
+            broken(tmp_path, config=config, pps=BATCH_PPS)
+
+    def test_rejects_a_vm_pps_step(self, tmp_path: Path) -> None:
+        config = BATCH_CONFIG.replace('kind: batch', 'kind: vm').replace(BATCH_DEFINITION, '    definition: {}\n')
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke is of kind vm: only dataproc and batch pps steps run'
+        ):
+            broken(tmp_path, config=config, pps=BATCH_PPS)

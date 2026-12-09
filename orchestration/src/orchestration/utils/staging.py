@@ -64,8 +64,8 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
 
     The first tasks of a run upload the rendered config into the `config/` folder of the run,
     and the `setup` files, if any, into the `bin/` folder of the run. With pps steps, they
-    also upload the one-step config of each into `config/pps/`, and the pps entrypoint and
-    init action into `bin/pps/`. Each cluster is
+    also upload the one-step config of each into `config/pps/`, and, with pps steps on
+    Dataproc, the pps entrypoint and init action into `bin/pps/`. Each cluster is
     created before its first steps, once the steps that all of them depend on have ended,
     and deleted after its last steps, as `<cluster>-<hash>`, a name distinct for each DAG run
     (`run_resource_name`). The first steps of a cluster are its steps with no step of the
@@ -115,7 +115,7 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
             for copy in config.dag.setup
         ),
     ]
-    if config.pps_steps:
+    if config.pps_dataproc_steps:
         setup += [
             UploadFileOperator(
                 task_id='upload_pps_init_action',
@@ -129,16 +129,16 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
                 src_path=config.pps_entrypoint_source,
                 dst_uri=config.pps_entrypoint_uri,
             ),
-            *(
-                UploadStringOperator(
-                    task_id=f'upload_pps_config_{name}',
-                    contents=config.pps_step_config(name),
-                    dst_uri=config.pps_step_config_uri(name),
-                    overwrite=True,
-                )
-                for name in config.pps_steps
-            ),
         ]
+    setup += [
+        UploadStringOperator(
+            task_id=f'upload_pps_config_{name}',
+            contents=config.pps_step_config(name),
+            dst_uri=config.pps_step_config_uri(name),
+            overwrite=True,
+        )
+        for name in config.pps_steps
+    ]
 
     for name, step in steps.items():
         for upstream in step.depends_on:
