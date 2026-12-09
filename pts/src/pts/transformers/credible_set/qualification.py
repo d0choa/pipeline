@@ -4,7 +4,7 @@ A GWAS set is flagged when its lead variant has:
 
 - LEAD_LOW_EXPECTED_MAC: an expected minor allele count `2 * MAF * N` below `MIN_EXPECTED_MAC`,
   or none, with the MAF from the lead's `effectAlleleFrequency`, and N the study `nSamples` for a
-  MEASUREMENT_STUDY_DESIGN, its `nCases` for a CASE_CONTROL_STUDY_DESIGN, and none otherwise;
+  QUANTITATIVE_TRAIT_STUDY_DESIGN, its `nCases` for a CASE_CONTROL_STUDY_DESIGN, and none otherwise;
 - LEAD_LARGE_EFFECT: a rescaled effect size `rescaledAbsBeta` above `MAX_RESCALED_ABS_BETA`, or none.
 """
 
@@ -49,8 +49,8 @@ def flag_weak_leads(
         ...     'nSamples': [50_000, 50_000, 100],
         ...     'qualityControls': [
         ...         [StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value],
-        ...         [StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value],
-        ...         [StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value],
+        ...         [StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value],
+        ...         [StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value],
         ...     ],
         ... })
         >>> flagged = flag_weak_leads(credible_set, credible_set_variant, study).collect()
@@ -72,7 +72,7 @@ def flag_weak_leads(
     sample_size = study.select(
         'studyId',
         pl
-        .when(design.list.contains(StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value))
+        .when(design.list.contains(StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value))
         .then(pl.col('nSamples'))
         .when(design.list.contains(StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value))
         .then(pl.col('nCases'))

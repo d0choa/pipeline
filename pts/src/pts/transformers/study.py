@@ -38,7 +38,7 @@ class QualityFlag(StrEnum):
     CASE_CONTROL_STUDY_DESIGN = 'Disease study has positive nCases and nControls that sum to nSamples'
     CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE = 'Study has non empty or zero nCases, nControls & nSamples with non matching sum'
     ONE_ONLY_CASE_OR_CONTROL = 'Study has only cases or only controls'
-    MEASUREMENT_STUDY_DESIGN = 'Quantitative trait study has a positive nSamples'
+    QUANTITATIVE_TRAIT_STUDY_DESIGN = 'Quantitative trait study has a positive nSamples'
     CASES_NOT_FEWER_THAN_CONTROLS = 'Study has no fewer cases than controls'
     LOW_CASE_FRACTION = 'Study has a case fraction below 0.001'
 
@@ -260,7 +260,7 @@ def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
     when all its therapeutic areas are in `QUANTITATIVE_AREAS`, and a disease term when any is not;
     a term without areas, or absent from the disease index, is neither.
 
-    - MEASUREMENT_STUDY_DESIGN, with a positive `nSamples`: a QTL study, or a GWAS with only
+    - QUANTITATIVE_TRAIT_STUDY_DESIGN, with a positive `nSamples`: a QTL study, or a GWAS with only
       quantitative terms, whatever its case and control counts, as a trait can be measured in a
       case-control cohort; or a GWAS with both kinds of terms and no cases or no controls, such as
       a survival or age at onset measured in cases.
@@ -288,11 +288,11 @@ def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
         ...     print(f'{study_id}: {[QualityFlag(flag).name for flag in flags if flag.endswith("nSamples")]}')
         ibd: ['CASE_CONTROL_STUDY_DESIGN']
         ibd without counts: []
-        bmi: ['MEASUREMENT_STUDY_DESIGN']
-        bmi in a cohort: ['MEASUREMENT_STUDY_DESIGN']
+        bmi: ['QUANTITATIVE_TRAIT_STUDY_DESIGN']
+        bmi in a cohort: ['QUANTITATIVE_TRAIT_STUDY_DESIGN']
         t2d: ['CASE_CONTROL_STUDY_DESIGN']
-        survival in cases: ['MEASUREMENT_STUDY_DESIGN']
-        qtl: ['MEASUREMENT_STUDY_DESIGN']
+        survival in cases: ['QUANTITATIVE_TRAIT_STUDY_DESIGN']
+        qtl: ['QUANTITATIVE_TRAIT_STUDY_DESIGN']
     """
     logger.info('Validating case, control and sample counts')
     term_kind = disease.select(
@@ -326,7 +326,7 @@ def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
     )
     for condition, flag in [
         (disease_term & both & matching, QualityFlag.CASE_CONTROL_STUDY_DESIGN),
-        (quantitative & positive_samples, QualityFlag.MEASUREMENT_STUDY_DESIGN),
+        (quantitative & positive_samples, QualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN),
         (samples.is_null() | (samples == 0), QualityFlag.INVALID_SAMPLE_SIZE),
         (both & ~matching, QualityFlag.CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE),
         (

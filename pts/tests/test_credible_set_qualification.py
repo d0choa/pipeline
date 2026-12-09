@@ -13,7 +13,7 @@ LOW_MAC = CredibleSetFlag.LEAD_LOW_EXPECTED_MAC
 LARGE = CredibleSetFlag.LEAD_LARGE_EFFECT
 
 CASE_CONTROL = [StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value]
-QUANTITATIVE = [StudyQualityFlag.MEASUREMENT_STUDY_DESIGN.value]
+QUANTITATIVE = [StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value]
 
 
 def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas') -> list[str]:
