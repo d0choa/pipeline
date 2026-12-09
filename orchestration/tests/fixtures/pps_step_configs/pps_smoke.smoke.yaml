@@ -1,0 +1,14 @@
+---
+# The one-step config the builder uploads, pinned by test_staging_pps.py; pps/tests/test_local.py
+# checks that a local run with --env test builds the same from the same DAG folder.
+scratchpad:
+  output: gs://ot_orchestration/test/pps_smoke/test/20261209T205935
+  pps_version: 0.0.0.dev1.feat-pps-dataproc-step.ab326a0
+steps:
+  smoke:
+    - name: pyspark write smoke
+      step: smoke_spark.write_smoke
+      settings:
+        destination: ${output}/output/smoke
+      session:
+        write_mode: overwrite

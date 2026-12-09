@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -11,9 +12,6 @@ from airflow.sdk import DAG, BaseOperator
 from orchestration.dags.config.staging_pipeline import StagingDagConfig
 from orchestration.utils import strhash
 from orchestration.utils.staging import build_staging_dag
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 PPS_VERSION = '0.0.0.dev1.feat-pps.abc1234'
 CONFIG = f"""
@@ -78,6 +76,8 @@ steps:
         destination: ${output}/output/smoke_again
 """
 RUN = 'gs://data_bucket/test/20261209T100000'
+DAGS = Path(__file__).parents[1] / 'src' / 'orchestration' / 'dags'
+STEP_CONFIGS = Path(__file__).parent / 'fixtures' / 'pps_step_configs'
 FILTERS = {'strhash': strhash}
 
 
@@ -295,3 +295,13 @@ class TestPlaceholderRules:
             ValueError, match=r'dag a_dag: step smoke_again: \$\{rows\} has no default in the pps.yaml scratchpad'
         ):
             broken(tmp_path, pps=pps)
+
+
+@pytest.mark.parametrize(
+    ('dag_dir', 'step'), [(DAGS / 'pps_smoke', 'smoke'), (STEP_CONFIGS / 'pps_flattening', 'copy')]
+)
+def test_step_config_is_the_one_of_a_local_run(dag_dir: Path, step: str) -> None:
+    """The uploaded config is the golden file that pps/tests/test_local.py builds with `pps --env test`."""
+    config = StagingDagConfig(dag_dir)
+    golden = STEP_CONFIGS / f'{config.dag_id}.{step}.yaml'
+    assert yaml.safe_load(config.pps_step_config(step)) == yaml.safe_load(golden.read_text())

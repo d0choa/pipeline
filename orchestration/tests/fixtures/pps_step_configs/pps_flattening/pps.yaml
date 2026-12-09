@@ -1,0 +1,15 @@
+---
+package: pps-smoke-spark
+scratchpad:
+  input.source: work/source
+  output: work/output
+  rows: 10
+  label: local
+  ids: [1, b]
+steps:
+  copy:
+    - name: pyspark write copy
+      step: smoke_spark.write_smoke
+      settings:
+        destination: ${output}/output/copy_${rows}_${label}
+        source: ${input.source}
