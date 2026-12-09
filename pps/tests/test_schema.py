@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from pps.core import TOOLS
 from pps.schema import main, member_schema
+from pps.step import InvalidStepError, resolve_step
 
 
 class BaseSettings(BaseModel):
@@ -113,13 +114,40 @@ def test_a_missing_import_inside_a_steps_module_is_raised(root: Path, monkeypatc
         member_schema('pps-bare', root)
 
 
-def test_a_step_with_settings_not_a_pydantic_model_is_rejected(root: Path):
-    def bad_step(session: Any, settings: dict) -> None: ...
+def reexported_step(session: Any, settings: OtherSettings) -> None: ...
 
-    sys.modules['pps_other.steps'] = steps_module('pps_other.steps', bad_step=bad_step)
 
-    with pytest.raises(ValueError, match=r'other\.bad_step'):
-        member_schema('pps-other', root)
+def _private_step(session: Any, settings: OtherSettings) -> None: ...
+
+
+def bad_step(session: Any, settings: dict) -> None: ...
+
+
+def test_a_member_schema_holds_exactly_the_steps_the_runtime_resolves(root: Path):
+    """Re-exported and underscored steps run, so they are in the schema; a non-pydantic `settings` is not a step."""
+    module = ModuleType('pps_other.steps')
+    for name, obj in {
+        'reexported_step': reexported_step,  # defined in this test module, re-exported
+        '_private_step': _private_step,
+        'bad_step': bad_step,
+        'helper': helper,
+        'OtherSettings': OtherSettings,
+    }.items():
+        setattr(module, name, obj)
+    sys.modules['pps_other.steps'] = module
+
+    schema = member_schema('pps-other', root)
+
+    assert sorted(schema) == ['other._private_step', 'other.reexported_step']
+    for name in vars(module):
+        if name.startswith('__'):
+            continue
+        try:
+            resolve_step(f'other.{name}')
+        except InvalidStepError:
+            assert f'other.{name}' not in schema
+        else:
+            assert f'other.{name}' in schema
 
 
 def test_schema_writes_the_member_schema_file(root: Path):

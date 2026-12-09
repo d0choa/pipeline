@@ -13,7 +13,6 @@ Generation imports the steps, so it runs in the member's environment:
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
 import sys
 from importlib import import_module
@@ -21,7 +20,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from pps.step import STEPS_MODULE, resolve_step
+from pps.step import STEPS_MODULE, step_functions
 from pps.workspace import ROOT, canonical_name, dependencies, members
 
 SCHEMA_FILE = 'steps.schema.json'
@@ -38,24 +37,14 @@ def _steps_module(name: str) -> ModuleType | None:
         raise
 
 
-def _step_functions(module: ModuleType) -> list[str]:
-    """Public functions defined in `module` taking a `settings` argument."""
-    return sorted(
-        name
-        for name, obj in vars(module).items()
-        if inspect.isfunction(obj)
-        and obj.__module__ == module.__name__
-        and not name.startswith('_')
-        and 'settings' in inspect.signature(obj).parameters
-    )
-
-
 def member_schema(package: str, root: Path = ROOT) -> dict[str, Any]:
     """The JSON Schema of the settings of each step `package` can run, by step reference.
 
+    The steps are what `pps.step.resolve_step` accepts: every attribute of a steps module
+    whose `settings` argument is annotated with a pydantic model.
+
     Raises:
-        ValueError: If `package` is not a workspace member, or a step's `settings` is not
-            annotated with a pydantic model.
+        ValueError: If `package` is not a workspace member.
     """
     all_members = members(root)
     by_package = {m.package: m for m in all_members if m.name}
@@ -66,8 +55,7 @@ def member_schema(package: str, root: Path = ROOT) -> dict[str, Any]:
     for p in sorted({package, *dependencies(all_members, package)} & set(by_package)):
         name = by_package[p].name
         module = _steps_module(name)
-        for function in _step_functions(module) if module else []:
-            _, settings_model = resolve_step(f'{name}.{function}')
+        for function, settings_model in (step_functions(module) if module else {}).items():
             schema[f'{name}.{function}'] = settings_model.model_json_schema()
     return schema
 

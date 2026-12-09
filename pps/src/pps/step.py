@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from importlib import import_module
+from types import ModuleType
 from typing import Any, get_type_hints
 
 from pydantic import BaseModel
@@ -47,8 +48,25 @@ def resolve_step(reference: str) -> tuple[StepFunction, type[BaseModel]]:
     if not callable(function):
         raise InvalidStepError(f'invalid step reference {reference!r}: {module_name}.{function_name} not found')
 
-    settings_model = get_type_hints(function).get('settings')
-    if not (isinstance(settings_model, type) and issubclass(settings_model, BaseModel)):
+    model = settings_model(function)
+    if model is None:
         raise InvalidStepError(f'step {reference!r} must take a `settings` argument annotated with a pydantic model')
 
-    return function, settings_model
+    return function, model
+
+
+def settings_model(obj: Any) -> type[BaseModel] | None:
+    """The pydantic model annotating the `settings` argument of `obj`, or None if `obj` is no step function."""
+    if not callable(obj):
+        return None
+    try:
+        model = get_type_hints(obj).get('settings')
+    except (NameError, TypeError):  # unresolvable annotations, or an object without any
+        return None
+    return model if isinstance(model, type) and issubclass(model, BaseModel) else None
+
+
+def step_functions(module: ModuleType) -> dict[str, type[BaseModel]]:
+    """Every attribute of a steps module `resolve_step` accepts, by name, with its settings model."""
+    found = {name: settings_model(obj) for name, obj in sorted(vars(module).items())}
+    return {name: model for name, model in found.items() if model is not None}
