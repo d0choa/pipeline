@@ -7,6 +7,12 @@ resolution-markers = [
     "python_full_version < '3.11.3'",
 ]
 
+[manifest]
+members = [
+    "pps",
+    "pps-spark",
+]
+
 [[package]]
 name = "aiodns"
 version = "2.0.0"
@@ -1865,16 +1871,12 @@ version = "27.3.0rc0"
 source = { editable = "." }
 dependencies = [
     { name = "aioftp" },
-    { name = "delta-spark" },
     { name = "gcsfs" },
     { name = "google-cloud-storage" },
-    { name = "hail" },
     { name = "loguru" },
     { name = "opentargets-otter" },
-    { name = "pandas" },
     { name = "polars", extra = ["deltalake", "fsspec"] },
     { name = "pydantic" },
-    { name = "pyspark" },
     { name = "tqdm" },
 ]
 
@@ -1892,16 +1894,12 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "aioftp", specifier = ">=0.25.1" },
-    { name = "delta-spark", specifier = "==3.2.0" },
     { name = "gcsfs", specifier = ">=2025.7.0" },
     { name = "google-cloud-storage", specifier = ">=3.11.0" },
-    { name = "hail", specifier = "==0.2.139" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "opentargets-otter", specifier = ">=26.9.1" },
-    { name = "pandas", specifier = ">=2.2.0" },
     { name = "polars", extras = ["deltalake", "fsspec"], specifier = ">=2.0.0,<3" },
     { name = "pydantic", specifier = ">=2.11.0" },
-    { name = "pyspark", specifier = ">=3.5.1,<3.6" },
     { name = "tqdm", specifier = ">=4.67.1" },
 ]
 
@@ -1914,6 +1912,47 @@ test = [
     { name = "pyarrow", specifier = ">=21.0.0" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-asyncio", specifier = ">=1.1.0" },
+]
+
+[[package]]
+name = "pps-spark"
+version = "0.0.0"
+source = { editable = "sources/spark" }
+dependencies = [
+    { name = "delta-spark" },
+    { name = "hail" },
+    { name = "pandas" },
+    { name = "pps" },
+    { name = "pyspark" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ruff" },
+    { name = "ty" },
+]
+test = [
+    { name = "pyarrow" },
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "delta-spark", specifier = "==3.2.0" },
+    { name = "hail", specifier = "==0.2.139" },
+    { name = "pandas", specifier = ">=2.2.0" },
+    { name = "pps", editable = "." },
+    { name = "pyspark", specifier = ">=3.5.1,<3.6" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "ruff", specifier = "==0.17.6" },
+    { name = "ty", specifier = "==0.0.115" },
+]
+test = [
+    { name = "pyarrow", specifier = ">=21.0.0" },
+    { name = "pytest", specifier = ">=9.0.3" },
 ]
 
 [[package]]

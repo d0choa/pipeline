@@ -8,15 +8,19 @@ import textwrap
 from typing import TYPE_CHECKING
 
 import polars as pl
+import pytest
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.spark
+
+
 def _spark(script: str, table: Path) -> None:
     """Run `script` with `session`, a delta lake `Session`, and `path`, the table, in a JVM of its own."""
     preamble = f"""
-        from pps.session import Session
+        from pps_spark.session import Session
 
         session = Session('local[1]', add_delta_lake=True, dynamic_allocation=False)
         spark = session.spark

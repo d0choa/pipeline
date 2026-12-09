@@ -8,7 +8,7 @@ import pytest
 from pyspark.conf import SparkConf
 from pyspark.sql import SparkSession
 
-from pps.session import Session
+from pps_spark.session import Session
 
 
 @pytest.fixture(scope='session')

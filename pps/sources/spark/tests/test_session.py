@@ -9,12 +9,15 @@ import pytest
 from pyspark.errors import PySparkException
 from pyspark.sql import SparkSession
 
-from pps.session import Log4j, Session
+from pps_spark.session import Log4j, Session
 
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
     from typing import Any
+
+
+pytestmark = pytest.mark.spark
 
 
 def test_list_hadoop_paths(session: Session, tmp_path: Path) -> None:
@@ -134,8 +137,8 @@ def test_load_from_url(url: str, fmt: str, error: str, session: Session) -> None
         return pd.DataFrame({'col1': ['val1'], 'col2': ['val2']})
 
     with pytest.MonkeyPatch.context() as m:
-        m.setattr('pps.session.pd.read_csv', mock_read)
-        m.setattr('pps.session.pd.read_json', mock_read)
+        m.setattr('pps_spark.session.pd.read_csv', mock_read)
+        m.setattr('pps_spark.session.pd.read_json', mock_read)
         if error:
             with pytest.raises(ValueError, match=error):
                 session.load_data(url, fmt=fmt)

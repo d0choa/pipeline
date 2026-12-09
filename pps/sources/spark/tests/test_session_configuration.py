@@ -14,12 +14,14 @@ from unittest import mock
 from unittest.mock import MagicMock
 
 import pytest
+from pps.external.gcs import GCSAuthType, GCSConfig
+from pps.external.s3 import S3Config
 from pyspark.conf import SparkConf
 from pyspark.sql import SparkSession
 
-from pps.external.gcs import GCSAuthType, GCSConfig
-from pps.external.s3 import S3Config
-from pps.session import Session
+from pps_spark.session import Session
+
+pytestmark = pytest.mark.spark
 
 # ---------------------------------------------------------------------------
 # Shared constants

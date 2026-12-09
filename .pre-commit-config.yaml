@@ -21,7 +21,12 @@ repos:
       - id: ty
         name: ty pps
         args: [--directory, pps]
-        files: ^pps/
+        files: ^pps/(?!sources/)
+        always_run: false
+      - id: ty
+        name: ty pps-spark
+        args: [--directory, pps/sources/spark]
+        files: ^pps/sources/spark/
         always_run: false
       - id: ty
         name: ty pts

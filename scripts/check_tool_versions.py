@@ -10,8 +10,8 @@
 #
 # Fails if ruff, ty or uv are not pinned to the same version everywhere:
 #
-#   ruff, ty: the dev group of each package's pyproject.toml, each uv.lock and
-#             the pre-commit hook revs.
+#   ruff, ty: the dev group of each package's pyproject.toml (and of each pps
+#             workspace member), each uv.lock and the pre-commit hook revs.
 #   uv:       the setup-uv steps in the workflows, the uv image in the
 #             Dockerfiles and the installer in the dev VM startup script.
 #
@@ -43,9 +43,14 @@ def rel(path: Path) -> str:
     return str(path.relative_to(ROOT))
 
 
+def pyprojects() -> list[Path]:
+    """Each package's pyproject.toml, and those of the pps workspace members."""
+    paths = [ROOT / package / 'pyproject.toml' for package in PACKAGES]
+    return [*paths, *sorted((ROOT / 'pps' / 'sources').glob('*/pyproject.toml'))]
+
+
 def pyproject_pins(found: dict[str, list[tuple[str, str]]]) -> None:
-    for package in PACKAGES:
-        path = ROOT / package / 'pyproject.toml'
+    for path in pyprojects():
         dev = tomllib.loads(path.read_text()).get('dependency-groups', {}).get('dev', [])
         for tool in PYTHON_TOOLS:
             specs = [d for d in dev if re.match(rf'{tool}\s*[=<>!~]', d)]

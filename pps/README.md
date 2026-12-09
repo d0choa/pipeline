@@ -10,8 +10,10 @@ GWAS Catalog, …) before they become inputs to a run of the pipeline.
 This application uses the [Otter](http://github.com/opentargets/otter) library to
 define the steps of the staging pipeline.
 
-Step definitions live under `src/pps/<datasource>/`. Check out the [config.yaml](config.yaml)
-file to see the steps and the tasks that make them up.
+PPS is a uv workspace. Core (the runner, step resolution and transfer I/O) lives in
+`src/pps/`, and each member in `sources/<name>/` as package `pps-<name>`, e.g. the
+Spark session and pyspark task in `sources/spark/`. `make test MEMBER=<name>` and
+`make lint MEMBER=<name>` check one member in its own environment (no `MEMBER` for core).
 
 
 ## Running

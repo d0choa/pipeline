@@ -1,6 +1,6 @@
 import pytest
 
-from pps.tasks.pyspark import session_kwargs
+from pps_spark.tasks.pyspark import session_kwargs
 
 
 def test_session_kwargs_default_to_a_local_master(monkeypatch: pytest.MonkeyPatch):

@@ -123,7 +123,7 @@ class Session:
     Examples:
         Create a new Spark Session on local machine with 4 executors, 4 cores and 8g of memory per executor
 
-        >>> from pps.session import Session
+        >>> from pps_spark.session import Session
         >>> session = Session(
         ...     spark_uri="local[4]",
         ...     extended_spark_conf={
@@ -893,7 +893,7 @@ class Session:
         """
         import importlib.resources as pkg_resources
 
-        from pps import assets as asf
+        from pps_spark import assets as asf
 
         prop = str(pkg_resources.files(asf).joinpath('log4j.properties'))
         c.set('spark.driver.extraJavaOptions', f'-Dlog4j.configuration=file:{prop}')

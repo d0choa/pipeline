@@ -1,25 +1,22 @@
 """Core module for the PPS application."""
 
 import asyncio
-from importlib import resources
+from importlib.metadata import entry_points
 
 from loguru import logger
 from otter import Runner
 from otter.manifest.model import Result
 
+TASKS_ENTRY_POINT_GROUP = 'pps.tasks'
+
 
 def task_packages() -> list[str]:
     """List the packages holding otter tasks.
 
-    These are the generic ``pps.tasks`` and the ``tasks`` package of every datasource
-    that defines one, e.g. ``pps.gwas_catalog.tasks``.
+    Each installed member can declare one in the ``pps.tasks`` entry point group, e.g.
+    ``spark = "pps_spark.tasks"``.
     """
-    datasources = sorted(
-        f'pps.{p.name}.tasks'
-        for p in resources.files('pps').iterdir()
-        if p.is_dir() and p.joinpath('tasks', '__init__.py').is_file()
-    )
-    return ['pps.tasks', *datasources]
+    return sorted(ep.value for ep in entry_points(group=TASKS_ENTRY_POINT_GROUP))
 
 
 def main() -> None:

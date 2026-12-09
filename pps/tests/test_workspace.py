@@ -1,0 +1,174 @@
+"""Members of the workspace, the members a change affects, and their lockfile exports."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+from pps.workspace import Member, affected, members
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _write_member(root: Path, path: str, name: str, workspace_deps: tuple[str, ...] = ()) -> None:
+    sources = ''.join(f'{d} = {{ workspace = true }}\n' for d in workspace_deps)
+    (root / path).mkdir(parents=True, exist_ok=True)
+    (root / path / 'pyproject.toml').write_text(
+        f'[project]\nname = "{name}"\nversion = "0"\ndependencies = {list(workspace_deps)!r}\n'
+        f'[tool.uv.sources]\n{sources}'
+    )
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    """A workspace at `pps/`: core, `a`, `b` depending on `a`, `c` depending on `b`, and `d`."""
+    root = tmp_path / 'pps'
+    _write_member(root, '.', 'PPS')
+    _write_member(root, 'sources/a', 'pps-a', ('pps',))
+    _write_member(root, 'sources/b', 'pps-b', ('pps', 'pps-a'))
+    _write_member(root, 'sources/c', 'pps-c', ('pps-b',))
+    _write_member(root, 'sources/d', 'pps-d', ('pps',))
+    (root / 'sources' / 'not_a_member').mkdir()
+    return root
+
+
+def _packages(selected: list[Member]) -> list[str]:
+    return [m.package for m in selected]
+
+
+def test_members_lists_core_then_sources(workspace: Path):
+    found = members(workspace)
+
+    assert [(m.name, m.package, m.path) for m in found] == [
+        ('', 'pps', Path()),
+        ('a', 'pps-a', Path('sources/a')),
+        ('b', 'pps-b', Path('sources/b')),
+        ('c', 'pps-c', Path('sources/c')),
+        ('d', 'pps-d', Path('sources/d')),
+    ]
+    assert found[2].workspace_dependencies == frozenset({'pps', 'pps-a'})
+
+
+def test_spark_member_depends_on_core():
+    spark = {m.package: m for m in members(ROOT)}['pps-spark']
+
+    assert spark.name == 'spark'
+    assert spark.workspace_dependencies == frozenset({'pps'})
+
+
+@pytest.mark.parametrize(
+    ('changed', 'expected'),
+    [
+        (['pps/sources/b/src/pps_b/steps.py'], ['pps-b', 'pps-c']),
+        (['pps/sources/a/tests/test_x.py'], ['pps-a', 'pps-b', 'pps-c']),
+        (['pps/sources/d/pyproject.toml', 'pps/sources/c/README.md'], ['pps-c', 'pps-d']),
+        (['pps/sources/gone/pyproject.toml'], []),
+        (['pis/src/pis/core.py', 'pps-like/file'], []),
+    ],
+)
+def test_a_member_change_selects_the_member_and_its_dependants(
+    workspace: Path, changed: list[str], expected: list[str]
+):
+    assert _packages(affected(workspace, changed)) == expected
+
+
+@pytest.mark.parametrize(
+    'changed',
+    [
+        'pps/src/pps/core.py',
+        'pps/tests/test_core.py',
+        'pps/uv.lock',
+        'pps/Dockerfile',
+        'pps/pyproject.toml',
+        'ruff.toml',
+        '.github/workflows/check.yaml',
+    ],
+)
+def test_a_shared_change_selects_every_member(workspace: Path, changed: str):
+    assert _packages(affected(workspace, [changed])) == ['pps', 'pps-a', 'pps-b', 'pps-c', 'pps-d']
+
+
+def test_cli_prints_the_affected_members_as_json_with_the_standard_library_only():
+    result = subprocess.run(
+        [sys.executable, '-S', '-m', 'pps.workspace', 'affected'],
+        input='pis/x.py\npps/sources/spark/src/pps_spark/session.py\n',
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, 'PYTHONPATH': str(ROOT / 'src')},
+    )
+
+    assert json.loads(result.stdout) == [{'member': 'spark', 'package': 'pps-spark'}]
+
+
+def test_cli_prints_every_member():
+    result = subprocess.run(
+        [sys.executable, '-S', '-m', 'pps.workspace', 'members'],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, 'PYTHONPATH': str(ROOT / 'src')},
+    )
+
+    assert json.loads(result.stdout) == [{'member': m.name, 'package': m.package} for m in members(ROOT)]
+
+
+def _export(package: str) -> set[str]:
+    """Names in the lockfile export of `package`, workspace members by their package name."""
+    uv = shutil.which('uv')
+    assert uv, 'uv not found on PATH'
+    result = subprocess.run(
+        [uv, 'export', '--frozen', '--no-hashes', '--no-header', '--no-dev', '--package', package],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    by_path = {m.path: m.package for m in members(ROOT)}
+    names = set()
+    for line in result.stdout.splitlines():
+        if line.startswith('-e '):
+            names.add(by_path[Path(line.removeprefix('-e '))])
+        elif m := re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)==', line):
+            names.add(canonicalize_name(m.group(1)))
+    return names
+
+
+def _extra_dependencies(package: str, extra: str) -> set[str]:
+    lock = tomllib.loads((ROOT / 'uv.lock').read_text())
+    entry = next(p for p in lock['package'] if p['name'] == package)
+    return {canonicalize_name(d['name']) for d in entry.get('optional-dependencies', {}).get(extra, [])}
+
+
+def _declared_closure(member: Member) -> set[str]:
+    """`member`, its declared dependencies and the dependencies of their extras, through workspace members."""
+    by_package = {m.package: m for m in members(ROOT)}
+    closure = {member.package}
+    for requirement in map(Requirement, member.requirements):
+        name = canonicalize_name(requirement.name)
+        if name in member.workspace_dependencies:
+            closure |= _declared_closure(by_package[name])
+            continue
+        closure.add(name)
+        for extra in requirement.extras:
+            closure |= _extra_dependencies(name, extra)
+    return closure
+
+
+@pytest.mark.parametrize('member', members(ROOT), ids=lambda m: m.package)
+def test_export_contains_the_declared_dependency_closure(member: Member):
+    assert _declared_closure(member) - _export(member.package) == set()
+
+
+def test_core_export_has_no_spark():
+    assert {'pyspark', 'delta-spark', 'hail'} & _export('pps') == set()

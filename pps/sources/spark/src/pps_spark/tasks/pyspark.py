@@ -7,20 +7,20 @@ from typing import Any, Self
 from loguru import logger
 from otter.task.model import Spec, Task, TaskContext
 from otter.task.task_reporter import report
-
-from pps.session import Session
 from pps.step import resolve_step
+
+from pps_spark.session import Session
 
 
 class PysparkSpec(Spec):
     """Specification for a pyspark task."""
 
     step: str
-    """The step to run, as `<package>.<function>` in `pps`, e.g. `gwas_catalog.top_hit_ingestion`."""
+    """The step to run, as `<member>.<function>`, e.g. `gwas_catalog.top_hit_ingestion`."""
     settings: dict[str, Any] = {}
     """Settings for the step, validated against the step's settings model."""
     session: dict[str, Any] = {}
-    """Keyword arguments for the `pps.session.Session` the step runs in, e.g.
+    """Keyword arguments for the `pps_spark.session.Session` the step runs in, e.g.
     `write_mode`, `output_partitions` or `start_hail`."""
 
 

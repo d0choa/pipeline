@@ -21,7 +21,7 @@ import pytest
 from pyspark.conf import SparkConf
 from pyspark.sql import SparkSession
 
-from pps.session import (
+from pps_spark.session import (
     BGZIP_CODEC,
     DELTA_CATALOG,
     DELTA_EXTENSION,
@@ -31,6 +31,10 @@ from pps.session import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+pytestmark = pytest.mark.spark
+
 
 BGZIP_JARS = [
     'https://repo1.maven.org/maven2/org/seqdoop/hadoop-bam/7.10.0/hadoop-bam-7.10.0.jar',
@@ -152,7 +156,7 @@ def test_delta_lake(tmp_path: Path) -> None:
     """A delta table can be written, read and merged into, with the jar the Session adds itself."""
     _run(f"""
         from delta.tables import DeltaTable
-        from pps.session import Session
+        from pps_spark.session import Session
 
         session = Session('local[1]', add_delta_lake=True, dynamic_allocation=False)
         spark = session.spark
