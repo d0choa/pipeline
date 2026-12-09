@@ -39,12 +39,11 @@ class QualityFlag(StrEnum):
     CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE = 'Study has non empty or zero nCases, nControls & nSamples with non matching sum'
     ONE_ONLY_CASE_OR_CONTROL = 'Study has only cases or only controls'
     QUANTITATIVE_TRAIT_STUDY_DESIGN = 'Quantitative trait study has a positive nSamples'
-    CASES_NOT_FEWER_THAN_CONTROLS = 'Study has no fewer cases than controls'
-    LOW_CASE_FRACTION = 'Study has a case fraction below 0.001'
+    LOW_PREVALENCE = 'Study has min(nCases / nSamples, 1 - nCases / nSamples) of at most 0.001'
 
 
-MIN_CASE_FRACTION = 0.001
-"""The smallest `nCases / nSamples` of a study without LOW_CASE_FRACTION."""
+MAX_LOW_PREVALENCE = 0.001
+"""The largest `min(prevalence, 1 - prevalence)` of a study with LOW_PREVALENCE, the prevalence `nCases / nSamples`."""
 
 
 QUANTITATIVE_AREAS = (MEASUREMENT, 'EFO_0000651', 'GO_0008150', 'EFO_0002571')
@@ -267,8 +266,8 @@ def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
     - CASE_CONTROL_STUDY_DESIGN: a GWAS with a disease term, and positive cases and controls that
       sum to `nSamples`.
 
-    The other flags describe the counts alone. CASES_NOT_FEWER_THAN_CONTROLS needs positive cases
-    and controls, and LOW_CASE_FRACTION positive cases and samples.
+    The other flags describe the counts alone. LOW_PREVALENCE needs positive cases, controls and
+    samples, and no more cases than samples.
 
     Examples:
         >>> disease = pl.LazyFrame({
@@ -318,6 +317,8 @@ def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
     empty_controls = controls.is_null() | (controls == 0)
     both = positive_cases & positive_controls & positive_samples
     matching = cases + controls == samples
+    # min(prevalence, 1 - prevalence), with no rounding error in 1 - prevalence
+    low_prevalence = pl.min_horizontal(cases, samples - cases) / samples <= MAX_LOW_PREVALENCE
     quantitative_term, disease_term = pl.col('_quantitative').fill_null(False), pl.col('_disease').fill_null(False)
     quantitative = (
         (pl.col('studyType') != 'gwas').fill_null(False)
@@ -333,8 +334,7 @@ def validate_ccs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
             ((positive_cases & empty_controls) | (empty_cases & positive_controls)) & positive_samples,
             QualityFlag.ONE_ONLY_CASE_OR_CONTROL,
         ),
-        (positive_cases & positive_controls & (cases >= controls), QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS),
-        (positive_cases & positive_samples & (cases / samples < MIN_CASE_FRACTION), QualityFlag.LOW_CASE_FRACTION),
+        (both & (cases <= samples) & low_prevalence, QualityFlag.LOW_PREVALENCE),
     ]:
         studies = flag_rows(studies, condition, flag)
     return studies.drop('_quantitative', '_disease')

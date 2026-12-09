@@ -292,33 +292,38 @@ def test_validate_ccs_design_follows_the_trait(cases, controls, samples, study_t
     ('cases', 'controls', 'samples', 'flags'),
     [
         (10, 20, 30, []),
-        (20, 20, 40, [QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS]),
-        (30, 10, 40, [QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS]),
-        (30, 10, 50, [QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS]),
-        (1, 999, 1_000, []),
-        (99, 99_901, 100_000, [QualityFlag.LOW_CASE_FRACTION]),
-        (99, None, 100_000, [QualityFlag.LOW_CASE_FRACTION]),
+        (30, 10, 40, []),
+        (2, 998, 1_000, []),
+        (1, 999, 1_000, [QualityFlag.LOW_PREVALENCE]),
+        (99, 99_901, 100_000, [QualityFlag.LOW_PREVALENCE]),
+        (998, 2, 1_000, []),
+        (999, 1, 1_000, [QualityFlag.LOW_PREVALENCE]),
+        (99_901, 99, 100_000, [QualityFlag.LOW_PREVALENCE]),
+        (99, None, 100_000, []),
+        (100_000, None, 100_000, []),
         (0, 20, 30, []),
         (None, None, 30, []),
         (10, 0, 10, []),
     ],
     ids=[
-        'fewer',
-        'equal',
-        'more',
-        'more-sum-neq',
-        'fraction-0.001',
-        'fraction-below',
+        'fewer-cases-than-controls',
+        'more-cases-than-controls',
+        'prevalence-0.002',
+        'prevalence-0.001',
+        'prevalence-below',
+        'controls-0.002',
+        'controls-0.001',
+        'controls-below',
         'cases-only',
+        'cases-are-all-samples',
         'no-cases',
         'no-counts',
         'no-controls',
     ],
 )
-def test_validate_ccs_flags_the_balance_of_cases(cases, controls, samples, flags):
-    """Cases no fewer than controls and a low case fraction are flagged only on positive counts."""
-    balance = {QualityFlag.CASES_NOT_FEWER_THAN_CONTROLS, QualityFlag.LOW_CASE_FRACTION}
-    assert [flag for flag in _ccs(cases, controls, samples) if flag in balance] == sorted(flags)
+def test_validate_ccs_flags_a_low_prevalence(cases, controls, samples, flags):
+    """A prevalence, or one minus it, of at most 0.001 is flagged only on positive cases, controls and samples."""
+    assert [flag for flag in _ccs(cases, controls, samples) if flag == QualityFlag.LOW_PREVALENCE] == flags
 
 
 def test_validate_disease_normalizes_foreground_and_background_and_replaces_old_annotations():

@@ -1,22 +1,30 @@
-"""The QUALIFIED flag of credible sets, from the study's qualification and the lead variant."""
+"""The QUALIFIED flags of credible sets, from the study's qualification and the lead variant."""
 
 from typing import Any
 
 import polars as pl
 import pytest
 
-from pts.transformers.credible_set.qualification import qualified_sets
+from pts.transformers.credible_set.flags import CredibleSetFlag
+from pts.transformers.credible_set.qualification import flag_qualified_sets
 from pts.transformers.study import QualityFlag as StudyQualityFlag
 
 CASE_CONTROL = StudyQualityFlag.CASE_CONTROL_STUDY_DESIGN.value
 QUANTITATIVE = StudyQualityFlag.QUANTITATIVE_TRAIT_STUDY_DESIGN.value
-MORE_CASES = StudyQualityFlag.CASES_NOT_FEWER_THAN_CONTROLS.value
-LOW_FRACTION = StudyQualityFlag.LOW_CASE_FRACTION.value
+LOW_PREVALENCE = StudyQualityFlag.LOW_PREVALENCE.value
+Q = CredibleSetFlag.QUALIFIED_QUANTITATIVE_TRAIT
+CC = CredibleSetFlag.QUALIFIED_CASE_CONTROL
 
 
-def _qualified(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas') -> bool:
-    """Whether one set qualifies, whose lead row and study default to a common lead of a qualified disease study."""
-    credible_set = pl.LazyFrame({'id': ['cs'], 'studyId': ['s'], 'studyType': [study_type], 'leadVariantId': ['v']})
+def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas') -> list[str]:
+    """The QUALIFIED flags of one set, by default a common lead of a qualified disease study."""
+    credible_set = pl.LazyFrame({
+        'id': ['cs'],
+        'studyId': ['s'],
+        'studyType': [study_type],
+        'leadVariantId': ['v'],
+        'qualityControls': [[]],
+    })
     lead = {'credibleSetId': 'cs', 'variantId': 'v', 'effectAlleleFrequency': 0.2, 'rescaledAbsBeta': 0.1, **lead}
     variant = pl.LazyFrame(
         [lead],
@@ -39,30 +47,29 @@ def _qualified(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'g
         },
         orient='row',
     )
-    return qualified_sets(credible_set, variant, study_frame).collect().height == 1
+    return flag_qualified_sets(credible_set, variant, study_frame).collect()['qualityControls'][0].to_list()
 
 
 @pytest.mark.parametrize(
-    ('lead', 'study', 'qualified'),
+    ('lead', 'study', 'flags'),
     [
-        ({}, {}, True),
-        ({'effectAlleleFrequency': 0.0101}, {}, True),
-        ({'effectAlleleFrequency': 0.0099}, {}, False),
-        ({'effectAlleleFrequency': 0.9899}, {}, True),
-        ({'effectAlleleFrequency': 0.995}, {}, False),
-        ({'effectAlleleFrequency': None}, {}, False),
-        ({'rescaledAbsBeta': 3.0}, {}, True),
-        ({'rescaledAbsBeta': 3.01}, {}, False),
-        ({'rescaledAbsBeta': None}, {}, False),
-        ({'variantId': 'other'}, {}, False),
-        ({}, {'nCases': None}, False),
-        ({}, {'qualityControls': [CASE_CONTROL, MORE_CASES]}, False),
-        ({}, {'qualityControls': [CASE_CONTROL, LOW_FRACTION]}, False),
-        ({}, {'qualityControls': []}, False),
-        ({'effectAlleleFrequency': 0.00101}, {'qualityControls': [QUANTITATIVE], 'nCases': None}, True),
-        ({'effectAlleleFrequency': 0.0009}, {'qualityControls': [QUANTITATIVE], 'nCases': None}, False),
-        ({'effectAlleleFrequency': 0.00101}, {'qualityControls': [QUANTITATIVE, MORE_CASES]}, True),
-        ({}, {'qualityControls': [QUANTITATIVE], 'nSamples': None}, False),
+        ({}, {}, [CC]),
+        ({'effectAlleleFrequency': 0.0101}, {}, [CC]),
+        ({'effectAlleleFrequency': 0.0099}, {}, []),
+        ({'effectAlleleFrequency': 0.9899}, {}, [CC]),
+        ({'effectAlleleFrequency': 0.995}, {}, []),
+        ({'effectAlleleFrequency': None}, {}, []),
+        ({'rescaledAbsBeta': 3.0}, {}, [CC]),
+        ({'rescaledAbsBeta': 3.01}, {}, []),
+        ({'rescaledAbsBeta': None}, {}, []),
+        ({'variantId': 'other'}, {}, []),
+        ({}, {'nCases': None}, []),
+        ({}, {'qualityControls': [CASE_CONTROL, LOW_PREVALENCE]}, []),
+        ({}, {'qualityControls': []}, []),
+        ({'effectAlleleFrequency': 0.00101}, {'qualityControls': [QUANTITATIVE], 'nCases': None}, [Q]),
+        ({'effectAlleleFrequency': 0.0009}, {'qualityControls': [QUANTITATIVE], 'nCases': None}, []),
+        ({'effectAlleleFrequency': 0.00101}, {'qualityControls': [QUANTITATIVE, LOW_PREVALENCE]}, [Q]),
+        ({}, {'qualityControls': [QUANTITATIVE], 'nSamples': None}, []),
     ],
     ids=[
         'qualified',
@@ -76,8 +83,7 @@ def _qualified(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'g
         'no-beta',
         'no-lead-row',
         'case-control-without-cases',
-        'cases-not-fewer-than-controls',
-        'low-case-fraction',
+        'low-prevalence',
         'no-design-flag',
         'quantitative-mac-above-20',
         'quantitative-mac-below-20',
@@ -85,11 +91,11 @@ def _qualified(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'g
         'quantitative-without-samples',
     ],
 )
-def test_qualified_sets(lead: dict[str, Any], study: dict[str, Any], qualified: bool) -> None:
-    """A GWAS set qualifies when its study qualifies and its lead has the power and a plausible effect."""
-    assert _qualified(lead, study) is qualified
+def test_flag_qualified_sets(lead: dict[str, Any], study: dict[str, Any], flags: list[CredibleSetFlag]) -> None:
+    """A GWAS set qualifies after its design when its study qualifies and its lead has power and a plausible effect."""
+    assert _flags(lead, study) == flags
 
 
-def test_qualified_sets_skips_qtl_sets() -> None:
+def test_flag_qualified_sets_skips_qtl_sets() -> None:
     """Only GWAS sets qualify."""
-    assert not _qualified({}, {'qualityControls': [QUANTITATIVE]}, 'eqtl')
+    assert _flags({}, {'qualityControls': [QUANTITATIVE]}, 'eqtl') == []
