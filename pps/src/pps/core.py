@@ -1,13 +1,21 @@
 """Core module for the PPS application."""
 
 import asyncio
+import sys
+from collections.abc import Callable
 from importlib.metadata import entry_points
 
 from loguru import logger
 from otter import Runner
 from otter.manifest.model import Result
 
+from pps import decisions
 from pps.workspace import TASKS_ENTRY_POINT_GROUP
+
+TOOLS: dict[str, Callable[[list[str]], int]] = {
+    'adr': decisions.main,
+}
+"""Tooling subcommands, picked by the first argument; each takes the remaining arguments."""
 
 
 def task_packages() -> list[str]:
@@ -19,8 +27,19 @@ def task_packages() -> list[str]:
     return sorted(ep.value for ep in entry_points(group=TASKS_ENTRY_POINT_GROUP))
 
 
-def main() -> None:
-    """Main entry point for the PPS application."""
+def main(argv: list[str] | None = None) -> None:
+    """Run a tooling subcommand (`pps adr check`), or else a step with the Otter runner.
+
+    The Otter runner reads its arguments (`-s <step> -c <config>`) from `sys.argv`.
+    """
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in TOOLS:
+        raise SystemExit(TOOLS[argv[0]](argv[1:]))
+    run_step()
+
+
+def run_step() -> None:
+    """Run one step with the Otter runner."""
     runner = Runner('pps')
     runner.start()
     for package in task_packages():
