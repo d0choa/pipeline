@@ -45,6 +45,7 @@ class CredibleSetFlag(StrEnum):
     LEAD_VARIANT_MISSING = 'Lead variant of the credible set has no row among its variants'
     MULTIPLE_CHROMOSOMES = 'Credible set variants lie on more than one chromosome'
     SPAN_TOO_LONG = 'Credible set variants span more than the maximum length'
+    UNRESOLVED_RISK_ALLELE_FLAG = 'Unresolved risk allele - cannot harmonize'
 
 
 class CredibleSetVariantFlag(StrEnum):
