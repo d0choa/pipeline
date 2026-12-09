@@ -15,6 +15,11 @@ PPS is a uv workspace. Core (the runner, step resolution and transfer I/O) lives
 Spark session and pyspark task in `sources/spark/`. `make test MEMBER=<name>` and
 `make lint MEMBER=<name>` check one member in its own environment (no `MEMBER` for core).
 
+A member's `steps.schema.json` holds the JSON Schema of the settings of every step it
+can run, its own and those of its workspace dependencies. Commit it with the code:
+`make schema MEMBER=<name>` writes it, and member CI fails when it is stale. Orchestration
+CI validates each DAG's `pps.yaml` against the schema at the DAG's pin.
+
 
 ## Running
 
