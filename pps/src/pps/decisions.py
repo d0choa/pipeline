@@ -20,6 +20,9 @@ Records live in `docs/decisions/` (pps-wide) and `docs/sources/<name>/decisions/
     ## Consequences
 
 Paths are relative to the repository root. `[<evidence id>]` in the body cites evidence.
+Every other bracketed text outside code counts as a citation too, except an inline link
+`[text](url)` and a task-list marker (`- [ ]`, `- [x]`); reference-style links are not
+supported.
 """
 
 from __future__ import annotations
@@ -43,7 +46,9 @@ FOLDERS = (f'{DOCS}/decisions', f'{DOCS}/{SOURCES}/*/decisions')
 SECTIONS = ('Context', 'Decision', 'Consequences')
 FILE_NAME = re.compile(r'(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md')
 EVIDENCE_ID = r'[a-z0-9][a-z0-9-]*'
-CITATION = re.compile(rf'(?<![\w\]!\\])\[({EVIDENCE_ID})\](?![(\[:])')
+BRACKETED = re.compile(r'(?<!\\)\[([^\[\]\n]*)\](?!\()')
+"""Bracketed text outside an inline link `[text](url)`: a citation, defined or not."""
+TASK_MARKER = re.compile(r'^(\s*[-*+]\s+)\[[ xX]\]', re.MULTILINE)
 CODE = re.compile(r'^(```|~~~).*?^\1[^\n]*$|`[^`\n]*`', re.MULTILINE | re.DOTALL)
 FRONTMATTER = re.compile(r'---\n(.*?)^---\n?(.*)', re.MULTILINE | re.DOTALL)
 
@@ -130,7 +135,7 @@ def _parse(path: Path, text: str) -> tuple[Decision | None, list[str]]:
     headings = set(re.findall(r'^## (.+?)\s*$', body, re.MULTILINE))
     problems.extend(f'missing section "## {s}"' for s in SECTIONS if s not in headings)
     defined = {e.id for e in fm.evidence}
-    cited = dict.fromkeys(CITATION.findall(body))
+    cited = dict.fromkeys(BRACKETED.findall(TASK_MARKER.sub(r'\1', body)))
     problems.extend(f'undefined evidence reference [{ref}]' for ref in cited if ref not in defined)
     return Decision(path, fm, match[2]), problems
 
@@ -237,18 +242,17 @@ def export(root: Path = ROOT) -> str:
 
 
 def _repository_path(repo: Path, path: str) -> str:
-    """A command-line path, made relative to the repository root.
+    """A command-line path made relative to the repository root.
 
-    An absolute path, or one existing relative to the working directory, is resolved.
-    Any other path is taken as relative to the repository root.
+    The path is absolute or relative to the working directory, and need not exist.
+
+    Raises:
+        ValueError: If the path lies outside the repository.
     """
-    given = Path(path)
-    if given.is_absolute() or given.exists():
-        try:
-            return str(given.resolve().relative_to(repo))
-        except ValueError:
-            return str(given)
-    return path
+    resolved = Path(path).resolve()
+    if not resolved.is_relative_to(repo):
+        raise ValueError(f'{path} is outside the repository {repo}')
+    return resolved.relative_to(repo).as_posix()
 
 
 def main(argv: list[str]) -> int:

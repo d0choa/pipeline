@@ -201,6 +201,34 @@ def test_undefined_evidence_reference_is_rejected(root: Path):
     assert check(root) == ['pps/docs/decisions/0001-use-a-uv-workspace.md: undefined evidence reference [lockfile]']
 
 
+PROBE = 'claim [spec-a][spec-b] and [spec-c]: x, [Spec-D], [1], - [x] done\n'
+
+
+def _undefined(problems: list[str]) -> list[str]:
+    return [p.rpartition('undefined evidence reference ')[2] for p in problems if 'undefined evidence' in p]
+
+
+def test_every_bracketed_token_outside_code_and_inline_links_is_a_citation(root: Path):
+    write(root, PPS_WIDE, '0001-use-a-uv-workspace.md', body=BODY.replace('Use a workspace.\n', PROBE))
+
+    assert _undefined(check(root)) == ['[spec-a]', '[spec-b]', '[spec-c]', '[Spec-D]', '[1]', '[x]']
+
+
+def test_adjacent_and_colon_followed_citations_pass_when_defined(root: Path):
+    evidence = [{'id': i, 'source': 's', 'claim': 'c'} for i in ('uv-workspace', 'spec-a', 'spec-b', 'spec-c')]
+    body = BODY.replace('Use a workspace.\n', 'claim [spec-a][spec-b] and [spec-c]: x\n')
+    write(root, PPS_WIDE, '0001-use-a-uv-workspace.md', frontmatter(1, evidence=evidence), body=body)
+
+    assert check(root) == []
+
+
+def test_task_list_markers_are_no_citations(root: Path):
+    body = BODY.replace('Use a workspace.\n', '- [ ] open\n- [x] done\n  * [X] nested\n')
+    write(root, PPS_WIDE, '0001-use-a-uv-workspace.md', body=body)
+
+    assert check(root) == []
+
+
 def test_duplicate_evidence_id_is_rejected(root: Path):
     evidence = [{'id': 'uv-workspace', 'source': 'a', 'claim': 'b'}] * 2
     write(root, PPS_WIDE, '0001-use-a-uv-workspace.md', frontmatter(1, evidence=evidence))
@@ -289,7 +317,7 @@ def test_cli_check_passes_on_valid_records(root: Path):
 
 
 def test_cli_for_prints_covering_decisions(scoped: Path):
-    result = pps('adr', '--root', str(scoped), 'for', DAG_PPS_YAML)
+    result = pps('adr', '--root', str(scoped), 'for', DAG_PPS_YAML, cwd=scoped.parent)
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [
@@ -308,10 +336,25 @@ def test_cli_for_takes_a_path_relative_to_the_working_directory(scoped: Path):
     assert len(result.stdout.splitlines()) == 2
 
 
+def test_cli_for_resolves_a_planned_path_against_the_working_directory(scoped: Path):
+    result = pps('adr', '--root', str(scoped), 'for', 'sources/newsrc/pyproject.toml', cwd=scoped)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ['pps/docs/decisions/0002-every-member.md: Use a uv workspace']
+
+
+@pytest.mark.parametrize('path', ['../../outside.txt', '/'])
+def test_cli_for_rejects_a_path_outside_the_repository(scoped: Path, path: str):
+    result = pps('adr', '--root', str(scoped), 'for', path, cwd=scoped)
+
+    assert result.returncode == 1
+    assert 'outside the repository' in result.stderr
+
+
 def test_cli_for_and_export_refuse_invalid_records(root: Path):
     write(root, PPS_WIDE, '0001-use-a-uv-workspace.md', body='')
 
-    assert pps('adr', '--root', str(root), 'for', 'pps/pyproject.toml').returncode == 1
+    assert pps('adr', '--root', str(root), 'for', 'pps/pyproject.toml', cwd=root.parent).returncode == 1
     assert pps('adr', '--root', str(root), 'export').returncode == 1
 
 
