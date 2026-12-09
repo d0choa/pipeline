@@ -25,6 +25,9 @@ evidence:
 - id: spec-no-registry
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Implementation Decisions'
   claim: pps no longer ships a step registry; runtime step definitions live in each DAG folder pps.yaml, and a member ships only code, settings models, tests and its settings schema.
+- id: spec-tuning
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Story 38'
+  claim: Generic methods are tuned per datasource through settings in that DAG's pps.yaml, so a datasource does not need wrapper code for a shared method.
 - id: spec-pin
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Story 52; Goals'
   claim: A pin bump and its pps.yaml change go in the same orchestration PR, after the pps PR has merged and released; a merged pps change cannot affect a production DAG until its pin moves.
@@ -44,6 +47,7 @@ A staging DAG folder `orchestration/src/orchestration/dags/<dag>/` holds `config
 `pps.yaml` holds the runtime config of the DAG's pps steps in Otter format: `package`, the member it runs; `scratchpad` defaults; and `steps`.
 A DAG with no pps step needs no `pps.yaml`.
 pps ships no step registry, and a member ships only code, settings models, tests and its settings schema [spec-no-registry].
+A generic method of a shared member is tuned for a datasource through the settings in that DAG's `pps.yaml`, with no wrapper code in the datasource's member [spec-tuning].
 A pin bump and its `pps.yaml` change go in one orchestration PR, opened after the pps PR has merged and released [spec-pin].
 
 ## Consequences

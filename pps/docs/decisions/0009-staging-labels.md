@@ -16,7 +16,7 @@ evidence:
   claim: 'staging_labels returns the labels of a resource of a staging DAG: the genetics labels, the DAG id and extra labels.'
 - id: spec-labels
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Stories 58-59; Implementation Decisions: Labels'
-  claim: Every staging DAG resource is labelled with staging_env, and pps-step resources also with pps_package and pps_version; the labels are passed only by the builder and cleaned by the existing label rules; existing label keys are unchanged.
+  claim: Every staging DAG resource is labelled with staging_env, and pps-step resources also with pps_package and pps_version, so that billing can be filtered by source, version and environment; the labels are passed only by the builder and cleaned by the existing label rules; existing label keys are unchanged.
 ---
 
 # Staging resources carry environment, member and pin labels

@@ -9,6 +9,7 @@ scope:
   paths:
   - orchestration/src/orchestration/dags/*/config.yaml
   - orchestration/src/orchestration/dags/*/pps.yaml
+  - orchestration/src/orchestration/dags/config/staging_pipeline.py
   - orchestration/src/orchestration/utils/staging.py
   - orchestration/src/orchestration/models/staging_dag/**
   members: []
@@ -39,7 +40,7 @@ The `{{…}}` renderer of `config.yaml` and the `${…}` renderer of Otter each 
 
 The selected environment is flattened into scratchpad keys with the names used in `config.yaml` [spec-flatten]:
 each `input.<name>` becomes the key `input.<name>`, `output` becomes the key `output`, and each environment `scratchpad` key keeps its name.
-Values are stringified.
+Each flattened value is a string or a list of strings, the value types that Otter scratchpad placeholders support [fact-otter-scratchpad]; other scalars, such as numbers, are converted to strings.
 Environment values override the scratchpad defaults in `pps.yaml`, and keys that only the environment defines are passed through.
 `{{…}}` is allowed only in `config.yaml`, and `${…}` only in `pps.yaml`.
 DAG import fails when a `${…}` used by a step has no value after the merge, or has no default in `pps.yaml`.

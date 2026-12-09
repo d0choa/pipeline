@@ -10,6 +10,7 @@ scope:
   - pps/docs/decisions/**
   - pps/docs/sources/*/decisions/**
   - pps/src/pps/decisions.py
+  - .github/workflows/check.yaml
   members: []
 evidence:
 - id: spec-problem

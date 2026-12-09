@@ -22,6 +22,9 @@ evidence:
 - id: pyproject-workspace
   source: pps/pyproject.toml
   claim: pps is a uv workspace whose members are the folders matching sources/*.
+- id: spark-member
+  source: pps/sources/spark/pyproject.toml
+  claim: The member in pps/sources/spark/ has the distribution name pps-spark, its source package is src/pps_spark, and it depends on core through a workspace source with no version constraint.
 - id: spec-workspace
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Implementation Decisions: Workspace; User Stories 1-6'
   claim: Members live in a sources area, each with its own project file, source package, tests and settings schema; they depend on each other through workspace sources with no version constraints; conflicts are pairwise and not inherited; one lockfile; a member that cannot co-resolve leaves the workspace with a path dependency on core.
@@ -45,7 +48,7 @@ The pps folder is a uv workspace whose members are the folders in `sources/` [py
 
 pps is a uv workspace with core, the distribution `pps`, as its root package.
 A member is a folder `pps/sources/<name>/` with its own `pyproject.toml`, the source package `pps_<name>` in `src/`, its tests and its committed settings schema.
-Its distribution name is `pps-<name>` [spec-workspace].
+Its distribution name is `pps-<name>`, as for `pps-spark` in `pps/sources/spark/` [spark-member].
 Members depend on core and on each other through `{ workspace = true }` sources with no version constraints.
 The workspace has one lockfile, `pps/uv.lock`.
 A member whose dependencies conflict with another member's declares a pairwise conflict, which is not inherited through dependencies.

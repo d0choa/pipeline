@@ -24,6 +24,9 @@ evidence:
 - id: spec-import-checks
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Stories 29-32'
   claim: DAG import fails when a step is in pps.yaml and has its own definition, when a step is in neither, when pps.yaml defines a step no DAG step uses, and when pps.yaml calls a function outside its member and the member declared workspace dependencies.
+- id: spec-five
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Implementation Decisions'
+  claim: The builder links steps to pps.yaml by name and runs the five import-time checks.
 - id: spec-testing
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Testing Decisions'
   claim: Orchestration unit tests cover each import-time check with a broken config, and a DagBag-style test covers a DAG mixing pps and standalone steps.
@@ -41,14 +44,14 @@ Step resolution maps `<member>.<function>` to the function in `pps_<member>.step
 A DAG step whose name is a step of `pps.yaml` runs that pps step on the infrastructure that `config.yaml` names.
 Any other DAG step keeps its own definition, such as `main` and `args` or Batch commands [spec-linking].
 A task in `pps.yaml` names its function as `<member>.<function>`, which resolves to `pps_<member>.steps.<function>`, and its settings are validated before any work starts [step-module].
-DAG import fails in four cases [spec-import-checks]:
+The builder runs five import-time checks [spec-five].
+DAG import fails when [spec-import-checks]:
 
 - a step is in `pps.yaml` and also has its own definition;
 - a step is neither in `pps.yaml` nor defined itself;
 - a step of `pps.yaml` is used by no DAG step;
-- a function lies outside the member that `pps.yaml` declares and that member's workspace dependencies.
-
-The placeholder rules of decision 5 are import-time checks as well.
+- a function lies outside the member that `pps.yaml` declares and that member's workspace dependencies;
+- a `${…}` placeholder breaks the placeholder rules of decision 5.
 
 ## Consequences
 

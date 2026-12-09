@@ -13,6 +13,7 @@ scope:
   - .github/workflows/tag.yaml
   - .github/workflows/publish.yaml
   - pps/Dockerfile
+  - pps/uv.lock
   - pps/sources/*/pyproject.toml
   members: []
 evidence:
