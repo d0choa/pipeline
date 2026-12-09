@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = 'sources'
+DOCS = 'docs'
 TASKS_ENTRY_POINT_GROUP = 'pps.tasks'
 REPO_TRIGGERS = frozenset({'ruff.toml', '.github/workflows/check.yaml'})
 """Repository files outside the workspace whose change affects every member."""
@@ -87,9 +88,9 @@ def affected(root: Path, changed: list[str]) -> list[Member]:
     """Members to check after a change to `changed`, paths relative to the repository root.
 
     A change in a member's folder affects the member and every member depending on it,
-    directly or not. Any other change in the workspace (core, lockfile, Dockerfile) or to
-    a file in `REPO_TRIGGERS` affects every member. The workspace sits at the top of the
-    repository.
+    directly or not. A change in `docs/` affects no member. Any other change in the
+    workspace (core, lockfile, Dockerfile) or to a file in `REPO_TRIGGERS` affects every
+    member. The workspace sits at the top of the repository.
     """
     all_members = members(root)
     prefix = f'{root.name}/'
@@ -101,6 +102,8 @@ def affected(root: Path, changed: list[str]) -> list[Member]:
         if not path.startswith(prefix):
             continue
         parts = Path(path.removeprefix(prefix)).parts
+        if parts[0] == DOCS:
+            continue
         if parts[0] != SOURCES:
             return all_members
         if len(parts) > 1 and parts[1] in by_name:

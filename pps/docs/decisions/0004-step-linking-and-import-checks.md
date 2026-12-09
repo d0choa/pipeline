@@ -1,0 +1,59 @@
+---
+id: 4
+title: DAG steps link to pps.yaml by name and fail at import when inconsistent
+status: accepted
+date: 2026-12-09
+supersedes: []
+superseded_by: null
+scope:
+  paths:
+  - orchestration/src/orchestration/dags/*/config.yaml
+  - orchestration/src/orchestration/dags/*/pps.yaml
+  - orchestration/src/orchestration/dags/config/staging_pipeline.py
+  - orchestration/src/orchestration/utils/staging.py
+  - orchestration/src/orchestration/models/staging_dag/**
+  - pps/src/pps/step.py
+  members: []
+evidence:
+- id: step-module
+  source: pps/src/pps/step.py
+  claim: resolve_step maps a <member>.<function> reference to the function in pps_<member>.steps and returns its pydantic settings model, rejecting malformed references and unannotated settings.
+- id: spec-linking
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Stories 25-26'
+  claim: A step whose name exists in pps.yaml runs that pps step; steps not in pps.yaml keep their own definitions (main/args, Batch commands).
+- id: spec-import-checks
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Stories 29-32'
+  claim: DAG import fails when a step is in pps.yaml and has its own definition, when a step is in neither, when pps.yaml defines a step no DAG step uses, and when pps.yaml calls a function outside its member and the member declared workspace dependencies.
+- id: spec-five
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Implementation Decisions'
+  claim: The builder links steps to pps.yaml by name and runs the five import-time checks.
+- id: spec-testing
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Testing Decisions'
+  claim: Orchestration unit tests cover each import-time check with a broken config, and a DagBag-style test covers a DAG mixing pps and standalone steps.
+---
+
+# DAG steps link to pps.yaml by name and fail at import when inconsistent
+
+## Context
+
+A typo in a step name, a step defined twice, dead config and a call into code that is not installed each pass silently unless DAG import rejects them [spec-import-checks].
+Step resolution maps `<member>.<function>` to the function in `pps_<member>.steps` and validates its settings model [step-module].
+
+## Decision
+
+A DAG step whose name is a step of `pps.yaml` runs that pps step on the infrastructure that `config.yaml` names.
+Any other DAG step keeps its own definition, such as `main` and `args` or Batch commands [spec-linking].
+A task in `pps.yaml` names its function as `<member>.<function>`, which resolves to `pps_<member>.steps.<function>`, and its settings are validated before any work starts [step-module].
+The builder runs five import-time checks [spec-five].
+DAG import fails when [spec-import-checks]:
+
+- a step is in `pps.yaml` and also has its own definition;
+- a step is neither in `pps.yaml` nor defined itself;
+- a step of `pps.yaml` is used by no DAG step;
+- a function lies outside the member that `pps.yaml` declares and that member's workspace dependencies;
+- a `${…}` placeholder breaks the placeholder rules of decision 5.
+
+## Consequences
+
+Each DAG step has exactly one definition, and a DAG can mix pps steps with standalone steps [spec-linking].
+Orchestration tests reject a deliberately broken config for each check [spec-testing].
