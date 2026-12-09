@@ -3,7 +3,8 @@
 `pps -c <dag>/pps.yaml -s <step>` runs the step with the `pps.yaml` defaults. With
 `--env test`, it runs the one-step config the DAG builder uploads for that environment:
 the environment, flattened into scratchpad keys (`input.<name>`, `output` and each
-scratchpad key, values as strings), merged over the defaults.
+scratchpad key, values as strings), merged over the defaults. `output` is then moved to
+`<env output>/local/<UTC timestamp>`, so a local run never overwrites the DAG run's output.
 
 The rules repeat those of the builder in orchestration, which pps does not import. The
 golden files in `orchestration/tests/fixtures/pps_step_configs/` pin both equal.
@@ -12,7 +13,9 @@ golden files in `orchestration/tests/fixtures/pps_step_configs/` pin both equal.
 from __future__ import annotations
 
 import argparse
+import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,8 @@ import yaml
 
 ENV_OPTION = '--env'
 """The option selecting the environment of `config.yaml` a local run takes its values from."""
+LOCAL_FOLDER = 'local'
+"""The folder of the environment output holding the local runs, one per UTC timestamp."""
 
 
 def stringify(value: Any) -> Any:
@@ -70,6 +75,16 @@ def step_config(pps_path: Path, step: str, env: str) -> dict[str, Any]:
     return {'scratchpad': {**defaults, **flatten(environments[env])}, 'steps': {step: pps['steps'][step]}}
 
 
+def local_output(output: str, now: datetime | None = None) -> str:
+    """Return the folder of a local run under an environment `output`.
+
+    Examples:
+        >>> local_output('gs://bucket/test/20261209T205935', datetime(2026, 12, 9, 23, 1, 2, tzinfo=UTC))
+        'gs://bucket/test/20261209T205935/local/20261209T230102'
+    """
+    return f'{output}/{LOCAL_FOLDER}/{(now or datetime.now(UTC)):%Y%m%dT%H%M%S}'
+
+
 def with_environment(argv: list[str]) -> list[str]:
     """Return the Otter arguments of a run with `--env`: its one-step config written to a temporary file.
 
@@ -87,6 +102,8 @@ def with_environment(argv: list[str]) -> list[str]:
         config = step_config(known.config_path, known.step, known.env)
     except ValueError as e:
         raise SystemExit(str(e)) from e
+    output = config['scratchpad']['output'] = local_output(config['scratchpad']['output'])
+    print(f'pps: local run of {known.step} in {known.env}, output {output}', file=sys.stderr)  # noqa: T201
     path = Path(tempfile.mkdtemp(prefix='pps-')) / f'{known.step}.{known.env}.yaml'
     path.write_text(yaml.safe_dump(config, sort_keys=False))
     return [*rest, '-s', known.step, '-c', str(path)]
