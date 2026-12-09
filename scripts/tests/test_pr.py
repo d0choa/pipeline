@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tomllib
 import zipfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -22,10 +21,17 @@ REPO = Path(__file__).resolve().parents[2]
 PACKAGES = ('orchestration', 'pis', 'pts', 'pos', 'datamodels')
 INITIAL = '1.0.0rc1'
 MEMBER_INITIAL = '2026.1.1'
-TODAY = datetime.now(UTC).date()
-DATE = f'{TODAY.year}.{TODAY.month}.{TODAY.day}'
+TODAY = '2030-06-05'
+"""The UTC date pr.py releases on, through `PR_RELEASE_DATE`."""
+DATE = '2030.6.5'
 DOCKERFILE = 'FROM python:3.11-slim\nRUN echo core\n\nFROM python:3.11-slim AS other\nRUN echo other\n'
-ENV = {**os.environ, 'UV_OFFLINE': '1', 'UV_NO_PROGRESS': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+ENV = {
+    **os.environ,
+    'UV_OFFLINE': '1',
+    'UV_NO_PROGRESS': '1',
+    'GIT_CONFIG_GLOBAL': os.devnull,
+    'PR_RELEASE_DATE': TODAY,
+}
 
 
 def run(cwd: Path, *cmd: str) -> str:
@@ -176,6 +182,7 @@ def test_a_dependant_change_releases_only_the_dependant(repo: Path):
         'pps/.agents/skills/x/SKILL.md',
         'pps/.agents/notes.txt',
         'pps/README.md',
+        'pps/docs/decisions/0001-x.yaml',
     ],
 )
 def test_docs_skills_and_markdown_release_nothing(repo: Path, path: str):
@@ -183,6 +190,28 @@ def test_docs_skills_and_markdown_release_nothing(repo: Path, path: str):
     before = head(repo)
 
     assert bump(repo) == set()
+    assert head(repo) == before
+
+
+def test_a_docs_folder_inside_a_source_tree_releases_the_member(repo: Path):
+    commit(repo, {'pps/sources/base/src/pps_base/docs/render.py': 'x = 1\n'})
+
+    assert bump(repo) == {f'pps-base@v{DATE}', f'pps-leaf@v{DATE}'}
+
+
+def test_an_unreadable_lockfile_at_the_last_tag_fails_the_bump(repo: Path):
+    lock = (repo / 'pps' / 'uv.lock').read_text()
+    commit(repo, {'pps/uv.lock': 'not a lockfile\n'})
+    run(repo, 'git', 'tag', 'pps-other@v2026.1.2')
+    run(repo, 'git', 'push', '-q', '--tags', 'origin', 'HEAD:main')
+    commit(repo, {'pps/uv.lock': lock})
+    before = head(repo)
+
+    result = subprocess.run([sys.executable, 'scripts/pr.py'], cwd=repo, capture_output=True, text=True, env=ENV)
+
+    assert result.returncode != 0
+    assert 'pps-other' in result.stderr
+    assert 'pps-other@v2026.1.2' in result.stderr
     assert head(repo) == before
 
 

@@ -24,12 +24,13 @@
 
 import atexit
 import io
+import os
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -48,8 +49,8 @@ from tag import (
 )
 
 DEPENDANTS: dict[str, tuple[str, ...]] = {'datamodels': ('pts', 'pos')}
-IGNORED_DIRS = frozenset({'docs', '.agents'})
-"""Folders, at any depth, whose files never release a workspace member."""
+DATE_VARIABLE = 'PR_RELEASE_DATE'
+"""An ISO date that replaces today's UTC date in member versions, for tests."""
 
 
 def has_changed(package: str, versions: list[Version]) -> bool:
@@ -116,14 +117,17 @@ def dependencies_first(packages: list[str]) -> list[str]:
 
 
 def get_next_date_version(versions: list[Version]) -> Version:
-    today = datetime.now(UTC).date()
+    today = date.fromisoformat(os.environ[DATE_VARIABLE]) if DATE_VARIABLE in os.environ else datetime.now(UTC).date()
     version = Version(f'{today.year}.{today.month}.{today.day}')
     same_day = [v.release[3] if len(v.release) > 3 else 0 for v in versions if v.release[:3] == version.release]
     return Version(f'{version}.{max(same_day) + 1}') if same_day else version
 
 
 def is_ignored(path: str) -> bool:
-    return path.endswith('.md') or not IGNORED_DIRS.isdisjoint(PurePosixPath(path).parts[:-1])
+    """Markdown, `.agents/` folders, and the docs of the workspace (`pps/docs/`) or of a member (its `docs/`)."""
+    parts = PurePosixPath(path).parts
+    docs = parts[:2] == (WORKSPACE, 'docs') or (parts[:2] == (WORKSPACE, 'sources') and parts[3:4] == ('docs',))
+    return path.endswith('.md') or '.agents' in parts[:-1] or docs
 
 
 def own_paths(member: Any) -> list[str]:
@@ -144,11 +148,14 @@ def checkout(ref: str) -> Path:
     return folder / WORKSPACE
 
 
-def lockfile_export(package: str, folder: Path) -> str | None:
-    """The third-party closure of `package` in the lockfile of the workspace at `folder`."""
+def lockfile_export(package: str, ref: str | None = None) -> str:
+    """The third-party closure of `package` in the workspace lockfile at `ref` (default: the working tree)."""
+    folder = checkout(ref) if ref else load_workspace().ROOT
     cmd = ['uv', 'export', '--frozen', '--no-dev', '--no-header', '--no-emit-workspace', '--package', package]
     result = subprocess.run(cmd, cwd=folder, capture_output=True, text=True)
-    return result.stdout if result.returncode == 0 else None
+    if result.returncode != 0:
+        bail(f'uv export of {package} at {ref or "HEAD"} failed, so its release cannot be decided: {result.stderr}')
+    return result.stdout
 
 
 def dockerfile_part(workspace: ModuleType, member: Any, all_members: list[Any], ref: str) -> str:
@@ -172,10 +179,7 @@ def member_changed(workspace: ModuleType, member: Any, all_members: list[Any]) -
         diff = subprocess_run(['git', 'diff', '--name-only', tag, 'HEAD', '--', *own_paths(m)])
         if any(not is_ignored(path) for path in diff.splitlines()):
             return True
-    head_export = lockfile_export(member.package, workspace.ROOT)
-    if head_export is None:
-        bail(f'uv export --package {member.package} failed')
-    if lockfile_export(member.package, checkout(tag)) != head_export:
+    if lockfile_export(member.package, tag) != lockfile_export(member.package):
         return True
     return dockerfile_part(workspace, member, all_members, tag) != dockerfile_part(
         workspace, member, all_members, 'HEAD'
