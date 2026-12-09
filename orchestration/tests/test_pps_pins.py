@@ -27,7 +27,20 @@ SMOKE_SCHEMA = {
         'type': 'object',
     },
     'spark.read_any': {'properties': {}, 'title': 'ReadAnySettings', 'type': 'object'},
+    'smoke_spark.typed': {
+        'properties': {
+            'rows': {'minimum': 1, 'type': 'integer'},
+            'ratio': {'type': 'number'},
+            'flag': {'type': 'boolean'},
+            'limit': {'anyOf': [{'type': 'integer'}, {'type': 'null'}], 'default': None},
+            'nested': {'$ref': '#/$defs/Nested', 'default': None},
+        },
+        '$defs': {'Nested': {'properties': {'rows': {'type': 'integer'}}, 'title': 'Nested', 'type': 'object'}},
+        'title': 'TypedSettings',
+        'type': 'object',
+    },
 }
+TYPED_SCRATCHPAD = {'count': '100', 'share': '0.5', 'enabled': 'true', 'zero': '0', 'bad': 'abc'}
 CONFIG = """
 description: a pps dag
 env: test
@@ -47,12 +60,13 @@ steps:
 """
 
 
-def pps_yaml(settings: str, step: str = 'smoke_spark.write_smoke') -> str:
+def pps_yaml(settings: str, step: str = 'smoke_spark.write_smoke', scratchpad: dict[str, str] | None = None) -> str:
+    extra = ''.join(f"  {k}: '{v}'\n" for k, v in (scratchpad or {}).items())
     return f"""
 package: pps-smoke-spark
 scratchpad:
   output: work/output
-steps:
+{extra}steps:
   smoke:
     - name: pyspark write smoke
       step: {step}
@@ -208,3 +222,36 @@ def test_main_without_dags_validates_every_dag_with_a_pps_yaml(repo: Path, monke
     assert main(['--repo', str(repo)]) == 0
     assert validated
     assert all((d / 'pps.yaml').exists() for d in validated)
+
+
+def typed(tmp_path: Path, settings: str) -> Path:
+    return dag(tmp_path, pps_yaml(settings, step='smoke_spark.typed', scratchpad=TYPED_SCRATCHPAD))
+
+
+def test_templated_scalars_coerce_as_pydantic_lax_mode(tmp_path: Path, repo: Path):
+    settings = (
+        "{rows: '${count}', ratio: '${share}', flag: '${enabled}', limit: '${count}', nested: {rows: '${count}'}}"
+    )
+
+    assert validate(typed(tmp_path, settings), repo) == []
+
+
+@pytest.mark.parametrize(
+    ('settings', 'error'),
+    [
+        ("{rows: '${bad}'}", "settings.rows: 'abc' is not of type 'integer'"),
+        ("{ratio: '${bad}'}", "settings.ratio: 'abc' is not of type 'number'"),
+        ("{flag: '${count}'}", "settings.flag: '100' is not of type 'boolean'"),
+        ("{nested: {rows: '${share}'}}", "settings.nested.rows: '0.5' is not of type 'integer'"),
+        ("{rows: '${zero}'}", 'settings.rows: '),
+        ("{rows: '100'}", "settings.rows: '100' is not of type 'integer'"),
+    ],
+    ids=['integer', 'number', 'boolean', 'nested', 'minimum', 'literal-string-stays-strict'],
+)
+def test_templated_scalars_that_do_not_coerce_and_literal_strings_are_rejected(
+    tmp_path: Path, repo: Path, settings: str, error: str
+):
+    errors = validate(typed(tmp_path, settings), repo)
+
+    assert len(errors) == 2
+    assert all(error in e for e in errors), errors

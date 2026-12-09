@@ -5,7 +5,9 @@ Each environment of `config.yaml` pins the member of `pps.yaml` (`package`) with
 each step it can run to the JSON Schema of its settings. Each task's `step` must be in it, and
 its `settings`, rendered with the scratchpad the builder writes for that environment, must
 validate against it. Settings are closed: a key the schema does not declare is a renamed or
-removed setting. The schema is read from git history, so no pps environment is needed:
+removed setting. A string produced by a placeholder is read as pydantic's lax mode reads
+it at run time: `'100'` is a valid integer, `'0.5'` a number, `'true'` a boolean; a literal
+string stays a string. The schema is read from git history, so no pps environment is needed:
 
     uv run --frozen --all-groups python -m orchestration.utils.pps_pins [<dag_dir> ...]
 
@@ -16,13 +18,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError, validators
 
 from orchestration.dags.config.app_config import AppConfig
 from orchestration.models.staging_dag import StagingEnvironments
@@ -33,6 +37,20 @@ DAGS = Path(__file__).resolve().parents[1] / 'dags'
 REPO = Path(__file__).resolve().parents[4]
 SOURCES = 'pps/sources'
 SCHEMA_FILE = 'steps.schema.json'
+
+
+LAX_BOOLEANS = {
+    **dict.fromkeys(('0', 'off', 'f', 'false', 'n', 'no'), False),
+    **dict.fromkeys(('1', 'on', 't', 'true', 'y', 'yes'), True),
+}
+"""The strings pydantic's lax mode reads as booleans, lowercased."""
+NUMERIC_KEYWORDS = ('minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf')
+
+
+class Rendered(str):
+    """A setting string produced by `${…}` substitution."""
+
+    __slots__ = ()
 
 
 class PinError(ValueError):
@@ -86,12 +104,84 @@ def render(value: Any, scratchpad: dict[str, Any]) -> Any:
         KeyError: If a placeholder has no value in `scratchpad`.
     """
     if isinstance(value, str):
-        return OtterTemplate(value).substitute(scratchpad)
+        template = OtterTemplate(value)
+        rendered = template.substitute(scratchpad)
+        return Rendered(rendered) if template.get_identifiers() else rendered
     if isinstance(value, dict):
         return {k: render(v, scratchpad) for k, v in value.items()}
     if isinstance(value, list):
         return [render(v, scratchpad) for v in value]
     return value
+
+
+def lax_values(value: str) -> dict[str, Any]:
+    """The scalars pydantic's lax mode reads `value` as, by JSON Schema type.
+
+    Examples:
+        >>> lax_values(' 100 '), lax_values('0.5'), lax_values('Yes'), lax_values('abc')
+        ({'integer': 100, 'number': 100.0}, {'number': 0.5}, {'boolean': True}, {})
+    """
+    text = value.strip()
+    values: dict[str, Any] = {}
+    if re.fullmatch(r'[+-]?\d+', text):
+        values['integer'] = int(text)
+    try:
+        values['number'] = float(text)
+    except ValueError:
+        pass
+    if text.lower() in LAX_BOOLEANS:
+        values['boolean'] = LAX_BOOLEANS[text.lower()]
+    return values
+
+
+Keyword = Callable[[Any, Any, Any, dict[str, Any]], Iterator[ValidationError]]
+
+
+def _lax_type(original: Keyword) -> Keyword:
+    def check(validator: Any, types: Any, instance: Any, schema: dict[str, Any]) -> Iterator[ValidationError]:
+        errors = list(original(validator, types, instance, schema))
+        if errors and isinstance(instance, Rendered):
+            values = lax_values(instance)
+            if any(t in values for t in ([types] if isinstance(types, str) else types)):
+                return
+        yield from errors
+
+    return check
+
+
+def _lax_numeric(original: Keyword) -> Keyword:
+    def check(validator: Any, value: Any, instance: Any, schema: dict[str, Any]) -> Iterator[ValidationError]:
+        if isinstance(instance, Rendered):
+            values = lax_values(instance)
+            instance = values.get('integer', values.get('number', instance))
+        yield from original(validator, value, instance, schema)
+
+    return check
+
+
+def _lax_choice(original: Keyword) -> Keyword:
+    def check(validator: Any, value: Any, instance: Any, schema: dict[str, Any]) -> Iterator[ValidationError]:
+        errors = list(original(validator, value, instance, schema))
+        if errors and isinstance(instance, Rendered):
+            for candidate in lax_values(instance).values():
+                if not list(original(validator, value, candidate, schema)):
+                    return
+        yield from errors
+
+    return check
+
+
+_KEYWORDS = Draft202012Validator.VALIDATORS
+LaxValidator = validators.extend(
+    Draft202012Validator,
+    {
+        'type': _lax_type(_KEYWORDS['type']),
+        'enum': _lax_choice(_KEYWORDS['enum']),
+        'const': _lax_choice(_KEYWORDS['const']),
+        **{k: _lax_numeric(_KEYWORDS[k]) for k in NUMERIC_KEYWORDS},
+    },
+)
+"""Draft 2020-12, reading the strings produced by placeholders as pydantic's lax mode does."""
 
 
 def _task_errors(schema: dict[str, Any], pin: str, task: dict[str, Any], scratchpad: dict[str, Any]) -> list[str]:
@@ -103,7 +193,9 @@ def _task_errors(schema: dict[str, Any], pin: str, task: dict[str, Any], scratch
         settings = render(task.get('settings') or {}, scratchpad)
     except KeyError as e:
         return [f'settings: ${{{e.args[0]}}} has no value']
-    validator = Draft202012Validator(closed(schema[_normalise(reference)]))
+    except ValueError as e:  # a `$` Otter cannot read, e.g. `${x}`: names take two characters or more
+        return [f'settings: {e}']
+    validator = LaxValidator(closed(schema[_normalise(reference)]))
     return [
         f'{".".join(["settings", *map(str, error.absolute_path)])}: {error.message}'
         for error in sorted(validator.iter_errors(settings), key=lambda e: list(map(str, e.absolute_path)))
