@@ -203,3 +203,95 @@ def test_scratchpad_values_are_stringified(tmp_path: Path) -> None:
     assert scratchpad['workers'] == '4'
     assert scratchpad['sample'] == 'true'
     assert scratchpad['ids'] == ['1', 'b']
+
+
+def broken(tmp_path: Path, *, config: str = CONFIG, pps: str | None = PPS) -> None:
+    """Build the config of a DAG folder, expected to fail at import."""
+    StagingDagConfig(write_dag(tmp_path, config, pps))
+
+
+class TestImportChecks:
+    """A DAG whose steps and pps.yaml disagree fails when it is parsed, naming the DAG, the step and the rule."""
+
+    def test_rejects_a_pps_step_with_its_own_definition(self, tmp_path: Path) -> None:
+        config = CONFIG.replace(
+            '  smoke:\n    kind: dataproc\n    definition:\n      cluster: main\n',
+            "  smoke:\n    kind: dataproc\n    definition:\n      cluster: main\n      main: '{{output}}/bin/cli.py'\n",
+        )
+        with pytest.raises(ValueError, match=r'dag a_dag: step smoke is in pps.yaml and also has its own definition'):
+            broken(tmp_path, config=config)
+
+    def test_rejects_a_step_neither_in_pps_yaml_nor_defined(self, tmp_path: Path) -> None:
+        config = CONFIG + '  forgotten:\n    kind: dataproc\n    definition:\n      cluster: main\n'
+        with pytest.raises(ValueError, match=r'dag a_dag: step forgotten is neither in pps.yaml nor defined itself'):
+            broken(tmp_path, config=config)
+
+    def test_rejects_a_step_without_definition_in_a_dag_without_pps_yaml(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match=r'dag a_dag: step smoke is neither in pps.yaml nor defined itself'):
+            broken(tmp_path, pps=None)
+
+    def test_rejects_a_pps_step_no_dag_step_uses(self, tmp_path: Path) -> None:
+        pps = PPS + '  unused:\n    - name: pyspark write unused\n      step: smoke_spark.write_smoke\n'
+        with pytest.raises(ValueError, match=r'dag a_dag: step unused of pps.yaml is used by no DAG step'):
+            broken(tmp_path, pps=pps)
+
+    def test_rejects_a_function_outside_the_member_and_its_workspace_dependencies(self, tmp_path: Path) -> None:
+        pps = PPS.replace(
+            'step: smoke_spark.write_smoke\n      settings:\n        destination: ${output}/output/smoke_again',
+            'step: gwas_catalog.top_hit_ingestion\n      settings:\n        destination: ${output}/output/smoke_again',
+        )
+        with pytest.raises(
+            ValueError,
+            match=r'dag a_dag: step smoke_again: gwas_catalog.top_hit_ingestion is outside pps-smoke-spark '
+            r'and its workspace dependencies \[pps-spark\]',
+        ):
+            broken(tmp_path, pps=pps)
+
+    def test_accepts_a_function_of_a_workspace_dependency(self, tmp_path: Path) -> None:
+        pps = PPS.replace(
+            'step: smoke_spark.write_smoke\n      settings:\n        destination: ${output}/output/smoke_again',
+            'step: spark.anything\n      settings:\n        destination: ${output}/output/smoke_again',
+        )
+        StagingDagConfig(write_dag(tmp_path, pps=pps))
+
+    def test_rejects_a_package_outside_the_workspace(self, tmp_path: Path) -> None:
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: package pps-nowhere of pps.yaml is not a pps workspace member'
+        ):
+            broken(tmp_path, pps=PPS.replace('package: pps-smoke-spark', 'package: pps-nowhere'))
+
+    def test_rejects_a_placeholder_without_value_after_the_merge(self, tmp_path: Path) -> None:
+        pps = PPS.replace('${output}/output/smoke_again', '${nowhere}/output/smoke_again')
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke_again: \$\{nowhere\} has no value after the merge'
+        ):
+            broken(tmp_path, pps=pps)
+
+
+class TestPlaceholderRules:
+    """`{{…}}` only in config.yaml, `${…}` only in pps.yaml, and a pps.yaml default for every `${…}`."""
+
+    def test_rejects_double_braces_in_pps_yaml(self, tmp_path: Path) -> None:
+        pps = PPS.replace('${output}/output/smoke_again', '{{output}}/output/smoke_again')
+        with pytest.raises(ValueError, match=r'dag a_dag: pps.yaml contains \{\{'):
+            broken(tmp_path, pps=pps)
+
+    def test_rejects_dollar_braces_in_config_yaml_next_to_a_pps_yaml(self, tmp_path: Path) -> None:
+        config = CONFIG.replace('step.input_path={{output}}', 'step.input_path=${output}')
+        with pytest.raises(ValueError, match=r'dag a_dag: config.yaml contains \$\{'):
+            broken(tmp_path, config=config)
+
+    def test_accepts_dollar_braces_in_config_yaml_without_pps_yaml(self, tmp_path: Path) -> None:
+        """A DAG without pps.yaml imports as before, shell variables in its commands included."""
+        standalone_only = CONFIG[: CONFIG.index('  smoke:')] + CONFIG[CONFIG.index('  standalone:') :].replace(
+            '    depends_on: [smoke_again]\n', ''
+        ).replace('step.input_path={{output}}', 'step.input_path=${OUTPUT}')
+        assert StagingDagConfig(write_dag(tmp_path, standalone_only, pps=None)).pps_steps == []
+
+    def test_rejects_a_placeholder_without_default(self, tmp_path: Path) -> None:
+        """`rows` has a value in the environment, but none for a local run."""
+        pps = PPS.replace('${output}/output/smoke_again', '${output}/output/smoke_again_${rows}')
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke_again: \$\{rows\} has no default in the pps.yaml scratchpad'
+        ):
+            broken(tmp_path, pps=pps)

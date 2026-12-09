@@ -13,6 +13,7 @@ from orchestration.dags.config.app_config import AppConfig
 from orchestration.models.staging_dag import StagingDagConfigModel, StagingEnvironments
 from orchestration.models.staging_dag.placeholders import check_rendered
 from orchestration.models.staging_dag.pps import PpsConfig
+from orchestration.models.staging_dag.pps_checks import check_placeholder_syntax, check_pps, check_steps
 from orchestration.models.staging_dag.step import StepKind
 
 if TYPE_CHECKING:
@@ -34,6 +35,10 @@ class StagingDagConfig:
     validation of the rest of the config with `StagingDagConfigModel`. The rendered config
     contains no placeholder: the run folder, `output`, is a literal path of the config, set for
     each run of the DAG, so every path is known when the DAG is parsed.
+
+    Every step has one definition: its own, or the step of the same name in the sibling
+    `pps.yaml`. The checks of `pps_checks` reject a DAG breaking this, or the placeholder
+    rules of the two files, when the DAG is parsed.
 
     Examples:
         >>> import tempfile
@@ -127,10 +132,16 @@ class StagingDagConfig:
         check_rendered(self.app_config.rendered_config)
 
         pps_path = dag_dir / 'pps.yaml'
-        self.pps = PpsConfig.from_file(pps_path) if pps_path.exists() else None
+        self.pps: PpsConfig | None = None
         """The Otter config of the pps steps, `pps.yaml` next to `config.yaml`, if any."""
+        if pps_path.exists():
+            pps_text = pps_path.read_text()
+            check_placeholder_syntax(self.dag_id, config_path.read_text(), pps_text)
+            self.pps = PpsConfig.model_validate(yaml.safe_load(pps_text))
+            check_pps(self.dag_id, self.pps, self.environment)
 
         raw = {k: v for k, v in self.app_config.config.items() if k not in StagingEnvironments.model_fields}
+        check_steps(self.dag_id, raw.get('steps') or {}, self.pps)
         self.dag = StagingDagConfigModel.model_validate(self._link_pps_steps(raw))
         """The validated DAG config, without the environments (validated once, above)."""
         self.logger.info(f'loaded staging dag {self.dag_id} in environment {self.environments.env}')
@@ -207,7 +218,9 @@ class StagingDagConfig:
             if name not in self.pps.steps:
                 continue
             if step.get('kind') != StepKind.DATAPROC:
-                raise ValueError(f'pps step {name} is of kind {step.get("kind")}: only dataproc pps steps run')
+                raise ValueError(
+                    f'dag {self.dag_id}: step {name} is of kind {step.get("kind")}: only dataproc pps steps run'
+                )
             definition = step['definition'] = {
                 **(step.get('definition') or {}),
                 'main': self.pps_entrypoint_uri,
