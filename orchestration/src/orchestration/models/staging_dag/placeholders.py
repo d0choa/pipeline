@@ -15,6 +15,20 @@ TIMESTAMP_RE = r'\d{8}T\d{6}'
 """A timestamp, e.g. `20261026T153052`: the name of a run folder, or of a folder of static test inputs."""
 
 
+def stringify(value: Any) -> Any:
+    """Return a YAML scalar as the string of a placeholder value; any other value as it is.
+
+    Examples:
+        >>> [stringify(v) for v in (100, 0.5, True, 'x', None, ['a'])]
+        ['100', '0.5', 'true', 'x', None, ['a']]
+    """
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, int | float):
+        return str(value)
+    return value
+
+
 def nested_strings(value: Any) -> list[str]:
     """Return every string nested in a value of a parsed YAML document."""
     if isinstance(value, str):

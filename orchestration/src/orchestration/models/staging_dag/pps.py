@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from orchestration.models.staging_dag.placeholders import stringify
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -65,6 +67,16 @@ class PpsConfig(BaseModel):
     """Defaults of the placeholders of the steps, for a local run."""
     steps: dict[str, list[dict[str, Any]]]
     """The Otter steps, by DAG step name: each a list of tasks."""
+
+    @field_validator('scratchpad', mode='before')
+    @classmethod
+    def _stringify_scratchpad(cls, scratchpad: Any) -> Any:
+        """Read scalars as strings, and lists as lists of strings: the values Otter placeholders take."""
+        if not isinstance(scratchpad, dict):
+            return scratchpad
+        return {
+            k: [stringify(item) for item in v] if isinstance(v, list) else stringify(v) for k, v in scratchpad.items()
+        }
 
     @classmethod
     def from_file(cls, path: Path) -> PpsConfig:

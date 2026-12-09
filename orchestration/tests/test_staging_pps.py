@@ -190,3 +190,16 @@ class TestBuildPpsSteps:
             'PACKAGE_REF': f'pps-smoke-spark%40v{PPS_VERSION}',
             'PACKAGE_MEMBER': 'pps-smoke-spark',
         }
+
+
+def test_scratchpad_values_are_stringified(tmp_path: Path) -> None:
+    """Scalar defaults and environment values become strings; lists keep their shape, with string items."""
+    config = CONFIG.replace("rows: '100'", 'rows: 100').replace("rows: '2'", 'rows: 2')
+    pps = PPS.replace('  label: smoke\n', '  label: smoke\n  workers: 4\n  sample: true\n  ids: [1, b]\n')
+    scratchpad = yaml.safe_load(StagingDagConfig(write_dag(tmp_path, config, pps)).pps_step_config('smoke'))[
+        'scratchpad'
+    ]
+    assert scratchpad['rows'] == '2'
+    assert scratchpad['workers'] == '4'
+    assert scratchpad['sample'] == 'true'
+    assert scratchpad['ids'] == ['1', 'b']
