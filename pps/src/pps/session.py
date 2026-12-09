@@ -1073,9 +1073,9 @@ class Session:
         # specific library to list objects through the object storage, rather
         # uses direct Hadoop FileSystem API which should work as long as the connector is properly
         # configured in the session.
-        jpath = sc._jvm.org.apache.hadoop.fs.Path(path)  # ty: ignore[unresolved-attribute]
-        conf = sc._jsc.hadoopConfiguration()  # ty: ignore[unresolved-attribute]
-        fs = sc._jvm.org.apache.hadoop.fs.FileSystem.get(jpath.toUri(), conf)  # ty: ignore[unresolved-attribute]
+        jpath = sc._jvm.org.apache.hadoop.fs.Path(path)  # ty: ignore[missing-union-attribute]
+        conf = sc._jsc.hadoopConfiguration()  # ty: ignore[missing-union-attribute]
+        fs = sc._jvm.org.apache.hadoop.fs.FileSystem.get(jpath.toUri(), conf)  # ty: ignore[missing-union-attribute]
         statuses = fs.globStatus(jpath)
         return [] if statuses is None else sorted(str(s.getPath()) for s in statuses)
 
@@ -1115,7 +1115,7 @@ class Log4j:
             spark (SparkSession): The Spark session used to access Spark context and Log4j logging.
             level (str | None): Logging level. Defaults to provided by spark
         """
-        log4j: Any = spark.sparkContext._jvm.org.apache.log4j  # ty: ignore[unresolved-attribute]
+        log4j: Any = spark.sparkContext._jvm.org.apache.log4j  # ty: ignore[missing-union-attribute]
         if level:
             spark.sparkContext.setLogLevel(level)
         # Cast to our protocol type for type safety

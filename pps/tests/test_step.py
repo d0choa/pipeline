@@ -21,8 +21,8 @@ def example_step(session: Session, settings: ExampleSettings) -> None: ...
 def example_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     """Register `pps.example.steps`, a steps module with one step, `example_step`."""
     module = ModuleType('pps.example.steps')
-    module.ExampleSettings = ExampleSettings  # ty: ignore[unresolved-attribute]
-    module.example_step = example_step  # ty: ignore[unresolved-attribute]
+    module.ExampleSettings = ExampleSettings  # ty: ignore[missing-attribute]
+    module.example_step = example_step  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, 'pps.example.steps', module)
 
 
