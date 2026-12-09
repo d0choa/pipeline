@@ -1,0 +1,60 @@
+---
+id: 6
+title: Members are released automatically with date versions
+status: accepted
+date: 2026-12-09
+supersedes: []
+superseded_by: null
+scope:
+  paths:
+  - scripts/pr.py
+  - scripts/tag.py
+  - .github/workflows/bump.yaml
+  - .github/workflows/tag.yaml
+  - .github/workflows/publish.yaml
+  - pps/Dockerfile
+  - pps/sources/*/pyproject.toml
+  members: []
+evidence:
+- id: spec-problem
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Problem Statement'
+  claim: A single release version per package does not fit throwaway, per-source code.
+- id: fact-member-versions
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Further Notes (fact verified in the design grill of 2026-12-09)'
+  claim: Workspace member versions are recorded in the lockfile and updated in one step, while lockfile exports omit member versions.
+- id: agents-releases
+  source: AGENTS.md, Releases
+  claim: 'rc versions come from CI: bump.yaml runs scripts/pr.py on every push to main, which bumps, commits, tags and pushes each changed package; tags name the package.'
+- id: spec-releases
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, Implementation Decisions: Release scripts; User Stories 44-51'
+  claim: A member is released when its folder, a member it depends on, its own lockfile export (last tag vs HEAD) or its Dockerfile stage changed; docs, skills and Markdown are ignored; date versions with a same-day suffix are written only by the script with the lockfile in one step; tags pps-<member>@v<version> on one bump commit; no rc numbers, finals or GitHub releases; members are discovered from the workspace; dev versions and dev tags on feature branches.
+- id: spec-images
+  source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Stories 14-15'
+  claim: An image is built only for a released member with a Dockerfile stage, and member images are published to Artifact Registry only.
+---
+
+# Members are released automatically with date versions
+
+## Context
+
+A single release version per package does not fit throwaway, per-source code [spec-problem].
+Workspace member versions are recorded in the lockfile and updated in one step, while lockfile exports omit member versions [fact-member-versions].
+`bump.yaml` runs `scripts/pr.py` on every push to `main`, which bumps, tags and pushes each changed package [agents-releases].
+
+## Decision
+
+A member is released when one of four things changed since its last tag [spec-releases]:
+its folder, a member it depends on, its own lockfile export (`uv export --frozen --package`, compared at the last tag and at HEAD), or its Dockerfile stage.
+Changes to `docs/`, `.agents/` and Markdown files never release a member.
+A member version is the UTC date `YYYY.M.D`, PEP 440 normalised, with a `.N` suffix for further releases on the same day.
+Only `scripts/pr.py` writes member versions, together with their lockfile entries.
+One push releases every affected member in a single bump commit, with one tag `pps-<member>@v<version>` each.
+Members have no rc numbers, finals or GitHub releases, and the release scripts find members from the workspace.
+An image is built only for a released member with a Dockerfile stage, and published to Artifact Registry only [spec-images].
+Feature branches use per-member dev versions and dev tags [spec-releases].
+
+## Consequences
+
+A pin moves only when the source's code or its resolved third-party dependencies changed.
+A dependency bump in one member releases only the members whose export changed, since the shared lockfile is not a trigger [fact-member-versions].
+Approval PRs that touch only docs cut no release.
