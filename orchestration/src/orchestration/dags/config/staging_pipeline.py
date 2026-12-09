@@ -12,7 +12,7 @@ import yaml
 from orchestration.dags.config.app_config import AppConfig
 from orchestration.models.staging_dag import StagingDagConfigModel, StagingEnvironments
 from orchestration.models.staging_dag.placeholders import check_rendered
-from orchestration.models.staging_dag.pps import PpsConfig
+from orchestration.models.staging_dag.pps import PPS_VERSION_KEY, PpsConfig
 from orchestration.models.staging_dag.pps_checks import check_placeholder_syntax, check_pps, check_steps
 from orchestration.models.staging_dag.step import StepKind
 
@@ -171,6 +171,16 @@ class StagingDagConfig:
     def pps_steps(self) -> list[str]:
         """The DAG steps that run a pps step: those named in `pps.yaml`."""
         return [name for name in self.dag.steps if self.pps and name in self.pps.steps]
+
+    @property
+    def pps_package(self) -> str | None:
+        """The member the pps steps run, `package` of `pps.yaml`, or None without `pps.yaml`."""
+        return self.pps.package if self.pps else None
+
+    @property
+    def pps_version(self) -> str | None:
+        """The version of the member the pps steps run, `pps_version` of the environment, or None without `pps.yaml`."""
+        return self.environment.scratchpad[PPS_VERSION_KEY] if self.pps else None
 
     @property
     def pps_entrypoint_source(self) -> Path:

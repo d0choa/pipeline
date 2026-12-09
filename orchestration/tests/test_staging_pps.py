@@ -192,6 +192,87 @@ class TestBuildPpsSteps:
         }
 
 
+class TestPpsLabels:
+    """The labels of the resources of a mixed DAG: `staging_env` on all, the pps labels on pps steps."""
+
+    CLEAN_VERSION = PPS_VERSION.replace('.', '-')
+
+    @pytest.fixture
+    def tasks(self, tmp_path: Path) -> dict[str, Any]:
+        """The DAG with `smoke_again` alone on a second cluster, so `main` mixes pps and standalone steps."""
+        text = CONFIG.replace(
+            "      init_actions_uris: ['{{output}}/bin/install_dependencies_on_cluster.sh']\n",
+            "      init_actions_uris: ['{{output}}/bin/install_dependencies_on_cluster.sh']\n"
+            '    pure:\n      num_workers: 2\n',
+        ).replace(
+            '  smoke_again:\n    depends_on: [smoke]\n    kind: dataproc\n    definition:\n      cluster: main',
+            '  smoke_again:\n    depends_on: [smoke]\n    kind: dataproc\n    definition:\n      cluster: pure',
+        )
+        config = StagingDagConfig(write_dag(tmp_path, text))
+        with DAG(dag_id=config.dag_id, schedule=None, user_defined_filters=FILTERS) as dag:
+            build_staging_dag(config)
+        return {task.task_id: task for task in dag.tasks if isinstance(task, BaseOperator)}
+
+    def test_every_resource_has_the_environment(self, tasks: dict[str, Any]) -> None:
+        for task_id in ('smoke.run', 'smoke_again.run', 'standalone.run', 'create_cluster_main', 'create_cluster_pure'):
+            assert dict(tasks[task_id].labels)['staging_env'] == 'test', task_id
+
+    def test_pps_steps_have_the_package_and_the_cleaned_version(self, tasks: dict[str, Any]) -> None:
+        for task_id in ('smoke.run', 'smoke_again.run'):
+            labels = dict(tasks[task_id].labels)
+            assert labels['pps_package'] == 'pps-smoke-spark', task_id
+            assert labels['pps_version'] == self.CLEAN_VERSION, task_id
+        assert '.' not in self.CLEAN_VERSION
+
+    def test_standalone_step_has_no_pps_labels(self, tasks: dict[str, Any]) -> None:
+        labels = dict(tasks['standalone.run'].labels)
+        assert 'pps_package' not in labels
+        assert 'pps_version' not in labels
+
+    def test_cluster_of_only_pps_steps_has_the_pps_labels(self, tasks: dict[str, Any]) -> None:
+        labels = dict(tasks['create_cluster_pure'].labels)
+        assert labels['pps_package'] == 'pps-smoke-spark'
+        assert labels['pps_version'] == self.CLEAN_VERSION
+
+    def test_cluster_with_a_standalone_step_has_no_pps_labels(self, tasks: dict[str, Any]) -> None:
+        labels = dict(tasks['create_cluster_main'].labels)
+        assert 'pps_package' not in labels
+        assert 'pps_version' not in labels
+
+    def test_existing_labels_are_unchanged(self, tasks: dict[str, Any]) -> None:
+        job = dict(tasks['smoke.run'].labels)
+        cluster = dict(tasks['create_cluster_pure'].labels)
+        defaults = {
+            'team': 'open-targets',
+            'subteam': 'genetics',
+            'product': 'platform',
+            'created_by': 'gentropy-pipelines',
+            'dag': 'a_dag',
+        }
+        assert defaults.items() <= job.items()
+        assert defaults.items() <= cluster.items()
+        assert job['step'] == 'smoke'
+        assert cluster['cluster'] == 'pure'
+        assert 'environment' in job
+
+
+def test_smoke_dag_resources_carry_the_labels() -> None:
+    """The pps_smoke DAG labels its cluster and jobs with the environment and the cleaned pin."""
+    config = StagingDagConfig(DAGS / 'pps_smoke')
+    with DAG(dag_id=config.dag_id, schedule=None, user_defined_filters=FILTERS) as dag:
+        build_staging_dag(config)
+    built: dict[str, Any] = {task.task_id: task for task in dag.tasks if isinstance(task, BaseOperator)}
+    version = config.environment.scratchpad['pps_version'].replace('.', '-')
+    for task_id in ('create_cluster_pps-smoke', 'smoke.run'):
+        labels = dict(built[task_id].labels)
+        assert labels['staging_env'] == config.environments.env, task_id
+        assert labels['pps_package'] == 'pps-smoke-spark', task_id
+        assert labels['pps_version'] == version, task_id
+    check_labels = [dict(t.labels) for t in built.values() if t.task_id.startswith('check.') and hasattr(t, 'labels')]
+    assert check_labels
+    assert all('pps_package' not in labels and labels['staging_env'] for labels in check_labels)
+
+
 def test_scratchpad_values_are_stringified(tmp_path: Path) -> None:
     """Scalar defaults and environment values become strings; lists keep their shape, with string items."""
     config = CONFIG.replace("rows: '100'", 'rows: 100').replace("rows: '2'", 'rows: 2')

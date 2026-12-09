@@ -38,17 +38,21 @@ def run_resource_name(name: str) -> str:
     return f'{clean_name(name)}-{{{{ run_id | strhash }}}}'
 
 
-def staging_labels(dag_id: str, **extra: str) -> Labels:
-    """Return the labels of a resource of a staging DAG: the genetics labels, the DAG, and `extra`.
+def staging_labels(dag_id: str, env: str, *, pps: tuple[str, str] | None = None, **extra: str) -> Labels:
+    """Return the labels of a resource of a staging DAG: the genetics labels, the DAG, its environment, and `extra`.
 
-    The operators add the `run` label, the id of the DAG run, when the resource is created.
+    `pps` is the package and the version of the pps steps of the resource, set as `pps_package` and
+    `pps_version`. The operators add the `run` label, the id of the DAG run, when the resource is created.
 
     Examples:
-        >>> labels = staging_labels('gwas_catalog_top_hits', step='pics')
-        >>> {key: labels[key] for key in ('subteam', 'created_by', 'dag', 'step')}
-        {'subteam': 'genetics', 'created_by': 'gentropy-pipelines', 'dag': 'gwas_catalog_top_hits', 'step': 'pics'}
-    """
-    return Labels(project=GCP_PROJECT_GENETICS, extra={'dag': dag_id, **extra})
+        >>> labels = staging_labels('gwas_catalog_top_hits', 'prod', step='pics')
+        >>> {key: labels[key] for key in ('subteam', 'created_by', 'dag', 'staging_env', 'step')}
+        {'subteam': 'genetics', 'created_by': 'gentropy-pipelines', 'dag': 'gwas_catalog_top_hits', 'staging_env': 'prod', 'step': 'pics'}
+        >>> staging_labels('d', 'test', pps=('pps-smoke-spark', '0.0.0.dev1'))['pps_version']
+        '0-0-0-dev1'
+    """  # noqa: E501
+    pps_labels = {'pps_package': pps[0], 'pps_version': pps[1]} if pps else {}
+    return Labels(project=GCP_PROJECT_GENETICS, extra={'dag': dag_id, 'staging_env': env, **pps_labels, **extra})
 
 
 def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
@@ -75,7 +79,8 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
     without a cluster and without dependencies follows the uploads. The order of the steps
     follows `depends_on`, and the tasks of each step are the task group of
     `definition.build()`. Every resource has the labels of `staging_labels`: the labels of a
-    step on the resources of the step, and the labels of a cluster on the cluster.
+    step on the resources of the step, and the labels of a cluster on the cluster. The pps
+    labels are on the resources of pps steps, and on a cluster only when all its steps are pps steps.
 
     Args:
         config (StagingDagConfig): The configuration of the DAG.
@@ -84,8 +89,14 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
         dict[str, TaskGroup]: The task groups of the steps, by step name.
     """
     steps = config.dag.steps
+    env = config.environments.env
+    pps = (config.pps_package, config.pps_version) if config.pps_package and config.pps_version else None
+    pps_steps = set(config.pps_steps)
     tasks = {
-        name: step.definition.build(name, staging_labels(config.dag_id, step=name)) for name, step in steps.items()
+        name: step.definition.build(
+            name, staging_labels(config.dag_id, env, pps=pps if name in pps_steps else None, step=name)
+        )
+        for name, step in steps.items()
     }
 
     setup: list[BaseOperator] = [
@@ -145,7 +156,9 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
             region=GCP_REGION,
             cluster_name=run_resource_name(cluster_name),
             cluster_config=config.cluster_config(cluster_name),
-            labels=staging_labels(config.dag_id, cluster=cluster_name),
+            labels=staging_labels(
+                config.dag_id, env, pps=pps if on_cluster and on_cluster <= pps_steps else None, cluster=cluster_name
+            ),
             deferrable=True,
         )
         delete = DeleteClusterOperator(
