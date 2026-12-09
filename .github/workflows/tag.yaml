@@ -9,6 +9,7 @@ on:
       - 'pps@v[0-9]+.[0-9]+.[0-9]+*'
       - 'pts@v[0-9]+.[0-9]+.[0-9]+*'
       - 'pos@v[0-9]+.[0-9]+.[0-9]+*'
+      - 'pps-*@v[0-9]+.[0-9]+.[0-9]+*'
 
 jobs:
   decide:
@@ -16,27 +17,41 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       final: ${{ steps.decide.outputs.final }}
+      image: ${{ steps.decide.outputs.image }}
+      member: ${{ steps.decide.outputs.member }}
       package: ${{ steps.decide.outputs.package }}
       version: ${{ steps.decide.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: decide
         name: decide package, version and whether final or dev
         run: |
           tag="${GITHUB_REF_NAME}"
           package="${tag%@v*}"                                   # shortest match on @v from end
           version="${tag#*@v}"
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then  # final when version is like 1.2.3
+          member=false
+          image=true
+          if [[ "$package" == pps-* ]]; then
+            # a pps workspace member: a date version, never final; an image only from its
+            # stage in pps/Dockerfile, named after the member folder
+            member=true
+            final=false
+            folder=$(PYTHONPATH=pps/src python3 -m pps.workspace members | jq -r --arg p "$package" '.[] | select(.package == $p) | .member')
+            image=$(PYTHONPATH=pps/src python3 -m pps.workspace stages | jq --arg m "$folder" 'any(. == $m)')
+          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then  # final when version is like 1.2.3
             final=true
           else
             final=false
           fi
           {
             echo "final=$final"
+            echo "image=$image"
+            echo "member=$member"
             echo "package=${package}"
             echo "version=${version}"
           } >> "$GITHUB_OUTPUT"
 
-          echo "publishing $package:$version (final=$final)"
+          echo "publishing $package:$version (final=$final, member=$member, image=$image)"
 
   check:
     needs: decide
@@ -46,6 +61,8 @@ jobs:
 
   publish:
     needs: [decide, check]
+    # member images, built from their pps/Dockerfile stage, are not published yet
+    if: needs.decide.outputs.member != 'true'
     permissions:
       contents: read
       id-token: write
