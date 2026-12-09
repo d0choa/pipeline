@@ -39,20 +39,19 @@ class QualityFlag(StrEnum):
     CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE = 'Study has non empty or zero nCases, nControls & nSamples with non matching sum'
     ONE_ONLY_CASE_OR_CONTROL = 'Study has only cases or only controls'
     MEASUREMENT_STUDY_DESIGN = 'Study has non empty or zero nSamples with empty nCases and nControls'
-    QUALIFIED_DISEASE_STUDY = 'Qualified disease GWAS'
-    QUALIFIED_MEASUREMENT_STUDY = 'Qualified measurement GWAS'
+    FALSE_POSITIVE_SUMMARY_STATISTICS = 'Study summary statistics give many false positive associations'
+    DISEASE_CASES_NOT_FEWER_THAN_CONTROLS = 'Disease study does not have fewer cases than controls'
+    DISEASE_FEW_SAMPLES = 'Disease study has fewer than 1000 samples'
+    DISEASE_LOW_CASE_FRACTION = 'Disease study has a case fraction below 0.001'
+    MEASUREMENT_FEWER_CASES_THAN_CONTROLS = 'Measurement study has fewer cases than controls'
 
 
 MIN_DISEASE_SAMPLES = 1000
-"""The smallest sample size of a qualified disease GWAS."""
+"""The smallest sample size of a disease GWAS without DISEASE_FEW_SAMPLES."""
 
 
 MIN_CASE_FRACTION = 0.001
-"""The smallest `nCases / nSamples` of a qualified disease GWAS."""
-
-
-UNQUALIFIED_MEASUREMENTS = ('EFO_0004747', 'EFO_0007882')
-"""Protein measurement and microbiome: a measurement GWAS of these terms, or of their descendants, is not qualified."""
+"""The smallest `nCases / nSamples` of a disease GWAS without DISEASE_LOW_CASE_FRACTION."""
 
 
 class StudySource(BaseModel):
@@ -85,8 +84,8 @@ class StudySettings(BaseModel):
     """QC reason names that cause a study to be excluded."""
     deprecated_project_ids: list[str] = Field(default_factory=list)
     """Project IDs that should be flagged as deprecated."""
-    unqualified_pubmed_ids: list[str] = Field(default_factory=list)
-    """PubMed IDs whose disease GWAS are not qualified."""
+    false_positive_pubmed_ids: list[str] = Field(default_factory=list)
+    """PubMed IDs whose summary statistics pass QC but give many false positive associations."""
 
     @field_validator('invalid_qc_reasons', mode='before')
     @classmethod
@@ -195,6 +194,15 @@ def validate_project_id(studies: pl.LazyFrame, deprecated_project_ids: list[str]
     return flag_rows(studies, pl.col('projectId').is_in(deprecated_project_ids), QualityFlag.DEPRECATED_PROJECT)
 
 
+def validate_pubmed_id(studies: pl.LazyFrame, false_positive_pubmed_ids: list[str]) -> pl.LazyFrame:
+    """Flag studies from publications whose summary statistics give many false positive associations."""
+    logger.info('Validating PubMed IDs with false positive summary statistics')
+    if not false_positive_pubmed_ids:
+        return studies
+    flagged = pl.col('pubmedId').is_in(false_positive_pubmed_ids).fill_null(False)
+    return flag_rows(studies, flagged, QualityFlag.FALSE_POSITIVE_SUMMARY_STATISTICS)
+
+
 def validate_target(studies: pl.LazyFrame, target: pl.LazyFrame) -> pl.LazyFrame:
     """Flag non-GWAS studies whose gene identifier is absent from the target index."""
     logger.info('Validating study targets')
@@ -284,77 +292,76 @@ def validate_ccs(studies: pl.LazyFrame) -> pl.LazyFrame:
     return studies
 
 
-def qualify_studies(studies: pl.LazyFrame, disease: pl.LazyFrame, unqualified_pubmed_ids: list[str]) -> pl.LazyFrame:
-    """Flag the GWAS that qualify for analysis as disease or as measurement studies.
+def validate_gwas_designs(studies: pl.LazyFrame, disease: pl.LazyFrame) -> pl.LazyFrame:
+    """Flag disease and measurement GWAS whose design is weak for analysis.
 
     A GWAS is a measurement study when any of its `diseaseIds` has the measurement therapeutic
-    area, and a disease study when it has disease terms and none of them is a measurement.
+    area, and a disease study when it has disease terms and none of them is a measurement. A term
+    absent from the disease index is a disease.
 
-    - QUALIFIED_DISEASE_STUDY: fewer cases than controls, at least `MIN_DISEASE_SAMPLES` samples,
-      a case fraction of at least `MIN_CASE_FRACTION`, and a PubMed ID not in
-      `unqualified_pubmed_ids`;
-    - QUALIFIED_MEASUREMENT_STUDY: not fewer cases than controls, or no counts to compare, and no
-      term in or under `UNQUALIFIED_MEASUREMENTS`.
-
-    A term absent from the disease index is a disease.
+    - DISEASE_CASES_NOT_FEWER_THAN_CONTROLS: a disease study without fewer cases than controls,
+      including one without case or control counts;
+    - DISEASE_FEW_SAMPLES: a disease study with fewer than `MIN_DISEASE_SAMPLES` samples, or none;
+    - DISEASE_LOW_CASE_FRACTION: a disease study with `nCases / nSamples` below `MIN_CASE_FRACTION`;
+    - MEASUREMENT_FEWER_CASES_THAN_CONTROLS: a measurement study with fewer cases than controls.
 
     Examples:
         >>> disease = pl.LazyFrame({
-        ...     'id': ['ibd', 'bmi', 'protein'],
-        ...     'therapeuticAreas': [['EFO_0000540'], [MEASUREMENT], [MEASUREMENT]],
-        ...     'ancestors': [[], [MEASUREMENT], [MEASUREMENT, 'EFO_0004747']],
+        ...     'id': ['ibd', 'bmi'],
+        ...     'therapeuticAreas': [['EFO_0000540'], [MEASUREMENT]],
         ... })
         >>> studies = pl.LazyFrame({
-        ...     'studyId': ['disease', 'small', 'bmi', 'protein', 'qtl'],
+        ...     'studyId': ['disease', 'small', 'bmi', 'bmi-cases', 'qtl'],
         ...     'studyType': ['gwas', 'gwas', 'gwas', 'gwas', 'eqtl'],
-        ...     'diseaseIds': [['ibd'], ['ibd'], ['bmi'], ['protein'], []],
-        ...     'nCases': [1_000, 10, None, None, None],
-        ...     'nControls': [9_000, 90, None, None, None],
-        ...     'nSamples': [10_000, 100, 5_000, 5_000, 500],
-        ...     'pubmedId': ['1', '1', '1', '1', None],
+        ...     'diseaseIds': [['ibd'], ['ibd'], ['bmi'], ['bmi'], []],
+        ...     'nCases': [1_000, 10, None, 10, None],
+        ...     'nControls': [9_000, 90, None, 90, None],
+        ...     'nSamples': [10_000, 100, 5_000, 100, 500],
         ...     'qualityControls': [[], [], [], [], []],
         ... })
-        >>> qualify_studies(studies, disease, []).collect()['qualityControls'].to_list()
-        [['Qualified disease GWAS'], [], ['Qualified measurement GWAS'], [], []]
+        >>> validate_gwas_designs(studies, disease).collect()['qualityControls'].to_list()
+        [[], ['Disease study has fewer than 1000 samples'], [], ['Measurement study has fewer cases than controls'], []]
     """
-    logger.info('Flagging qualified disease and measurement studies')
+    logger.info('Validating disease and measurement GWAS designs')
     terms = (
         studies
         .select('studyId', pl.col('diseaseIds').alias('id'))
         .explode('id')
         .drop_nulls('id')
-        .join(disease.select('id', 'therapeuticAreas', 'ancestors'), on='id', how='left')
+        .join(disease.select('id', 'therapeuticAreas'), on='id', how='left')
         .group_by('studyId')
-        .agg(
-            pl.col('therapeuticAreas').list.contains(MEASUREMENT).fill_null(False).any().alias('_measurement'),
-            (
-                pl.col('id').is_in(UNQUALIFIED_MEASUREMENTS)
-                | pl.col('ancestors').list.set_intersection(list(UNQUALIFIED_MEASUREMENTS)).list.len().gt(0)
-            )
-            .fill_null(False)
-            .any()
-            .alias('_unqualified_measurement'),
-        )
+        .agg(pl.col('therapeuticAreas').list.contains(MEASUREMENT).fill_null(False).any().alias('_measurement'))
     )
     cases, controls, samples = (pl.col(name).cast(pl.Float64) for name in ('nCases', 'nControls', 'nSamples'))
     gwas = pl.col('studyType') == 'gwas'
-    measurement = pl.col('_measurement')
+    # a GWAS without terms has no row in `terms`, so it is neither a disease nor a measurement study
+    disease_study = gwas & pl.col('_measurement').not_()
+    measurement_study = gwas & pl.col('_measurement')
     fewer_cases = (cases < controls).fill_null(False)
-    disease_study = (
-        gwas
-        & measurement.not_()
-        & fewer_cases
-        & (samples >= MIN_DISEASE_SAMPLES)
-        & (cases / samples >= MIN_CASE_FRACTION)
-        & pl.col('pubmedId').is_in(pl.Series(unqualified_pubmed_ids, dtype=pl.String)).fill_null(False).not_()
-    )
-    measurement_study = gwas & measurement & fewer_cases.not_() & pl.col('_unqualified_measurement').not_()
     return (
         studies
         .join(terms, on='studyId', how='left', maintain_order='left')
-        .pipe(flag_rows, disease_study.fill_null(False), QualityFlag.QUALIFIED_DISEASE_STUDY)
-        .pipe(flag_rows, measurement_study.fill_null(False), QualityFlag.QUALIFIED_MEASUREMENT_STUDY)
-        .drop('_measurement', '_unqualified_measurement')
+        .pipe(
+            flag_rows,
+            (disease_study & fewer_cases.not_()).fill_null(False),
+            QualityFlag.DISEASE_CASES_NOT_FEWER_THAN_CONTROLS,
+        )
+        .pipe(
+            flag_rows,
+            (disease_study & (samples >= MIN_DISEASE_SAMPLES).fill_null(False).not_()).fill_null(False),
+            QualityFlag.DISEASE_FEW_SAMPLES,
+        )
+        .pipe(
+            flag_rows,
+            (disease_study & (cases / samples < MIN_CASE_FRACTION)).fill_null(False),
+            QualityFlag.DISEASE_LOW_CASE_FRACTION,
+        )
+        .pipe(
+            flag_rows,
+            (measurement_study & fewer_cases).fill_null(False),
+            QualityFlag.MEASUREMENT_FEWER_CASES_THAN_CONTROLS,
+        )
+        .drop('_measurement')
     )
 
 
@@ -415,7 +422,7 @@ def study(
             `biosample` lookup paths and the `heritability` path.
         destination: Dataset paths under `output` and `excluded`.
         settings: QC reason names under `invalid_qc_reasons`, project IDs
-            under `deprecated_project_ids`, and PubMed IDs under `unqualified_pubmed_ids`.
+            under `deprecated_project_ids`, and PubMed IDs under `false_positive_pubmed_ids`.
         config: Pipeline configuration.
     """
     sources = StudySource.model_validate(source)
@@ -424,7 +431,7 @@ def study(
     target = scan_dataset(sources.target)
     biosample = scan_dataset(sources.biosample)
     disease = build_disease_lut(sources.disease).lazy().rename({'diseaseFromSourceMappedId': 'efo'})
-    disease_terms = scan_dataset(sources.disease).select('id', 'therapeuticAreas', 'ancestors')
+    disease_terms = scan_dataset(sources.disease).select('id', 'therapeuticAreas')
     heritability = scan_dataset(sources.heritability)
     validated = (
         pl
@@ -438,12 +445,13 @@ def study(
         .pipe(deconvolute_studies)
         .pipe(validate_study_type)
         .pipe(validate_project_id, options.deprecated_project_ids)
+        .pipe(validate_pubmed_id, options.false_positive_pubmed_ids)
         .pipe(validate_target, target)
         .pipe(validate_disease, disease)
         .pipe(validate_biosample, biosample)
         .pipe(validate_analysis_flags)
         .pipe(validate_ccs)
-        .pipe(qualify_studies, disease_terms, options.unqualified_pubmed_ids)
+        .pipe(validate_gwas_designs, disease_terms)
         .pipe(collect_heritability, heritability)
         .pipe(sort_study_collections)
         .select(study_schema.names())

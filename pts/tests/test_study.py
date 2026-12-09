@@ -17,13 +17,14 @@ from pts.transformers.study import (
     StudySource,
     collect_heritability,
     deconvolute_studies,
-    qualify_studies,
     study,
     validate_analysis_flags,
     validate_biosample,
     validate_ccs,
     validate_disease,
+    validate_gwas_designs,
     validate_project_id,
+    validate_pubmed_id,
     validate_study_type,
     validate_target,
 )
@@ -442,7 +443,6 @@ def test_study_writes_one_parquet_file_per_accepted_and_excluded_dataset(tmp_pat
             'id': ['disease'],
             'obsoleteTerms': [['old']],
             'therapeuticAreas': [['EFO_0000540']],
-            'ancestors': [['EFO_0000540']],
         }),
         'heritability': heritability_frame([{'studyId': 'valid', 'runStatus': 'success', 'h2': 0.5}]).collect(),
     }
@@ -600,36 +600,35 @@ def test_validators_replace_derived_columns_carried_by_the_source():
     assert (rows['qtl']['diseaseIds'], rows['qtl']['biosampleId'], rows['qtl']['qualityControls']) == ([], 'known', [])
 
 
-QUALIFICATION_DISEASES = pl.LazyFrame({
-    'id': ['ibd', 'bmi', 'protein', 'EFO_0007882'],
-    'therapeuticAreas': [['EFO_0000540'], ['EFO_0001444'], ['EFO_0001444'], ['EFO_0001444']],
-    'ancestors': [[], ['EFO_0001444'], ['EFO_0001444', 'EFO_0004747'], ['EFO_0001444']],
-})
-"""A disease, a measurement, a protein measurement under `EFO_0004747`, and the microbiome root."""
+QUALIFICATION_DISEASES = pl.LazyFrame({'id': ['ibd', 'bmi'], 'therapeuticAreas': [['EFO_0000540'], ['EFO_0001444']]})
+"""A disease and a measurement."""
+
+NOT_FEWER = QualityFlag.DISEASE_CASES_NOT_FEWER_THAN_CONTROLS
+FEW_SAMPLES = QualityFlag.DISEASE_FEW_SAMPLES
+LOW_FRACTION = QualityFlag.DISEASE_LOW_CASE_FRACTION
+MEASUREMENT_FEWER = QualityFlag.MEASUREMENT_FEWER_CASES_THAN_CONTROLS
 
 
 @pytest.mark.parametrize(
-    ('row', 'flag'),
+    ('row', 'flags'),
     [
-        ({}, QualityFlag.QUALIFIED_DISEASE_STUDY),
-        ({'nCases': 9_000, 'nControls': 1_000}, None),
-        ({'nCases': 5_000, 'nControls': 5_000}, None),
-        ({'nCases': None, 'nControls': None}, None),
-        ({'nSamples': 999, 'nCases': 100, 'nControls': 899}, None),
-        ({'nSamples': 1_000, 'nCases': 1, 'nControls': 999}, QualityFlag.QUALIFIED_DISEASE_STUDY),
-        ({'nSamples': 100_000, 'nCases': 99, 'nControls': 99_901}, None),
-        ({'pubmedId': 'excluded'}, None),
-        ({'pubmedId': None}, QualityFlag.QUALIFIED_DISEASE_STUDY),
-        ({'studyType': 'eqtl'}, None),
-        ({'diseaseIds': []}, None),
-        ({'diseaseIds': ['unknown']}, QualityFlag.QUALIFIED_DISEASE_STUDY),
-        ({'diseaseIds': ['bmi'], 'nCases': None, 'nControls': None}, QualityFlag.QUALIFIED_MEASUREMENT_STUDY),
-        ({'diseaseIds': ['bmi'], 'nCases': 5_000, 'nControls': 5_000}, QualityFlag.QUALIFIED_MEASUREMENT_STUDY),
-        ({'diseaseIds': ['bmi']}, None),
-        ({'diseaseIds': ['ibd', 'bmi'], 'nCases': None, 'nControls': None}, QualityFlag.QUALIFIED_MEASUREMENT_STUDY),
-        ({'diseaseIds': ['ibd', 'bmi']}, None),
-        ({'diseaseIds': ['bmi', 'protein'], 'nCases': None, 'nControls': None}, None),
-        ({'diseaseIds': ['EFO_0007882'], 'nCases': None, 'nControls': None}, None),
+        ({}, []),
+        ({'nCases': 9_000, 'nControls': 1_000}, [NOT_FEWER]),
+        ({'nCases': 5_000, 'nControls': 5_000}, [NOT_FEWER]),
+        ({'nCases': None, 'nControls': None}, [NOT_FEWER]),
+        ({'nSamples': 999, 'nCases': 100, 'nControls': 899}, [FEW_SAMPLES]),
+        ({'nSamples': None}, [FEW_SAMPLES]),
+        ({'nSamples': 1_000, 'nCases': 1, 'nControls': 999}, []),
+        ({'nSamples': 100_000, 'nCases': 99, 'nControls': 99_901}, [LOW_FRACTION]),
+        ({'nSamples': 500, 'nCases': 0, 'nControls': 500}, [FEW_SAMPLES, LOW_FRACTION]),
+        ({'studyType': 'eqtl', 'nCases': None, 'nControls': None}, []),
+        ({'diseaseIds': [], 'nCases': None, 'nControls': None}, []),
+        ({'diseaseIds': ['unknown'], 'nCases': None, 'nControls': None}, [NOT_FEWER]),
+        ({'diseaseIds': ['bmi'], 'nCases': None, 'nControls': None}, []),
+        ({'diseaseIds': ['bmi'], 'nCases': 5_000, 'nControls': 5_000}, []),
+        ({'diseaseIds': ['bmi']}, [MEASUREMENT_FEWER]),
+        ({'diseaseIds': ['ibd', 'bmi'], 'nCases': None, 'nControls': None}, []),
+        ({'diseaseIds': ['ibd', 'bmi']}, [MEASUREMENT_FEWER]),
     ],
     ids=[
         'disease',
@@ -637,10 +636,10 @@ QUALIFICATION_DISEASES = pl.LazyFrame({
         'equal-cases',
         'no-counts',
         'small',
+        'no-samples',
         'smallest',
         'low-case-fraction',
-        'excluded-pubmed',
-        'no-pubmed',
+        'small-and-no-cases',
         'qtl',
         'no-disease',
         'term-not-in-index',
@@ -649,12 +648,10 @@ QUALIFICATION_DISEASES = pl.LazyFrame({
         'measurement-fewer-cases',
         'disease-and-measurement',
         'disease-and-measurement-fewer-cases',
-        'protein-measurement',
-        'microbiome-root',
     ],
 )
-def test_qualify_studies(row, flag):
-    """A GWAS qualifies as a disease or a measurement study after its terms, counts and publication."""
+def test_validate_gwas_designs(row, flags):
+    """A disease or measurement GWAS is flagged for each weak point of its design."""
     base = {
         'studyId': 's',
         'studyType': 'gwas',
@@ -662,10 +659,22 @@ def test_qualify_studies(row, flag):
         'nCases': 1_000,
         'nControls': 9_000,
         'nSamples': 10_000,
-        'pubmedId': '1',
         'qualityControls': ['existing'],
     }
     studies = studies_frame([{**base, **row}], schema=study_schema)
-    result = qualify_studies(studies, QUALIFICATION_DISEASES, ['excluded']).collect()
-    assert result['qualityControls'].to_list() == [sorted(['existing', *([flag] if flag else [])])]
+    result = validate_gwas_designs(studies, QUALIFICATION_DISEASES).collect()
+    assert result['qualityControls'].to_list() == [sorted(['existing', *flags])]
     assert result.schema == study_schema
+
+
+@pytest.mark.parametrize(
+    ('pubmed_id', 'flagged'),
+    [('excluded', True), ('1', False), (None, False)],
+    ids=['listed', 'not-listed', 'no-pubmed'],
+)
+def test_validate_pubmed_id(pubmed_id, flagged):
+    """A study from a listed publication is flagged for false positive summary statistics."""
+    studies = studies_frame([{'studyId': 's', 'pubmedId': pubmed_id, 'qualityControls': []}], schema=study_schema)
+    result = validate_pubmed_id(studies, ['excluded']).collect()
+    flag = QualityFlag.FALSE_POSITIVE_SUMMARY_STATISTICS
+    assert result['qualityControls'].to_list() == [[flag] if flagged else []]

@@ -187,8 +187,11 @@ class Study(DatasetModel):
             'Study has non empty or zero nCases, nControls & nSamples with non matching sum',
             'Study has only cases or only controls',
             'Study has non empty or zero nSamples with empty nCases and nControls',
-            'Qualified disease GWAS',
-            'Qualified measurement GWAS',
+            'Study summary statistics give many false positive associations',
+            'Disease study does not have fewer cases than controls',
+            'Disease study has fewer than 1000 samples',
+            'Disease study has a case fraction below 0.001',
+            'Measurement study has fewer cases than controls',
         ]
     ] = Field(description='Control metrics refining study validation')
     analysisFlags: list[Annotated[str, Field(min_length=1)]] = Field(

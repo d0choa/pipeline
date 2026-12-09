@@ -1,4 +1,4 @@
-"""The QUALIFIED flags of credible sets, from the lead variant and the study's qualification."""
+"""The weak-lead flags of credible sets, from the lead variant and the study's sample size."""
 
 from typing import Any
 
@@ -6,18 +6,18 @@ import polars as pl
 import pytest
 
 from pts.transformers.credible_set.flags import CredibleSetFlag
-from pts.transformers.credible_set.qualification import flag_qualified_sets
-from pts.transformers.study import QualityFlag as StudyQualityFlag
+from pts.transformers.credible_set.qualification import flag_weak_leads
 
-DISEASE = StudyQualityFlag.QUALIFIED_DISEASE_STUDY.value
-MEASUREMENT = StudyQualityFlag.QUALIFIED_MEASUREMENT_STUDY.value
+LOW_MAC = CredibleSetFlag.LEAD_LOW_EXPECTED_MAC
+LARGE = CredibleSetFlag.LEAD_LARGE_EFFECT
 
 
-def _flags(lead: dict[str, Any], study: dict[str, Any]) -> list[str]:
-    """The flags of one set, whose lead row and study default to a qualified disease set."""
+def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas') -> list[str]:
+    """The flags of one set, whose lead row and study default to a common lead of a disease study."""
     credible_set = pl.LazyFrame({
         'id': ['cs'],
         'studyId': ['s'],
+        'studyType': [study_type],
         'leadVariantId': ['v'],
         'qualityControls': [['existing']],
     })
@@ -32,42 +32,37 @@ def _flags(lead: dict[str, Any], study: dict[str, Any]) -> list[str]:
         },
         orient='row',
     )
-    study = {'studyId': 's', 'nCases': 1_000, 'nSamples': 10_000, 'qualityControls': [DISEASE], **study}
+    study = {'studyId': 's', 'nCases': 1_000, 'nControls': 9_000, 'nSamples': 10_000, **study}
     study_frame = pl.LazyFrame(
         [study],
-        schema={'studyId': pl.String, 'nCases': pl.Int32, 'nSamples': pl.Int32, 'qualityControls': pl.List(pl.String)},
+        schema={'studyId': pl.String, 'nCases': pl.Int32, 'nControls': pl.Int32, 'nSamples': pl.Int32},
         orient='row',
     )
-    return flag_qualified_sets(credible_set, variant, study_frame).collect()['qualityControls'].to_list()[0]
+    return flag_weak_leads(credible_set, variant, study_frame).collect()['qualityControls'].to_list()[0]
 
 
 @pytest.mark.parametrize(
-    ('lead', 'study', 'flag'),
+    ('lead', 'study', 'flags'),
     [
-        ({}, {}, CredibleSetFlag.QUALIFIED_DISEASE_SET),
-        ({}, {'qualityControls': []}, None),
-        ({'effectAlleleFrequency': 0.0101}, {}, CredibleSetFlag.QUALIFIED_DISEASE_SET),
-        ({'effectAlleleFrequency': 0.0099}, {}, None),
-        ({'effectAlleleFrequency': 0.9899}, {}, CredibleSetFlag.QUALIFIED_DISEASE_SET),
-        ({'effectAlleleFrequency': 0.995}, {}, None),
-        ({'effectAlleleFrequency': None}, {}, None),
-        ({'rescaledAbsBeta': 3.0}, {}, CredibleSetFlag.QUALIFIED_DISEASE_SET),
-        ({'rescaledAbsBeta': 3.01}, {}, None),
-        ({'rescaledAbsBeta': None}, {}, None),
-        ({'variantId': 'other'}, {}, None),
-        (
-            {'effectAlleleFrequency': 0.00101},
-            {'qualityControls': [MEASUREMENT]},
-            CredibleSetFlag.QUALIFIED_MEASUREMENT_SET,
-        ),
-        ({'effectAlleleFrequency': 0.0009}, {'qualityControls': [MEASUREMENT]}, None),
-        ({}, {'qualityControls': [MEASUREMENT], 'nCases': None}, CredibleSetFlag.QUALIFIED_MEASUREMENT_SET),
+        ({}, {}, []),
+        ({'effectAlleleFrequency': 0.0101}, {}, []),
+        ({'effectAlleleFrequency': 0.0099}, {}, [LOW_MAC]),
+        ({'effectAlleleFrequency': 0.9899}, {}, []),
+        ({'effectAlleleFrequency': 0.995}, {}, [LOW_MAC]),
+        ({'effectAlleleFrequency': None}, {}, [LOW_MAC]),
+        ({'rescaledAbsBeta': 3.0}, {}, []),
+        ({'rescaledAbsBeta': 3.01}, {}, [LARGE]),
+        ({'rescaledAbsBeta': None}, {}, [LARGE]),
+        ({'variantId': 'other'}, {}, [LOW_MAC, LARGE]),
+        ({'effectAlleleFrequency': 0.00101}, {'nCases': None, 'nControls': None}, []),
+        ({'effectAlleleFrequency': 0.0009}, {'nCases': None, 'nControls': None}, [LOW_MAC]),
+        ({'effectAlleleFrequency': 0.00101}, {'nCases': 5_000, 'nControls': 5_000}, []),
+        ({'effectAlleleFrequency': 0.001}, {'nSamples': None, 'nCases': None, 'nControls': None}, [LOW_MAC]),
     ],
     ids=[
-        'disease',
-        'study-not-qualified',
-        'disease-mac-above-20',
-        'disease-mac-below-20',
+        'common',
+        'cases-mac-above-20',
+        'cases-mac-below-20',
         'minor-allele-is-other-mac-above-20',
         'minor-allele-is-other-mac-below-20',
         'no-frequency',
@@ -75,11 +70,17 @@ def _flags(lead: dict[str, Any], study: dict[str, Any]) -> list[str]:
         'beta-above-3',
         'no-beta',
         'no-lead-row',
-        'measurement-mac-above-20-from-samples',
-        'measurement-mac-below-20',
-        'measurement-without-cases',
+        'samples-mac-above-20',
+        'samples-mac-below-20',
+        'not-fewer-cases-uses-samples',
+        'no-sample-size',
     ],
 )
-def test_flag_qualified_sets(lead: dict[str, Any], study: dict[str, Any], flag: CredibleSetFlag | None) -> None:
-    """A set of a qualified study qualifies when its lead has the minor allele count and effect size."""
-    assert _flags(lead, study) == sorted(['existing', *([flag] if flag else [])])
+def test_flag_weak_leads(lead: dict[str, Any], study: dict[str, Any], flags: list[CredibleSetFlag]) -> None:
+    """A GWAS set is flagged when its lead lacks the expected minor allele count or has a large effect."""
+    assert _flags(lead, study) == sorted(['existing', *flags])
+
+
+def test_flag_weak_leads_skips_qtl_sets() -> None:
+    """Only GWAS sets are flagged."""
+    assert _flags({'effectAlleleFrequency': None, 'rescaledAbsBeta': None}, {}, 'eqtl') == ['existing']
