@@ -167,6 +167,12 @@ def test_a_member_change_releases_the_member_and_its_dependants(repo: Path):
     assert bump(repo) == {f'pps-base@v{DATE}', f'pps-leaf@v{DATE}'}
 
 
+def test_a_settings_schema_change_releases_the_member_and_its_dependants(repo: Path):
+    commit(repo, {'pps/sources/base/steps.schema.json': '{}\n'})
+
+    assert bump(repo) == {f'pps-base@v{DATE}', f'pps-leaf@v{DATE}'}
+
+
 def test_a_dependant_change_releases_only_the_dependant(repo: Path):
     commit(repo, {'pps/sources/leaf/src/pps_leaf/steps.py': 'x = 1\n'})
 
