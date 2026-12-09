@@ -38,7 +38,6 @@ class QualityFlag(StrEnum):
     CASE_CONTROL_SUM_NEQ_SAMPLE_SIZE = 'Study has non empty or zero nCases, nControls & nSamples with non matching sum'
     ONE_ONLY_CASE_OR_CONTROL = 'Study has only cases or only controls'
     MEASUREMENT_STUDY_DESIGN = 'Study has non empty or zero nSamples with empty nCases and nControls'
-    FALSE_POSITIVE_SUMMARY_STATISTICS = 'Study summary statistics give many false positive associations'
     CASES_NOT_FEWER_THAN_CONTROLS = 'Study has no fewer cases than controls'
     LOW_CASE_FRACTION = 'Study has a case fraction below 0.001'
 
@@ -77,8 +76,6 @@ class StudySettings(BaseModel):
     """QC reason names that cause a study to be excluded."""
     deprecated_project_ids: list[str] = Field(default_factory=list)
     """Project IDs that should be flagged as deprecated."""
-    false_positive_pubmed_ids: list[str] = Field(default_factory=list)
-    """PubMed IDs whose summary statistics pass QC but give many false positive associations."""
 
     @field_validator('invalid_qc_reasons', mode='before')
     @classmethod
@@ -185,15 +182,6 @@ def validate_project_id(studies: pl.LazyFrame, deprecated_project_ids: list[str]
     if not deprecated_project_ids:
         return studies
     return flag_rows(studies, pl.col('projectId').is_in(deprecated_project_ids), QualityFlag.DEPRECATED_PROJECT)
-
-
-def validate_pubmed_id(studies: pl.LazyFrame, false_positive_pubmed_ids: list[str]) -> pl.LazyFrame:
-    """Flag studies from publications whose summary statistics give many false positive associations."""
-    logger.info('Validating PubMed IDs with false positive summary statistics')
-    if not false_positive_pubmed_ids:
-        return studies
-    flagged = pl.col('pubmedId').is_in(false_positive_pubmed_ids).fill_null(False)
-    return flag_rows(studies, flagged, QualityFlag.FALSE_POSITIVE_SUMMARY_STATISTICS)
 
 
 def validate_target(studies: pl.LazyFrame, target: pl.LazyFrame) -> pl.LazyFrame:
@@ -347,8 +335,8 @@ def study(
         source: Study input paths under `study`, plus `target`, `disease`, and
             `biosample` lookup paths and the `heritability` path.
         destination: Dataset paths under `output` and `excluded`.
-        settings: QC reason names under `invalid_qc_reasons`, project IDs
-            under `deprecated_project_ids`, and PubMed IDs under `false_positive_pubmed_ids`.
+        settings: QC reason names under `invalid_qc_reasons` and project IDs
+            under `deprecated_project_ids`.
         config: Pipeline configuration.
     """
     sources = StudySource.model_validate(source)
@@ -370,7 +358,6 @@ def study(
         .pipe(deconvolute_studies)
         .pipe(validate_study_type)
         .pipe(validate_project_id, options.deprecated_project_ids)
-        .pipe(validate_pubmed_id, options.false_positive_pubmed_ids)
         .pipe(validate_target, target)
         .pipe(validate_disease, disease)
         .pipe(validate_biosample, biosample)

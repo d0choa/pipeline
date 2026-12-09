@@ -23,7 +23,6 @@ from pts.transformers.study import (
     validate_ccs,
     validate_disease,
     validate_project_id,
-    validate_pubmed_id,
     validate_study_type,
     validate_target,
 )
@@ -627,16 +626,3 @@ def test_validators_replace_derived_columns_carried_by_the_source():
         [],
     )
     assert (rows['qtl']['diseaseIds'], rows['qtl']['biosampleId'], rows['qtl']['qualityControls']) == ([], 'known', [])
-
-
-@pytest.mark.parametrize(
-    ('pubmed_id', 'flagged'),
-    [('excluded', True), ('1', False), (None, False)],
-    ids=['listed', 'not-listed', 'no-pubmed'],
-)
-def test_validate_pubmed_id(pubmed_id, flagged):
-    """A study from a listed publication is flagged for false positive summary statistics."""
-    studies = studies_frame([{'studyId': 's', 'pubmedId': pubmed_id, 'qualityControls': []}], schema=study_schema)
-    result = validate_pubmed_id(studies, ['excluded']).collect()
-    flag = QualityFlag.FALSE_POSITIVE_SUMMARY_STATISTICS
-    assert result['qualityControls'].to_list() == [[flag] if flagged else []]

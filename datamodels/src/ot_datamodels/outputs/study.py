@@ -187,7 +187,6 @@ class Study(DatasetModel):
             'Study has non empty or zero nCases, nControls & nSamples with non matching sum',
             'Study has only cases or only controls',
             'Study has non empty or zero nSamples with empty nCases and nControls',
-            'Study summary statistics give many false positive associations',
             'Study has no fewer cases than controls',
             'Study has a case fraction below 0.001',
         ]
