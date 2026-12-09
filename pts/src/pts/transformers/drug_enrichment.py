@@ -59,7 +59,7 @@ class Settings:
     score_threshold: float = 0.5
     #: Diseases under these ancestors are left out of both sides (cancer or benign tumor).
     excluded_ancestors: tuple[str, ...] = ('MONDO_0045024',)
-    #: Drugs with more distinct targets than this are left out.
+    #: Drugs with more distinct ChEMBL targets than this are left out.
     max_drug_targets: int = 5
     #: Credible set flags, by name, that a set needs for its evidence to count.
     credible_set_flags: tuple[CredibleSetFlag, ...] = ()
@@ -127,7 +127,10 @@ def excluded_diseases(lineage: pl.LazyFrame, ancestors: tuple[str, ...]) -> pl.L
 
 
 def promiscuous_drugs(drug_mechanism_of_action: pl.LazyFrame, max_targets: int) -> pl.LazyFrame:
-    """The drugs with more than `max_targets` distinct targets over all their mechanisms.
+    """The drugs with more than `max_targets` distinct ChEMBL targets over all their mechanisms.
+
+    A ChEMBL target (`targetName`) counts once, so a drug acting on one protein family or complex,
+    such as the GABA-A receptor, is not dropped for its many genes.
 
     Args:
         drug_mechanism_of_action: the drug mechanism of action dataset.
@@ -138,12 +141,11 @@ def promiscuous_drugs(drug_mechanism_of_action: pl.LazyFrame, max_targets: int) 
     """
     return (
         drug_mechanism_of_action
-        .select(pl.col('chemblIds').alias('drugId'), pl.col('targets').alias('targetId'))
+        .select(pl.col('chemblIds').alias('drugId'), 'targetName')
         .explode('drugId')
-        .explode('targetId')
         .drop_nulls()
         .group_by('drugId')
-        .agg(pl.col('targetId').n_unique().alias('targets'))
+        .agg(pl.col('targetName').n_unique().alias('targets'))
         .filter(pl.col('targets') > max_targets)
         .select('drugId')
     )
@@ -343,7 +345,7 @@ def drug_enrichment(
     ).collect()
     logger.info(
         f'{excluded.height} excluded diseases, {promiscuous.height} drugs with more than '
-        f'{options.max_drug_targets} targets, {clinical.height} clinical target-disease pairs'
+        f'{options.max_drug_targets} ChEMBL targets, {clinical.height} clinical target-disease pairs'
     )
 
     rows = []

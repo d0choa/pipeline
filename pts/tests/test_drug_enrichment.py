@@ -34,10 +34,15 @@ def _disease() -> pl.DataFrame:
 
 
 def _moa() -> pl.DataFrame:
-    return pl.DataFrame({
-        'chemblIds': [['DRUG1'], ['DRUG2', 'DRUG2B'], ['DRUG5'], ['DRUG6'], ['DRUG6']],
-        'targets': [['T1'], ['T2'], [f'T{i}' for i in range(1, 6)], ['T1', 'T2', 'T3'], ['T3', 'T4', 'T5', 'T6']],
-    })
+    """DRUG5 has 5 ChEMBL targets, DRUG6 has 6 and DRUG7 one complex of 7 genes."""
+    rows = [
+        (['DRUG1'], 'P1', ['T1']),
+        (['DRUG2', 'DRUG2B'], 'P2', ['T2']),
+        *((['DRUG5'], f'P{i}', [f'T{i}']) for i in range(1, 6)),
+        *((['DRUG6'], f'P{i}', [f'T{i}']) for i in range(1, 7)),
+        (['DRUG7'], 'complex', [f'T{i}' for i in range(1, 8)]),
+    ]
+    return pl.DataFrame(rows, schema=['chemblIds', 'targetName', 'targets'], orient='row')
 
 
 def _clinical() -> pl.DataFrame:
@@ -74,8 +79,7 @@ def test_excluded_diseases_are_the_ancestor_and_its_descendants() -> None:
     assert set(excluded_diseases(lineage, (CANCER,)).collect()['diseaseId']) == {CANCER, 'C1'}
 
 
-def test_promiscuous_drugs_count_distinct_targets_over_all_mechanisms() -> None:
-    # DRUG5 has 5 targets, DRUG6 has 6 over two mechanisms
+def test_promiscuous_drugs_count_distinct_chembl_targets() -> None:
     assert promiscuous_drugs(_moa().lazy(), 5).collect()['drugId'].to_list() == ['DRUG6']
 
 
