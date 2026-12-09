@@ -1,0 +1,163 @@
+"""Validation of a DAG's `pps.yaml` against the settings schema of the member at its pin.
+
+Each environment of `config.yaml` pins the member of `pps.yaml` (`package`) with its
+`pps_version`. The member's `steps.schema.json` at the tag `<package>@v<pps_version>` maps
+each step it can run to the JSON Schema of its settings. Each task's `step` must be in it, and
+its `settings`, rendered with the scratchpad the builder writes for that environment, must
+validate against it. Settings are closed: a key the schema does not declare is a renamed or
+removed setting. The schema is read from git history, so no pps environment is needed:
+
+    uv run --frozen --all-groups python -m orchestration.utils.pps_pins [<dag_dir> ...]
+
+Without a DAG folder, every DAG folder holding a `pps.yaml` is validated.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+from orchestration.dags.config.app_config import AppConfig
+from orchestration.models.staging_dag import StagingEnvironments
+from orchestration.models.staging_dag.pps import PPS_VERSION_KEY, PpsConfig
+from orchestration.models.staging_dag.pps_checks import OtterTemplate, canonical_name
+
+DAGS = Path(__file__).resolve().parents[1] / 'dags'
+REPO = Path(__file__).resolve().parents[4]
+SOURCES = 'pps/sources'
+SCHEMA_FILE = 'steps.schema.json'
+
+
+class PinError(ValueError):
+    """A pin whose schema cannot be read."""
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, check=False)
+
+
+@cache
+def read_schema(repo: Path, package: str, version: str) -> dict[str, Any]:
+    """Read the settings schema of `package` at the tag of `version`, by normalised step reference.
+
+    Raises:
+        PinError: If the tag or the member's schema file at the tag is missing.
+    """
+    tag = f'{package}@v{version}'
+    if _git(repo, 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}^{{commit}}').returncode != 0:
+        raise PinError(f'pin {version} has no tag {tag} (are the tags fetched?)')
+    folders = _git(repo, 'ls-tree', '--name-only', tag, f'{SOURCES}/').stdout.split()
+    folder = next((f for f in folders if canonical_name(f'pps-{Path(f).name}') == package), f'{SOURCES}/<member>')
+    shown = _git(repo, 'show', f'{tag}:{folder}/{SCHEMA_FILE}')
+    if shown.returncode != 0:
+        raise PinError(f'tag {tag} has no {folder}/{SCHEMA_FILE}')
+    return {_normalise(reference): schema for reference, schema in json.loads(shown.stdout).items()}
+
+
+def _normalise(reference: str) -> str:
+    """A step reference with the member as its folder name: `smoke-spark.f` is `smoke_spark.f`."""
+    member, _, function = reference.rpartition('.')
+    return f'{member.replace("-", "_")}.{function}'
+
+
+def closed(schema: Any) -> Any:
+    """Return `schema` with every object schema declaring properties closed to other keys."""
+    if isinstance(schema, list):
+        return [closed(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {k: closed(v) for k, v in schema.items()}
+    if result.get('type') == 'object' and 'properties' in result and 'additionalProperties' not in result:
+        result['additionalProperties'] = False
+    return result
+
+
+def render(value: Any, scratchpad: dict[str, Any]) -> Any:
+    """Substitute the `${…}` placeholders in every string of `value`, as Otter does.
+
+    Raises:
+        KeyError: If a placeholder has no value in `scratchpad`.
+    """
+    if isinstance(value, str):
+        return OtterTemplate(value).substitute(scratchpad)
+    if isinstance(value, dict):
+        return {k: render(v, scratchpad) for k, v in value.items()}
+    if isinstance(value, list):
+        return [render(v, scratchpad) for v in value]
+    return value
+
+
+def _task_errors(schema: dict[str, Any], pin: str, task: dict[str, Any], scratchpad: dict[str, Any]) -> list[str]:
+    """The errors of one task: an unknown step, an unrendered placeholder, or settings breaking the schema."""
+    reference = task['step']
+    if _normalise(reference) not in schema:
+        return [f'{reference} is not a step of {pin} (steps: {", ".join(sorted(schema)) or "none"})']
+    try:
+        settings = render(task.get('settings') or {}, scratchpad)
+    except KeyError as e:
+        return [f'settings: ${{{e.args[0]}}} has no value']
+    validator = Draft202012Validator(closed(schema[_normalise(reference)]))
+    return [
+        f'{".".join(["settings", *map(str, error.absolute_path)])}: {error.message}'
+        for error in sorted(validator.iter_errors(settings), key=lambda e: list(map(str, e.absolute_path)))
+    ]
+
+
+def validate(dag_dir: Path, repo: Path = REPO) -> list[str]:
+    """Return the errors of the `pps.yaml` of `dag_dir` in each environment, against the schema at its pin."""
+    environments = StagingEnvironments.model_validate(AppConfig.from_file(dag_dir / 'config.yaml').config)
+    pps = PpsConfig.from_file(dag_dir / 'pps.yaml')
+    errors: list[str] = []
+    for env_name, environment in environments.environments.items():
+        prefix = f'dag {dag_dir.name}, environment {env_name}'
+        version = environment.scratchpad.get(PPS_VERSION_KEY)
+        if version is None:
+            errors.append(f'{prefix}: the scratchpad has no {PPS_VERSION_KEY}')
+            continue
+        try:
+            schema = read_schema(repo.resolve(), pps.package, version)
+        except PinError as e:
+            errors.append(f'{prefix}: {e}')
+            continue
+        for step_name, tasks in pps.steps.items():
+            scratchpad = pps.step_config(step_name, environment)['scratchpad']
+            for task in tasks:
+                if 'step' not in task:
+                    continue  # an Otter task running no pps step
+                errors.extend(
+                    f'{prefix}, step {step_name}, task {task.get("name")}: {error}'
+                    for error in _task_errors(schema, f'{pps.package}@v{version}', task, scratchpad)
+                )
+    return errors
+
+
+def main(argv: list[str]) -> int:
+    """Validate the `pps.yaml` of each DAG folder; exit 1 on any error."""
+    parser = argparse.ArgumentParser(prog='pps_pins', description='Validate pps.yaml against the schema at its pin.')
+    parser.add_argument('dag_dirs', nargs='*', type=Path, help='DAG folders (default: every one with a pps.yaml)')
+    parser.add_argument(
+        '--repo', type=Path, default=REPO, help='git repository holding the tags (default: %(default)s)'
+    )
+    args = parser.parse_args(argv)
+    dag_dirs = args.dag_dirs or sorted(p.parent for p in DAGS.glob('*/pps.yaml'))
+
+    failed = False
+    for dag_dir in dag_dirs:
+        if errors := validate(dag_dir, args.repo):
+            failed = True
+            for error in errors:
+                print(error, file=sys.stderr)  # noqa: T201
+        else:
+            print(f'{dag_dir}: valid')  # noqa: T201
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
