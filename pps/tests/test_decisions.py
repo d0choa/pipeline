@@ -237,6 +237,7 @@ def ids(decisions) -> list[tuple[str, int]]:
         ('pps/sources/spark', [('docs', 1), ('docs', 2)]),
         ('pps/sources/gwas_catalog/src/pps_gwas_catalog/steps.py', [('docs', 2), ('gwas_catalog', 1)]),
         ('pps/docs/sources/gwas_catalog/status.yaml', [('docs', 7), ('gwas_catalog', 1)]),
+        ('pps/docs/decisions/0001-spark-member.md', [('docs', 7)]),
         (DAG_PPS_YAML, [('docs', 3), ('gwas_catalog', 1)]),
         ('orchestration/src/orchestration/dags/aida_ingestion/pps.yaml', [('docs', 3)]),
         ('pps/src/pps/core.py', [('docs', 4)]),

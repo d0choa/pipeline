@@ -196,8 +196,8 @@ def _glob(pattern: str) -> re.Pattern[str]:
 def owner(root: Path, path: str) -> str | None:
     """The package owning a repository path.
 
-    A member owns `sources/<name>/` and `docs/sources/<name>/` of the workspace, and core
-    owns the rest of the workspace.
+    A member owns `sources/<name>/` and `docs/sources/<name>/` of the workspace, core owns
+    the rest of the workspace outside `docs/`.
     """
     parts = Path(path).parts
     if not parts or parts[0] != root.name:
@@ -207,7 +207,7 @@ def owner(root: Path, path: str) -> str | None:
         n = len(prefix)
         if len(inner) > n and inner[:n] == prefix:
             return canonical_name(f'pps-{inner[n]}')
-    return canonical_name(root.name)
+    return None if inner[:1] == (DOCS,) else canonical_name(root.name)
 
 
 def decisions_for(root: Path, path: str) -> list[Decision]:
