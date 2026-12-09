@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from airflow.task.trigger_rule import TriggerRule
 
 from orchestration.operators.dataproc import CreateClusterOperator, DeleteClusterOperator
-from orchestration.operators.gcs import UploadRemoteFileOperator, UploadStringOperator
+from orchestration.operators.gcs import UploadFileOperator, UploadRemoteFileOperator, UploadStringOperator
 from orchestration.utils.common import GCP_PROJECT_GENETICS, GCP_REGION
 from orchestration.utils.labels import Labels
 from orchestration.utils.utils import clean_name
@@ -59,7 +59,9 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
     to the same run folder, so it is created with `max_active_runs=1`.
 
     The first tasks of a run upload the rendered config into the `config/` folder of the run,
-    and the `setup` files, if any, into the `bin/` folder of the run. Each cluster is
+    and the `setup` files, if any, into the `bin/` folder of the run. With pps steps, they
+    also upload the one-step config of each into `config/pps/`, and the pps entrypoint and
+    init action into `bin/pps/`. Each cluster is
     created before its first steps, once the steps that all of them depend on have ended,
     and deleted after its last steps, as `<cluster>-<hash>`, a name distinct for each DAG run
     (`run_resource_name`). The first steps of a cluster are its steps with no step of the
@@ -102,6 +104,30 @@ def build_staging_dag(config: StagingDagConfig) -> dict[str, TaskGroup]:
             for copy in config.dag.setup
         ),
     ]
+    if config.pps_steps:
+        setup += [
+            UploadFileOperator(
+                task_id='upload_pps_init_action',
+                project_id=GCP_PROJECT_GENETICS,
+                src_path=config.pps_init_action_source,
+                dst_uri=config.pps_init_action_uri,
+            ),
+            UploadFileOperator(
+                task_id='upload_pps_entrypoint',
+                project_id=GCP_PROJECT_GENETICS,
+                src_path=config.pps_entrypoint_source,
+                dst_uri=config.pps_entrypoint_uri,
+            ),
+            *(
+                UploadStringOperator(
+                    task_id=f'upload_pps_config_{name}',
+                    contents=config.pps_step_config(name),
+                    dst_uri=config.pps_step_config_uri(name),
+                    overwrite=True,
+                )
+                for name in config.pps_steps
+            ),
+        ]
 
     for name, step in steps.items():
         for upstream in step.depends_on:

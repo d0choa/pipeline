@@ -138,6 +138,8 @@ class DataprocStep(StepDefinition):
     """The python file of the job, usually a file of the `bin/` folder of the run."""
     args: list[str] = []
     """The arguments of `main`: a list, or a string with shell syntax."""
+    file_uris: list[str] = []
+    """Files copied into the working directory of the job, such as the config of a pps step."""
 
     @field_validator('args', mode='before')
     @classmethod
@@ -158,7 +160,7 @@ class DataprocStep(StepDefinition):
                 region=GCP_REGION,
                 cluster_name=run_resource_name(self.cluster),
                 step_name=task_id,
-                py_spark_job=PySparkJob(main_python_file_uri=self.main, args=self.args),
+                py_spark_job=PySparkJob(main_python_file_uri=self.main, args=self.args, file_uris=self.file_uris),
                 labels=labels,
                 deferrable=True,
             )

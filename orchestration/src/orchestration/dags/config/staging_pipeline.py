@@ -2,17 +2,27 @@
 
 from __future__ import annotations
 
+import copy
 import logging
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import yaml
 
 from orchestration.dags.config.app_config import AppConfig
 from orchestration.models.staging_dag import StagingDagConfigModel, StagingEnvironments
 from orchestration.models.staging_dag.placeholders import check_rendered
+from orchestration.models.staging_dag.pps import PpsConfig
+from orchestration.models.staging_dag.step import StepKind
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from orchestration.models.staging_dag import StagingClusterConfig, StagingEnvironment
+
+ASSETS = Path(__file__).parents[2] / 'assets'
+PPS_ENTRYPOINT = 'dataproc_pps_run.py'
+"""The Dataproc job file of the pps steps, in `assets/`."""
+PPS_INIT_ACTION = 'install_dependencies_on_cluster.sh'
+"""The init action of the clusters of the pps steps, in `assets/`."""
 
 
 class StagingDagConfig:
@@ -116,9 +126,12 @@ class StagingDagConfig:
         # the source of every value and the record of the run
         check_rendered(self.app_config.rendered_config)
 
-        self.dag = StagingDagConfigModel.model_validate({
-            k: v for k, v in self.app_config.config.items() if k not in StagingEnvironments.model_fields
-        })
+        pps_path = dag_dir / 'pps.yaml'
+        self.pps = PpsConfig.from_file(pps_path) if pps_path.exists() else None
+        """The Otter config of the pps steps, `pps.yaml` next to `config.yaml`, if any."""
+
+        raw = {k: v for k, v in self.app_config.config.items() if k not in StagingEnvironments.model_fields}
+        self.dag = StagingDagConfigModel.model_validate(self._link_pps_steps(raw))
         """The validated DAG config, without the environments (validated once, above)."""
         self.logger.info(f'loaded staging dag {self.dag_id} in environment {self.environments.env}')
 
@@ -142,3 +155,74 @@ class StagingDagConfig:
     def cluster_config(self, cluster_name: str) -> StagingClusterConfig:
         """Return the config of a cluster."""
         return self.dag.infrastructure.clusters[cluster_name]
+
+    @property
+    def pps_steps(self) -> list[str]:
+        """The DAG steps that run a pps step: those named in `pps.yaml`."""
+        return [name for name in self.dag.steps if self.pps and name in self.pps.steps]
+
+    @property
+    def pps_entrypoint_source(self) -> Path:
+        """The local path of the Dataproc job file of the pps steps."""
+        return ASSETS / PPS_ENTRYPOINT
+
+    @property
+    def pps_entrypoint_uri(self) -> str:
+        """The URI the Dataproc job file of the pps steps is uploaded to."""
+        return f'{self.environment.output}/bin/pps/{PPS_ENTRYPOINT}'
+
+    @property
+    def pps_init_action_source(self) -> Path:
+        """The local path of the init action that installs the member on the clusters of the pps steps."""
+        return ASSETS / PPS_INIT_ACTION
+
+    @property
+    def pps_init_action_uri(self) -> str:
+        """The URI the init action of the clusters of the pps steps is uploaded to."""
+        return f'{self.environment.output}/bin/pps/{PPS_INIT_ACTION}'
+
+    def pps_step_config_uri(self, name: str) -> str:
+        """The URI of the one-step config of the pps step `name`, in the `config/` folder of the run."""
+        return f'{self.environment.config_root}/pps/{name}.yaml'
+
+    def pps_step_config(self, name: str) -> str:
+        """Return the one-step Otter config of the pps step `name`: the step and the merged scratchpad."""
+        if self.pps is None:
+            raise ValueError(f'step {name} is not a pps step: the DAG has no pps.yaml')
+        return yaml.safe_dump(self.pps.step_config(name, self.environment), sort_keys=False)
+
+    def _link_pps_steps(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Return the raw config with each step named in `pps.yaml` running that pps step.
+
+        The definition of a pps step on Dataproc names its cluster only: the job is the
+        pps entrypoint, with the one-step config of the run. Its cluster runs the pps init
+        action first, with the package ref and the member in its metadata.
+        """
+        if self.pps is None:
+            return raw
+        package_ref = self.pps.package_ref(self.environment)
+        linked = copy.deepcopy(raw)
+        clusters = (linked.get('infrastructure') or {}).get('clusters') or {}
+        for name, step in (linked.get('steps') or {}).items():
+            if name not in self.pps.steps:
+                continue
+            if step.get('kind') != StepKind.DATAPROC:
+                raise ValueError(f'pps step {name} is of kind {step.get("kind")}: only dataproc pps steps run')
+            definition = step['definition'] = {
+                **(step.get('definition') or {}),
+                'main': self.pps_entrypoint_uri,
+                'args': ['-s', name, '-c', f'{name}.yaml'],
+                'file_uris': [self.pps_step_config_uri(name)],
+            }
+            cluster = clusters.get(definition.get('cluster'))
+            if cluster is None:
+                continue  # an unknown cluster is reported by the validation of the steps
+            cluster['metadata'] = {
+                **(cluster.get('metadata') or {}),
+                'PACKAGE_REF': package_ref,
+                'PACKAGE_MEMBER': self.pps.package,
+            }
+            init_actions = cluster.get('init_actions_uris') or []
+            if self.pps_init_action_uri not in init_actions:
+                cluster['init_actions_uris'] = [self.pps_init_action_uri, *init_actions]
+        return linked
