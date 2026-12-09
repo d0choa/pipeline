@@ -93,6 +93,8 @@ def test_a_member_change_selects_the_member_and_its_dependants(
         'pps/pyproject.toml',
         'ruff.toml',
         '.github/workflows/check.yaml',
+        'orchestration/tests/fixtures/pps_step_configs/pps_smoke.smoke.yaml',
+        'orchestration/src/orchestration/dags/pps_smoke/config.yaml',
     ],
 )
 def test_a_shared_change_selects_every_member(workspace: Path, changed: str):

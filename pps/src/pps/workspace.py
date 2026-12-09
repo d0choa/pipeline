@@ -24,6 +24,11 @@ DOCS = 'docs'
 TASKS_ENTRY_POINT_GROUP = 'pps.tasks'
 REPO_TRIGGERS = frozenset({'ruff.toml', '.github/workflows/check.yaml'})
 """Repository files outside the workspace whose change affects every member."""
+REPO_TRIGGER_FOLDERS = (
+    'orchestration/tests/fixtures/pps_step_configs/',
+    'orchestration/src/orchestration/dags/pps_smoke/',
+)
+"""Repository folders outside the workspace read by core tests: the golden step configs of a local run."""
 
 
 def canonical_name(name: str) -> str:
@@ -89,15 +94,15 @@ def affected(root: Path, changed: list[str]) -> list[Member]:
 
     A change in a member's folder affects the member and every member depending on it,
     directly or not. A change in `docs/` affects no member. Any other change in the
-    workspace (core, lockfile, Dockerfile) or to a file in `REPO_TRIGGERS` affects every
-    member. The workspace sits at the top of the repository.
+    workspace (core, lockfile, Dockerfile), to a file in `REPO_TRIGGERS` or in
+    `REPO_TRIGGER_FOLDERS` affects every member. The workspace sits at the top of the repository.
     """
     all_members = members(root)
     prefix = f'{root.name}/'
     by_name = {m.name: m for m in all_members if m.name}
     selected: set[str] = set()
     for path in changed:
-        if path in REPO_TRIGGERS:
+        if path in REPO_TRIGGERS or path.startswith(REPO_TRIGGER_FOLDERS):
             return all_members
         if not path.startswith(prefix):
             continue
