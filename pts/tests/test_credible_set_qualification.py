@@ -7,9 +7,13 @@ import pytest
 
 from pts.transformers.credible_set.flags import CredibleSetFlag
 from pts.transformers.credible_set.qualification import flag_weak_leads
+from pts.transformers.disease.coalescing import MEASUREMENT
 
 LOW_MAC = CredibleSetFlag.LEAD_LOW_EXPECTED_MAC
 LARGE = CredibleSetFlag.LEAD_LARGE_EFFECT
+
+DISEASE = pl.LazyFrame({'id': ['ibd', 'bmi'], 'therapeuticAreas': [['EFO_0000540'], [MEASUREMENT]]})
+"""A disease and a measurement."""
 
 
 def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas') -> list[str]:
@@ -32,13 +36,13 @@ def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas'
         },
         orient='row',
     )
-    study = {'studyId': 's', 'nCases': 1_000, 'nControls': 9_000, 'nSamples': 10_000, **study}
+    study = {'studyId': 's', 'diseaseIds': ['ibd'], 'nCases': 1_000, 'nSamples': 10_000, **study}
     study_frame = pl.LazyFrame(
         [study],
-        schema={'studyId': pl.String, 'nCases': pl.Int32, 'nControls': pl.Int32, 'nSamples': pl.Int32},
+        schema={'studyId': pl.String, 'diseaseIds': pl.List(pl.String), 'nCases': pl.Int32, 'nSamples': pl.Int32},
         orient='row',
     )
-    return flag_weak_leads(credible_set, variant, study_frame).collect()['qualityControls'].to_list()[0]
+    return flag_weak_leads(credible_set, variant, study_frame, DISEASE).collect()['qualityControls'].to_list()[0]
 
 
 @pytest.mark.parametrize(
@@ -54,10 +58,12 @@ def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas'
         ({'rescaledAbsBeta': 3.01}, {}, [LARGE]),
         ({'rescaledAbsBeta': None}, {}, [LARGE]),
         ({'variantId': 'other'}, {}, [LOW_MAC, LARGE]),
-        ({'effectAlleleFrequency': 0.00101}, {'nCases': None, 'nControls': None}, []),
-        ({'effectAlleleFrequency': 0.0009}, {'nCases': None, 'nControls': None}, [LOW_MAC]),
-        ({'effectAlleleFrequency': 0.00101}, {'nCases': 5_000, 'nControls': 5_000}, []),
-        ({'effectAlleleFrequency': 0.001}, {'nSamples': None, 'nCases': None, 'nControls': None}, [LOW_MAC]),
+        ({}, {'nCases': None}, [LOW_MAC]),
+        ({'effectAlleleFrequency': 0.00101}, {'diseaseIds': ['bmi'], 'nCases': None}, []),
+        ({'effectAlleleFrequency': 0.0009}, {'diseaseIds': ['bmi'], 'nCases': None}, [LOW_MAC]),
+        ({'effectAlleleFrequency': 0.00101}, {'diseaseIds': ['bmi']}, []),
+        ({'effectAlleleFrequency': 0.00101}, {'diseaseIds': ['ibd', 'bmi']}, []),
+        ({'effectAlleleFrequency': 0.001}, {'diseaseIds': ['bmi'], 'nSamples': None}, [LOW_MAC]),
     ],
     ids=[
         'common',
@@ -70,10 +76,12 @@ def _flags(lead: dict[str, Any], study: dict[str, Any], study_type: str = 'gwas'
         'beta-above-3',
         'no-beta',
         'no-lead-row',
-        'samples-mac-above-20',
-        'samples-mac-below-20',
-        'not-fewer-cases-uses-samples',
-        'no-sample-size',
+        'disease-without-cases',
+        'measurement-mac-above-20',
+        'measurement-mac-below-20',
+        'measurement-with-cases-uses-samples',
+        'disease-and-measurement-uses-samples',
+        'measurement-without-samples',
     ],
 )
 def test_flag_weak_leads(lead: dict[str, Any], study: dict[str, Any], flags: list[CredibleSetFlag]) -> None:
