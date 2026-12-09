@@ -26,6 +26,20 @@ with PIP, so you can also fall back to it if you feel more comfortable.
 uv run pps -h
 ```
 
+A staging DAG's pps step runs locally from the member's environment, with the
+`pps.yaml` defaults, or with `--env <name>`, the values of that environment of the
+sibling `config.yaml`, flattened and merged as in the config uploaded to Dataproc:
+
+```sh
+make sync MEMBER=smoke_spark
+PATH="$PWD/sources/smoke_spark/.venv/bin:$PATH"  # the Spark workers need the same Python
+pps -c ../orchestration/src/orchestration/dags/pps_smoke/pps.yaml -s smoke
+pps -c ../orchestration/src/orchestration/dags/pps_smoke/pps.yaml -s smoke --env test
+```
+
+A local Spark session writes to `gs://` only with `add_gcs_connector: true` in the
+task's `session` and `GCS_AUTH_TYPE=APPLICATION_DEFAULT`.
+
 > [!TIP]
 > You can also use PPS with [Make](https://www.gnu.org/software/make/). Running
 > `make` without any target shows help.
