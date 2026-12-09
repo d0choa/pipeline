@@ -6,27 +6,9 @@ set -x
 
 
 
-# empty when the key is not set: get_metadata_value retries a missing key for minutes
-function metadata() {
-    curl -fs --retry 5 -H 'Metadata-Flavor: Google' \
-        "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1" || true
-}
-
-# PACKAGE_REF is the git tag to install (url-encoded, e.g. pps-smoke-spark%40v1.0.0),
-# PTS_REF its alias on the pts clusters. PACKAGE_MEMBER, when set, is the uv
-# workspace member of the tag's package folder to install (e.g. pps-smoke-spark).
-PACKAGE_REF=$(metadata PACKAGE_REF)
-if [[ -z "${PACKAGE_REF}" ]]; then
-    PACKAGE_REF=$(metadata PTS_REF)
-fi
-readonly PACKAGE_REF
-PACKAGE_MEMBER=$(metadata PACKAGE_MEMBER)
-readonly PACKAGE_MEMBER
 readonly REPO_URI="https://github.com/opentargets/pipeline"
 readonly UV_VERSION="0.13.13"
-DATAPROC_CLUSTER_NAME=$(/usr/share/google/get_metadata_value attributes/dataproc-cluster-name)
-readonly DATAPROC_CLUSTER_NAME
-echo "export DATAPROC_CLUSTER_NAME=${DATAPROC_CLUSTER_NAME}" >> /etc/profile.d/custom_env_vars.sh
+readonly METADATA_URI="http://metadata.google.internal/computeMetadata/v1/instance/attributes"
 
 function err() {
     echo "[$(date +'%Y-%m-%dT%H:%M:%S%z')]: $*" >&2
@@ -44,6 +26,40 @@ function run_with_retry() {
         delay=$((delay * 2))
     done
     err "Failed to run command: ${cmd[*]}"
+}
+
+function get_metadata_value() {
+    /usr/share/google/get_metadata_value "$@"
+}
+
+# Print the value of an optional metadata key, nothing when it is not set (404).
+# Any other failure, after retries, ends the script.
+function optional_metadata() {
+    local -r key="$1"
+    local body code
+    body=$(mktemp)
+    code=$(curl -s --retry 5 --retry-connrefused -o "${body}" -w '%{http_code}' \
+        -H 'Metadata-Flavor: Google' "${METADATA_URI}/${key}") || true
+    case "${code}" in
+        200) cat "${body}" ;;
+        404) ;;
+        *) rm -f "${body}"; err "reading metadata key ${key} failed: HTTP status ${code:-none}" ;;
+    esac
+    rm -f "${body}"
+}
+
+# PACKAGE_REF is the git tag to install (url-encoded, e.g. pps-smoke-spark%40v1.0.0),
+# PTS_REF its alias on the pts clusters, read as before when PACKAGE_REF is not set.
+# PACKAGE_MEMBER, when set, is the uv workspace member of the tag's package folder to
+# install (e.g. pps-smoke-spark).
+function resolve_package() {
+    PACKAGE_REF=$(optional_metadata PACKAGE_REF)
+    if [[ -z "${PACKAGE_REF}" ]]; then
+        PACKAGE_REF=$(get_metadata_value attributes/PTS_REF)
+    fi
+    readonly PACKAGE_REF
+    PACKAGE_MEMBER=$(optional_metadata PACKAGE_MEMBER)
+    readonly PACKAGE_MEMBER
 }
 
 # The interpreter PySpark jobs run under. Dataproc exports it as PYSPARK_PYTHON
@@ -64,6 +80,11 @@ function spark_python() {
 
 
 function main() {
+    local cluster_name
+    cluster_name=$(get_metadata_value attributes/dataproc-cluster-name)
+    echo "export DATAPROC_CLUSTER_NAME=${cluster_name}" >> /etc/profile.d/custom_env_vars.sh
+
+    resolve_package
     if [[ -z "${PACKAGE_REF}" ]]; then
         echo "ERROR: Must specify PACKAGE_REF (or PTS_REF) metadata key"
         exit 1
@@ -134,4 +155,7 @@ function main() {
     "${python}" -c 'import pyspark; print("pyspark", pyspark.__version__, pyspark.__file__)'
 }
 
-main
+# sourced by the tests, which call the functions themselves
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main
+fi
