@@ -20,6 +20,7 @@ jobs:
       image: ${{ steps.decide.outputs.image }}
       member: ${{ steps.decide.outputs.member }}
       package: ${{ steps.decide.outputs.package }}
+      stage: ${{ steps.decide.outputs.stage }}
       version: ${{ steps.decide.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +32,7 @@ jobs:
           version="${tag#*@v}"
           member=false
           image=true
+          stage=''
           if [[ "$package" == pps-* ]]; then
             # a pps workspace member: a date version, never final; an image only from its
             # stage in pps/Dockerfile, named after the member folder
@@ -38,6 +40,7 @@ jobs:
             final=false
             folder=$(PYTHONPATH=pps/src python3 -m pps.workspace members | jq -r --arg p "$package" '.[] | select(.package == $p) | .member')
             image=$(PYTHONPATH=pps/src python3 -m pps.workspace stages | jq --arg m "$folder" 'any(. == $m)')
+            stage="$folder"
           elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then  # final when version is like 1.2.3
             final=true
           else
@@ -48,6 +51,7 @@ jobs:
             echo "image=$image"
             echo "member=$member"
             echo "package=${package}"
+            echo "stage=${stage}"
             echo "version=${version}"
           } >> "$GITHUB_OUTPUT"
 
@@ -61,7 +65,6 @@ jobs:
 
   publish:
     needs: [decide, check]
-    # member images, built from their pps/Dockerfile stage, are not published yet
     if: needs.decide.outputs.member != 'true'
     permissions:
       contents: read
@@ -73,6 +76,49 @@ jobs:
       final: ${{ needs.decide.outputs.final == 'true' }}
       package: ${{ needs.decide.outputs.package }}
       version: ${{ needs.decide.outputs.version }}
+
+  publish-member:
+    name: Build & push member image
+    needs: [decide, check]
+    # a member image is its stage of pps/Dockerfile, in Artifact Registry only
+    if: needs.decide.outputs.member == 'true' && needs.decide.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: auth-google
+        name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          token_format: access_token
+          project_id: 'open-targets-eu-dev'
+          workload_identity_provider: projects/426265110888/locations/global/workloadIdentityPools/github-actions/providers/opentargets
+          service_account: github-actions@open-targets-eu-dev.iam.gserviceaccount.com
+          access_token_lifetime: 1800s
+
+      - id: auth-gar
+        name: Log in to Google Artifact Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: europe-west1-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth-google.outputs.access_token }}
+
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./pps
+          platforms: linux/amd64
+          push: true
+          target: ${{ needs.decide.outputs.stage }}
+          cache-from: type=registry,ref=europe-west1-docker.pkg.dev/open-targets-eu-dev/${{ github.event.repository.name }}/buildcache:${{ needs.decide.outputs.package }}
+          cache-to: type=registry,ref=europe-west1-docker.pkg.dev/open-targets-eu-dev/${{ github.event.repository.name }}/buildcache:${{ needs.decide.outputs.package }},mode=max,image-manifest=true,oci-mediatypes=true
+          tags: |
+            europe-west1-docker.pkg.dev/open-targets-eu-dev/${{ github.event.repository.name }}/${{ needs.decide.outputs.package }}:${{ needs.decide.outputs.version }}
 
   release:
     needs: [decide, publish]
