@@ -7,7 +7,7 @@ from loguru import logger
 from otter import Runner
 from otter.manifest.model import Result
 
-TASKS_ENTRY_POINT_GROUP = 'pps.tasks'
+from pps.workspace import TASKS_ENTRY_POINT_GROUP
 
 
 def task_packages() -> list[str]:

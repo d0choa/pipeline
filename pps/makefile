@@ -1,17 +1,18 @@
 include ../common.mk
 
 # `make test MEMBER=spark` runs pps-spark (sources/spark); no MEMBER runs core.
-# Each member gets its own environment holding only its closure.
+# Each member gets its own environment holding exactly its closure (`--exact` removes
+# anything an ad-hoc uv command installed there, e.g. into the default `pps/.venv`).
 MEMBER  ?=
 MEMBERS := $(notdir $(patsubst %/,%,$(dir $(wildcard sources/*/pyproject.toml))))
 DIR     := $(if $(MEMBER),sources/$(MEMBER),.)
 PACKAGE := $(if $(MEMBER),pps-$(MEMBER),pps)
 MARKERS ?= not e2e
-UV_RUN  := UV_PROJECT_ENVIRONMENT='$(CURDIR)/$(DIR)/.venv' uv run --frozen --all-groups --package $(PACKAGE) --directory $(DIR)
+UV_RUN  := UV_PROJECT_ENVIRONMENT='$(CURDIR)/$(DIR)/.venv' uv run --frozen --exact --all-groups --package $(PACKAGE) --directory $(DIR)
 
 .PHONY: sync lint test sync-all lint-all test-all
 sync: ## Install a member's closure and its groups into its environment
-	@UV_PROJECT_ENVIRONMENT='$(CURDIR)/$(DIR)/.venv' uv sync --frozen --all-groups --package $(PACKAGE)
+	@UV_PROJECT_ENVIRONMENT='$(CURDIR)/$(DIR)/.venv' uv sync --frozen --exact --all-groups --package $(PACKAGE)
 
 lint: ## Lint a member (MEMBER=<name>, unset for core) in its environment
 	@$(UV_RUN) ruff check src tests && $(UV_RUN) ty check

@@ -15,7 +15,7 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from pps.workspace import Member, affected, members
+from pps.workspace import Member, affected, members, task_type_collisions
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -121,6 +121,33 @@ def test_cli_prints_every_member():
     )
 
     assert json.loads(result.stdout) == [{'member': m.name, 'package': m.package} for m in members(ROOT)]
+
+
+def _declare_tasks(root: Path, path: str, package: str, modules: tuple[str, ...]) -> None:
+    pyproject = root / path / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text() + f'[project.entry-points."pps.tasks"]\ntasks = "{package}"\n')
+    folder = root / path / 'src' / package.replace('.', '/')
+    folder.mkdir(parents=True)
+    for name in ('__init__', *modules):
+        (folder / f'{name}.py').touch()
+    (folder / 'helpers').mkdir()
+
+
+def test_task_type_collisions_name_the_members_declaring_a_task_type_twice(workspace: Path):
+    _declare_tasks(workspace, 'sources/a', 'pps_a.tasks', ('pyspark', 'fetch'))
+    _declare_tasks(workspace, 'sources/b', 'pps_b.tasks', ('pyspark',))
+    _declare_tasks(workspace, 'sources/d', 'pps_d.tasks', ('helpers_task',))
+
+    assert task_type_collisions(workspace) == {'pyspark': ['pps-a', 'pps-b']}
+
+
+def test_no_two_members_declare_the_same_task_type():
+    """Otter keys tasks by module name, so a duplicate would silently override another task."""
+    assert task_type_collisions(ROOT) == {}
+
+
+def test_the_spark_member_declares_the_pyspark_task():
+    assert {m.package: m for m in members(ROOT)}['pps-spark'].task_types == frozenset({'pyspark'})
 
 
 def _export(package: str) -> set[str]:
