@@ -1,0 +1,12 @@
+---
+package: pps-smoke-polars
+
+scratchpad:
+  output: work/pps_smoke_batch
+
+steps:
+  smoke:
+    - name: polars write smoke
+      step: smoke_polars.write_smoke
+      settings:
+        destination: ${output}/output/smoke.parquet

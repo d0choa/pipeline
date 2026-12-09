@@ -539,3 +539,18 @@ class TestPpsBatchStep:
             ValueError, match=r'dag a_dag: step smoke is of kind vm: only dataproc and batch pps steps run'
         ):
             broken(tmp_path, config=config, pps=BATCH_PPS)
+
+
+def test_smoke_batch_dag_runs_the_member_image_at_its_pin() -> None:
+    """The pps_smoke_batch DAG runs its pps step on Batch, in the pps-smoke-polars image of its pin."""
+    config = StagingDagConfig(DAGS / 'pps_smoke_batch')
+    with DAG(dag_id=config.dag_id, schedule=None, user_defined_filters=FILTERS) as dag:
+        build_staging_dag(config)
+    built: dict[str, Any] = {task.task_id: task for task in dag.tasks if isinstance(task, BaseOperator)}
+    version = config.environment.scratchpad['pps_version']
+    container = built['smoke.job'].job.task_groups[0].task_spec.runnables[0].container
+    assert container.image_uri == f'europe-west1-docker.pkg.dev/open-targets-eu-dev/pipeline/pps-smoke-polars:{version}'
+    assert list(container.commands) == ['-s', 'smoke', '-c', '/mnt/pps/smoke.yaml']
+    labels = dict(built['smoke.job'].labels)
+    assert (labels['pps_package'], labels['pps_version']) == ('pps-smoke-polars', version.replace('.', '-'))
+    assert config.environment.output.startswith('gs://ot_orchestration/test/')
