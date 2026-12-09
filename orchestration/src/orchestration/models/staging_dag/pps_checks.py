@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import tomllib
 from pathlib import Path
+from string import Template
 from typing import TYPE_CHECKING, Any
 
 from orchestration.models.staging_dag.placeholders import nested_strings
@@ -19,10 +20,18 @@ if TYPE_CHECKING:
 
 PPS_ROOT = Path(__file__).resolve().parents[5] / 'pps'
 """The pps workspace in the repository checkout, holding a member in each `sources/<name>/`."""
-OTTER_PLACEHOLDER_RE = re.compile(r'\$\{([^{}]*)\}')
-"""An Otter scratchpad placeholder, `${name}`."""
+
+
+class OtterTemplate(Template):
+    """The placeholders Otter's scratchpad substitutes: `${name}` and `$name`, dots allowed, `$$` escaped."""
+
+    idpattern = r'(?a:[_a-z][._a-z0-9\s]*[_a-z0-9])'  # as otter.scratchpad.model.ScratchpadTemplate
+
+
 OWN_DEFINITION = {'dataproc': ('main', 'args'), 'batch': ('index', 'job'), 'vm': ('image', 'command')}
 """The definition fields of a step that runs its own program, by step kind."""
+PPS_STEP_TARGET = 'cluster'
+"""The only definition field of a step linked to `pps.yaml`: where it runs; the builder sets the rest."""
 
 
 class PpsCheckError(ValueError):
@@ -73,9 +82,9 @@ def check_steps(dag_id: str, steps: dict[str, Any], pps: PpsConfig | None) -> No
             continue  # reported by the validation of the steps
         definition = step.get('definition') or {}
         own = [field for field in OWN_DEFINITION[step['kind']] if field in definition]
-        if name in pps_steps and own:
+        if name in pps_steps and (extra := sorted(set(definition) - {PPS_STEP_TARGET})):
             raise PpsCheckError(
-                dag_id, f'step {name} is in pps.yaml and also has its own definition ({", ".join(own)})'
+                dag_id, f'step {name} is in pps.yaml and also has its own definition ({", ".join(extra)})'
             )
         if name not in pps_steps and not own:
             raise PpsCheckError(dag_id, f'step {name} is neither in pps.yaml nor defined itself')
@@ -104,7 +113,7 @@ def check_pps(dag_id: str, pps: PpsConfig, environment: StagingEnvironment, root
                     f'and its workspace dependencies [{", ".join(sorted(dependencies))}]',
                 )
         merged = pps.step_config(name, environment)['scratchpad']
-        used = sorted({p for s in nested_strings(tasks) for p in OTTER_PLACEHOLDER_RE.findall(s)})
+        used = sorted({p for s in nested_strings(tasks) for p in OtterTemplate(s).get_identifiers()})
         if missing := [p for p in used if p not in merged]:
             raise PpsCheckError(dag_id, f'step {name}: ${{{missing[0]}}} has no value after the merge')
         if no_default := [p for p in used if p not in pps.scratchpad]:

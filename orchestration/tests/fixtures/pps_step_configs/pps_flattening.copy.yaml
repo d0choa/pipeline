@@ -9,9 +9,11 @@ scratchpad:
   ids:
     - '1'
     - b
+  threshold: '0.25'
   input.panel: gs://panel_inputs
   pps_version: 0.0.0.dev1
   sample: 'true'
+  ratio: '0.5'
 steps:
   copy:
     - name: pyspark write copy

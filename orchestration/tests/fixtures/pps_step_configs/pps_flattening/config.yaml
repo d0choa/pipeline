@@ -1,5 +1,5 @@
 ---
-# A DAG whose test environment flattens inputs, output, numbers and booleans.
+# A DAG whose test environment flattens inputs, output, integers, floats and booleans.
 description: pps flattening fixture, read by the orchestration and pps tests
 env: test
 environments:
@@ -8,13 +8,13 @@ environments:
       source: gs://source_inputs
       panel: gs://panel_inputs
     output: gs://data_bucket/prod/20261209T100000
-    scratchpad: {pps_version: 0.0.0.dev1, rows: 100, sample: false}
+    scratchpad: {pps_version: 0.0.0.dev1, rows: 100, sample: false, ratio: 0.75}
   test:
     input:
       source: gs://data_bucket/fixtures/20261209T090000/source_inputs
       panel: gs://panel_inputs
     output: gs://data_bucket/test/20261209T100000
-    scratchpad: {pps_version: 0.0.0.dev1, rows: 2, sample: true}
+    scratchpad: {pps_version: 0.0.0.dev1, rows: 2, sample: true, ratio: 0.5}
 infrastructure:
   clusters:
     main: {num_workers: 2}

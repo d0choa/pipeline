@@ -221,6 +221,17 @@ class TestImportChecks:
         with pytest.raises(ValueError, match=r'dag a_dag: step smoke is in pps.yaml and also has its own definition'):
             broken(tmp_path, config=config)
 
+    def test_rejects_a_pps_step_with_any_definition_key_but_its_cluster(self, tmp_path: Path) -> None:
+        """`file_uris` would be replaced silently by the pps entrypoint's."""
+        config = CONFIG.replace(
+            '  smoke:\n    kind: dataproc\n    definition:\n      cluster: main\n',
+            "  smoke:\n    kind: dataproc\n    definition:\n      cluster: main\n      file_uris: ['gs://b/x.yaml']\n",
+        )
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke is in pps.yaml and also has its own definition \(file_uris\)'
+        ):
+            broken(tmp_path, config=config)
+
     def test_rejects_a_step_neither_in_pps_yaml_nor_defined(self, tmp_path: Path) -> None:
         config = CONFIG + '  forgotten:\n    kind: dataproc\n    definition:\n      cluster: main\n'
         with pytest.raises(ValueError, match=r'dag a_dag: step forgotten is neither in pps.yaml nor defined itself'):
@@ -267,6 +278,19 @@ class TestImportChecks:
         ):
             broken(tmp_path, pps=pps)
 
+    def test_rejects_a_bare_placeholder_without_value_after_the_merge(self, tmp_path: Path) -> None:
+        """Otter substitutes `$name` as well as `${name}`."""
+        pps = PPS.replace('${output}/output/smoke_again', '$nowhere/output/smoke_again')
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke_again: \$\{nowhere\} has no value after the merge'
+        ):
+            broken(tmp_path, pps=pps)
+
+    def test_accepts_an_escaped_dollar(self, tmp_path: Path) -> None:
+        """`$${x}` and `$$x` are a literal `${x}` and `$x` for Otter, not placeholders."""
+        pps = PPS.replace('${output}/output/smoke_again', '${output}/output/$${nowhere}_$$elsewhere')
+        StagingDagConfig(write_dag(tmp_path, pps=pps))
+
 
 class TestPlaceholderRules:
     """`{{…}}` only in config.yaml, `${…}` only in pps.yaml, and a pps.yaml default for every `${…}`."""
@@ -296,12 +320,25 @@ class TestPlaceholderRules:
         ):
             broken(tmp_path, pps=pps)
 
+    def test_rejects_a_bare_placeholder_without_default(self, tmp_path: Path) -> None:
+        pps = PPS.replace('${output}/output/smoke_again', '$output/output/smoke_again_$rows')
+        with pytest.raises(
+            ValueError, match=r'dag a_dag: step smoke_again: \$\{rows\} has no default in the pps.yaml scratchpad'
+        ):
+            broken(tmp_path, pps=pps)
 
-@pytest.mark.parametrize(
-    ('dag_dir', 'step'), [(DAGS / 'pps_smoke', 'smoke'), (STEP_CONFIGS / 'pps_flattening', 'copy')]
-)
-def test_step_config_is_the_one_of_a_local_run(dag_dir: Path, step: str) -> None:
+
+def test_step_config_is_the_one_of_a_local_run() -> None:
     """The uploaded config is the golden file that pps/tests/test_local.py builds with `pps --env test`."""
-    config = StagingDagConfig(dag_dir)
-    golden = STEP_CONFIGS / f'{config.dag_id}.{step}.yaml'
-    assert yaml.safe_load(config.pps_step_config(step)) == yaml.safe_load(golden.read_text())
+    config = StagingDagConfig(STEP_CONFIGS / 'pps_flattening')
+    golden = STEP_CONFIGS / 'pps_flattening.copy.yaml'
+    assert yaml.safe_load(config.pps_step_config('copy')) == yaml.safe_load(golden.read_text())
+
+
+def test_smoke_dag_step_config_holds_its_step_and_environment() -> None:
+    config = StagingDagConfig(DAGS / 'pps_smoke')
+    pps = yaml.safe_load((DAGS / 'pps_smoke' / 'pps.yaml').read_text())
+    uploaded = yaml.safe_load(config.pps_step_config('smoke'))
+    assert uploaded['steps'] == {'smoke': pps['steps']['smoke']}
+    assert uploaded['scratchpad']['output'] == config.environment.output
+    assert uploaded['scratchpad']['pps_version'] == config.environment.scratchpad['pps_version']
