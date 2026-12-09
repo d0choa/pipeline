@@ -20,6 +20,7 @@ jobs:
       include: ${{ steps.compute.outputs.include }}
       has_pts: ${{ steps.compute.outputs.has_pts }}
       pps: ${{ steps.compute.outputs.pps }}
+      decisions: ${{ steps.compute.outputs.decisions }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,12 +30,17 @@ jobs:
         # separately across 4 runners with pytest-split to cut CI wall time.
         # pps is a workspace: a PR checks its changed members and their dependants
         # (all of them for a core, lockfile or Dockerfile change), a call with pps all.
+        # pps decision records are checked when a PR changes one.
         run: |
           packages='${{ inputs.packages || '["orchestration","pis","pps","pts","pos","datamodels"]' }}'
           include=$(jq -c '[.[] | select(. != "pts" and . != "pps") | {package: .}]' <<< "$packages")
           has_pts=$(jq -c 'any(. == "pts")' <<< "$packages")
+          decisions=false
           if [[ "${{ github.event_name }}" == pull_request ]]; then
             pps=$(git diff --name-only HEAD^1 HEAD | PYTHONPATH=pps/src python3 -m pps.workspace affected)
+            if git diff --name-only HEAD^1 HEAD | grep -qE '^pps/docs/(sources/[^/]+/)?decisions/'; then
+              decisions=true
+            fi
           elif jq -e 'any(. == "pps")' <<< "$packages" > /dev/null; then
             pps=$(PYTHONPATH=pps/src python3 -m pps.workspace members)
           else
@@ -43,6 +49,7 @@ jobs:
           echo "include=$include" >> "$GITHUB_OUTPUT"
           echo "has_pts=$has_pts" >> "$GITHUB_OUTPUT"
           echo "pps=$pps" >> "$GITHUB_OUTPUT"
+          echo "decisions=$decisions" >> "$GITHUB_OUTPUT"
 
   test:
     needs: matrix
@@ -201,6 +208,21 @@ jobs:
           if [[ '${{ needs.matrix.outputs.pps }}' != '[]' ]]; then
             [[ "${{ needs.test-pps.result }}" == "success" ]] || exit 1
           fi
+
+  check-pps-decisions:
+    needs: matrix
+    if: needs.matrix.outputs.decisions == 'true'
+    name: Check pps decision records
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.13'
+          prune-cache: true # v9 flipped the default; keep the cache free of pre-built wheels
+      - name: Check the decision records
+        working-directory: pps
+        run: uv run --frozen --no-dev pps adr check
 
   lint:
     name: Lint all packages

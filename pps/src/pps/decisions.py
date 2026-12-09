@@ -37,9 +37,9 @@ from typing import Annotated, Any, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from pps.workspace import ROOT, SOURCES, canonical_name
+from pps.workspace import DOCS, ROOT, SOURCES, canonical_name
 
-FOLDERS = ('docs/decisions', f'docs/{SOURCES}/*/decisions')
+FOLDERS = (f'{DOCS}/decisions', f'{DOCS}/{SOURCES}/*/decisions')
 SECTIONS = ('Context', 'Decision', 'Consequences')
 FILE_NAME = re.compile(r'(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md')
 EVIDENCE_ID = r'[a-z0-9][a-z0-9-]*'
@@ -203,7 +203,7 @@ def owner(root: Path, path: str) -> str | None:
     if not parts or parts[0] != root.name:
         return None
     inner = parts[1:]
-    for prefix in ((SOURCES,), ('docs', SOURCES)):
+    for prefix in ((SOURCES,), (DOCS, SOURCES)):
         n = len(prefix)
         if len(inner) > n and inner[:n] == prefix:
             return canonical_name(f'pps-{inner[n]}')
