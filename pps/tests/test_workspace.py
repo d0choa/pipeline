@@ -182,6 +182,34 @@ def test_cli_prints_the_stages_of_the_workspace_dockerfile():
     assert json.loads(result.stdout) == sorted(n for n in dockerfile_stages((ROOT / 'Dockerfile').read_text()) if n)
 
 
+BASE_STAGE = 'base'
+"""The workspace Dockerfile stage holding core, which every member stage builds on."""
+
+
+def test_each_workspace_dockerfile_stage_but_base_is_a_member_folder():
+    """A stage named after no member folder would build no member image, silently."""
+    stages = {n for n in dockerfile_stages((ROOT / 'Dockerfile').read_text()) if n}
+    folders = {m.name for m in members(ROOT) if m.name}
+
+    assert BASE_STAGE in stages
+    assert stages - {BASE_STAGE} <= folders
+
+
+def test_member_stage_installs_its_member_on_core():
+    stages = dockerfile_stages((ROOT / 'Dockerfile').read_text())
+
+    assert re.match(rf'FROM {BASE_STAGE} AS smoke_polars\n', stages['smoke_polars'], re.IGNORECASE)
+    assert 'uv sync --frozen --no-dev --package pps-smoke-polars' in stages['smoke_polars']
+
+
+def test_default_target_is_core():
+    """`docker build pps`, as the core image is published, builds the base stage only."""
+    text = (ROOT / 'Dockerfile').read_text()
+    froms = [line.strip() for line in text.splitlines() if re.match(r'\s*FROM\s', line, re.IGNORECASE)]
+
+    assert froms[-1] == f'FROM {BASE_STAGE}'
+
+
 def _declare_tasks(root: Path, path: str, package: str, modules: tuple[str, ...]) -> None:
     pyproject = root / path / 'pyproject.toml'
     pyproject.write_text(pyproject.read_text() + f'[project.entry-points."pps.tasks"]\ntasks = "{package}"\n')

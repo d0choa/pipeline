@@ -66,6 +66,14 @@ repository:
 docker build -t pps .
 ```
 
+The Dockerfile holds core in its `base` stage and, for each member run in a container
+(a Google Batch step), a stage named after the member folder that installs only that
+member on core:
+
+```sh
+docker build --target smoke_polars -t pps-smoke-polars .
+```
+
 
 ## Development
 
