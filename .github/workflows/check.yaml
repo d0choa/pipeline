@@ -19,16 +19,30 @@ jobs:
     outputs:
       include: ${{ steps.compute.outputs.include }}
       has_pts: ${{ steps.compute.outputs.has_pts }}
+      pps: ${{ steps.compute.outputs.pps }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR merge commit and its base parent
       - id: compute
         # pts has far more tests than the other packages, so it's sharded
         # separately across 4 runners with pytest-split to cut CI wall time.
+        # pps is a workspace: a PR checks its changed members and their dependants
+        # (all of them for a core, lockfile or Dockerfile change), a call with pps all.
         run: |
           packages='${{ inputs.packages || '["orchestration","pis","pps","pts","pos","datamodels"]' }}'
-          include=$(jq -c '[.[] | select(. != "pts") | {package: .}]' <<< "$packages")
+          include=$(jq -c '[.[] | select(. != "pts" and . != "pps") | {package: .}]' <<< "$packages")
           has_pts=$(jq -c 'any(. == "pts")' <<< "$packages")
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            pps=$(git diff --name-only HEAD^1 HEAD | PYTHONPATH=pps/src python3 -m pps.workspace affected)
+          elif jq -e 'any(. == "pps")' <<< "$packages" > /dev/null; then
+            pps=$(PYTHONPATH=pps/src python3 -m pps.workspace members)
+          else
+            pps='[]'
+          fi
           echo "include=$include" >> "$GITHUB_OUTPUT"
           echo "has_pts=$has_pts" >> "$GITHUB_OUTPUT"
+          echo "pps=$pps" >> "$GITHUB_OUTPUT"
 
   test:
     needs: matrix
@@ -45,13 +59,6 @@ jobs:
         with:
           version: '0.13.13'
           prune-cache: true # v9 flipped the default; keep the cache free of pre-built wheels
-
-      # the pps tests start a spark session
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
-        if: matrix.package == 'pps'
-        with:
-          distribution: temurin
-          java-version: '17'
 
       - name: Sync dependencies
         working-directory: ${{ matrix.package }}
@@ -141,6 +148,58 @@ jobs:
       - run: |
           if [[ "${{ needs.matrix.outputs.has_pts }}" == "true" ]]; then
             [[ "${{ needs.test-pts.result }}" == "success" ]] || exit 1
+          fi
+
+  test-pps:
+    needs: matrix
+    if: needs.matrix.outputs.pps != '[]'
+    name: Test pps ${{ matrix.member || 'core' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.pps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.13'
+          prune-cache: true # v9 flipped the default; keep the cache free of pre-built wheels
+
+      - name: Check the lockfile
+        working-directory: pps
+        run: uv lock --check
+
+      # spark tier tests need a JVM, only members with pyspark in their closure have them
+      - id: java
+        working-directory: pps
+        run: |
+          if uv export --frozen --no-hashes --package '${{ matrix.package }}' | grep -q '^pyspark=='; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.java.outputs.needed == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # each member in an environment holding only its closure
+      - name: Run tests
+        run: make -C pps test MEMBER='${{ matrix.member }}'
+
+      - name: Lint
+        run: make -C pps lint MEMBER='${{ matrix.member }}'
+
+  test-pps-gate:
+    name: Test pps
+    # stable context for branch protection; green when no pps member is affected
+    needs: [matrix, test-pps]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [[ '${{ needs.matrix.outputs.pps }}' != '[]' ]]; then
+            [[ "${{ needs.test-pps.result }}" == "success" ]] || exit 1
           fi
 
   lint:
