@@ -219,6 +219,58 @@ class TestGCSConnectorConfiguration:
         assert GCSConfig._HADOOP_CONNECTOR_JAR in conf.get('spark.jars', '')
 
 
+def _requested_conf(**session_kwargs: Any) -> dict[str, str]:
+    """Return the conf a new Session starts its SparkSession with, without starting it."""
+    requested: dict[str, str] = {}
+    original = SparkSession.Builder.config
+
+    def config(builder: SparkSession.Builder, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(conf := kwargs.get('conf'), SparkConf):
+            requested.update(conf.getAll())
+        return original(builder, *args, **kwargs)
+
+    with (
+        mock.patch.object(SparkSession.Builder, 'config', config),
+        mock.patch.object(SparkSession.Builder, 'getOrCreate', return_value=MagicMock(spec=SparkSession)),
+    ):
+        Session(dynamic_allocation=False, **session_kwargs)
+    return requested
+
+
+@pytest.mark.no_shared_spark
+@pytest.mark.usefixtures('_no_spark_session')
+class TestGCSConnectorByDefault:
+    """A Session that starts its own JVM reads and writes gs:// paths; one under spark-submit uses the cluster's."""
+
+    @pytest.fixture(autouse=True)
+    def _clean_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for var in ('PYSPARK_GATEWAY_PORT', 'GCS_AUTH_TYPE', 'GCS_PROJECT_ID'):
+            monkeypatch.delenv(var, raising=False)
+
+    def test_local_session_adds_the_connector_with_application_default_credentials(self) -> None:
+        conf = _requested_conf()
+
+        assert conf.get('spark.hadoop.fs.gs.impl') == 'com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem'
+        assert conf.get('spark.hadoop.fs.gs.auth.type') == GCSAuthType.APPLICATION_DEFAULT
+        assert GCSConfig._HADOOP_CONNECTOR_JAR in conf.get('spark.jars', '')
+
+    def test_local_session_keeps_the_auth_type_of_the_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv('GCS_AUTH_TYPE', 'COMPUTE_ENGINE')
+
+        assert _requested_conf().get('spark.hadoop.fs.gs.auth.type') == GCSAuthType.COMPUTE_ENGINE
+
+    def test_local_session_without_the_connector_on_request(self) -> None:
+        assert 'spark.hadoop.fs.gs.impl' not in _requested_conf(add_gcs_connector=False)
+
+    def test_spark_submit_session_uses_the_cluster_connector(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv('PYSPARK_GATEWAY_PORT', '12345')
+
+        conf = _requested_conf()
+
+        assert 'spark.hadoop.fs.gs.impl' not in conf
+        assert GCSConfig._HADOOP_CONNECTOR_JAR not in conf.get('spark.jars', '')
+
+
 def test_compare_conf_redacts_credentials() -> None:
     """Differences in credential settings are reported without their values."""
     session = Session.__new__(Session)

@@ -37,8 +37,10 @@ pps -c ../orchestration/src/orchestration/dags/pps_smoke/pps.yaml -s smoke
 pps -c ../orchestration/src/orchestration/dags/pps_smoke/pps.yaml -s smoke --env test
 ```
 
-A local Spark session writes to `gs://` only with `add_gcs_connector: true` in the
-task's `session` and `GCS_AUTH_TYPE=APPLICATION_DEFAULT`.
+With `--env`, `output` becomes `<env output>/local/<UTC timestamp>`, printed when the
+run starts, so a local run never overwrites the output of a DAG run. A Session that
+starts its own JVM adds the GCS connector, with your gcloud application default
+credentials unless `GCS_AUTH_TYPE` is set.
 
 > [!TIP]
 > You can also use PPS with [Make](https://www.gnu.org/software/make/). Running

@@ -33,6 +33,19 @@ def jvm_launched_by_spark_submit() -> bool:
     return 'PYSPARK_GATEWAY_PORT' in os.environ
 
 
+def _local_gcs_configuration() -> dict[str, Any]:
+    """GCS settings from the environment, with application default credentials unless `GCS_AUTH_TYPE` is set.
+
+    Application default credentials are the gcloud login on a laptop and the service account on a VM.
+    """
+    from pps.external.gcs import GCSAuthType, GCSConfig
+
+    conf = GCSConfig.from_env()
+    if 'GCS_AUTH_TYPE' not in os.environ:
+        conf = conf.model_copy(update={'auth_type': GCSAuthType.APPLICATION_DEFAULT})
+    return dict(conf)
+
+
 def _minor(v: str) -> tuple[str, ...]:
     """The major and minor parts of a version."""
     return tuple(v.split('.')[:2])
@@ -275,7 +288,7 @@ class Session:
         dynamic_allocation: bool = True,
         log_level: str | None = 'INFO',
         add_s3_connector: bool = False,
-        add_gcs_connector: bool = False,
+        add_gcs_connector: bool | None = None,
         add_delta_lake: bool = False,
         s3_configuration: dict[str, Any] | None = None,
         gcs_configuration: dict[str, Any] | None = None,
@@ -309,8 +322,10 @@ class Session:
                 necessary credentials (see `pps.external.s3.S3Config`) from the provided `s3_configuration` parameter,
                 `s3_configuration_path` or environment variables
                 in that order of precedence. If no credentials are provided, the failure is raised.
-            add_gcs_connector (bool): Whether to setup Spark configuration for GCS compatible storage. Defaults to
-                False.
+            add_gcs_connector (bool | None): Whether to setup Spark configuration for GCS compatible storage.
+                Defaults to None: on when the Session starts the JVM (a local run), with application default
+                credentials unless `GCS_AUTH_TYPE` is set, and off under `spark-submit`, where the cluster image
+                provides the connector.
                 If specified as `true`, the session will request the GCS connector and attempt to resolve
                 necessary credentials (see `pps.external.gcs.GCSConfig`) from the provided `gcs_configuration`
                 parameter, `gcs_configuration_path` or environment variables
@@ -343,6 +358,10 @@ class Session:
         self._gcs_configuration = gcs_configuration or {}
         self._gcs_configuration_path = gcs_configuration_path
         self._add_s3_connector = add_s3_connector
+        if add_gcs_connector is None:
+            add_gcs_connector = not jvm_launched_by_spark_submit()
+            if add_gcs_connector and not self._gcs_configuration and not gcs_configuration_path:
+                self._gcs_configuration = _local_gcs_configuration()
         self._add_gcs_connector = add_gcs_connector
         # Build the requested config, small overhead, but we
         # can report if existing session is up to date with provided configuration.
