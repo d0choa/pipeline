@@ -21,7 +21,14 @@ from anthropic import AnthropicGoogleCloud
 from google.auth import impersonated_credentials
 from otter.config.model import Config
 from pts.transformers.clinical_mira.moa.claude import read_usage
-from pts.transformers.clinical_mira.side_effects_ema import SideEffectsEmaSettings, stage_side_effects
+from pts.transformers.clinical_mira.side_effects.extract import extract_units
+from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects_ema import (
+    SideEffectsEmaSettings,
+    _product_units,
+    read_manifest,
+    stage_side_effects,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bakeoff'))
 import split_score
@@ -111,6 +118,35 @@ def per_document(src: Path, gold_dir: Path, run: Path) -> dict[str, dict[str, li
     return result
 
 
+def pooled(per_doc: dict[str, dict[str, list[int]]]) -> dict[str, list[float]]:
+    """Pooled recall and precision per measure from per-document true/false positive and false negative counts."""
+    result = {}
+    for key in ('events', 'category', 'percent'):
+        tp, fp, fn = (sum(d[key][i] for d in per_doc.values()) for i in range(3))
+        result[key] = [tp / (tp + fn) if tp + fn else 0.0, tp / (tp + fp) if tp + fp else 0.0]
+    return result
+
+
+def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[str, str], settings) -> dict:
+    """Score each run's grounded contexts alone, from the stored extractions (no client: a missing record aborts)."""
+    manifest = read_manifest(str(out / 'manifest.jsonl'), config)
+    units, errors = _product_units(manifest, str(args.pdf_dir.resolve()), config)
+    assert not errors, errors
+    distinct = list({u.unit_key: u for u in units}.values())
+    frame = units_frame(units)
+    scores = []
+    for run in range(1, settings.runs + 1):
+        extractions = extract_units(
+            distinct, run=run, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=None
+        )
+        contexts = contexts_frame(extractions, frame, manifest, runs=1)
+        target = out / f'predictions_run{run}'
+        predictions(summary_frame(contexts), contexts, ids, target, category='contexts')
+        scores.append(pooled(per_document(args.safety2_src, args.csv_dir, target)))
+    mean = {k: [sum(s[k][i] for s in scores) / len(scores) for i in range(2)] for k in scores[0]}
+    return {'runs': scores, 'mean': mean}
+
+
 def cost(work: Path) -> dict[str, dict[str, float]]:
     """Tokens and USD per record model from the batch caches in ``work``."""
     totals: dict[str, dict[str, float]] = {}
@@ -175,6 +211,20 @@ def main() -> None:
         predictions(summary, contexts, ids, run, category=category)
         split_score.main(args.safety2_src, args.csv_dir, [run])
         report['per_document'][category] = per_document(args.safety2_src, args.csv_dir, run)
+    report['arms'] = {'union': pooled(report['per_document']['contexts'])}
+    # events and contexts at least two of the three runs agree on
+    majority = 2 / settings.runs - 1e-9
+    run = out / 'predictions_majority'
+    predictions(
+        summary.filter(pl.col('agreement') >= majority),
+        contexts.filter(pl.col('agreement') >= majority),
+        ids,
+        run,
+        category='contexts',
+    )
+    report['arms']['majority'] = pooled(per_document(args.safety2_src, args.csv_dir, run))
+    report['arms']['per_run'] = per_run_arm(args, config, out, ids, settings)
+    print(json.dumps(report['arms'], indent=1))  # noqa: T201
     report['dropped_by_reason'] = dict(dropped['dropReason'].value_counts().iter_rows())
     report['judge'] = {
         'reason': dict(summary['judgeReason'].value_counts().iter_rows()),
