@@ -61,3 +61,12 @@ agreed threshold, so it cannot hold up the summary. The 12-label gold supports b
 
 2026-12-10 · David · Project PRs target `d0choa/pipeline` `main` and are merged
 straight away. (`mvp/side-effects` was the starting branch, at the same commit.)
+
+## D10 — Shipping bar for the summary layer: recall ≥ 0.85, precision ≥ 0.85
+
+2026-12-10 · David · On the benchmarks, the summary layer must find at least 85% of
+gold effects (minimum) and at least 85% of extracted effects must be correct (baseline
+for shipping). Every benchmark is imperfect (no true gold), so the bar is measured
+against adjudicated gold: extractions the gold lacks go to a judge, and a human checks
+a sample of the judge's calls (proposal, `moa/judge.py` pattern; to confirm in design).
+Prototype today: recall 0.86, precision 0.79 on the 12 EMA labels.
