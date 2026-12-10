@@ -30,6 +30,8 @@ def _heading_y(page: pymupdf.Page, pattern: re.Pattern) -> float | None:
         for block in page.get_text('dict')['blocks']
         for line in block.get('lines', [])
     ]
+    if not lines:
+        return None
     # A heading's number and title can be separate lines ("4.9" then "Overdose")
     for (text, top), (following, _) in zip(lines, [*lines[1:], ('', 0.0)], strict=True):
         if pattern.search(text) or (re.fullmatch(r'4\.[89]\.?', text) and pattern.search(f'{text} {following}')):
