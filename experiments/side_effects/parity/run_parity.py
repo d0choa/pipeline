@@ -22,7 +22,7 @@ from google.auth import impersonated_credentials
 from otter.config.model import Config
 from pts.transformers.clinical_mira.moa.claude import read_usage
 from pts.transformers.clinical_mira.side_effects.extract import extract_units
-from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.layers import _grounded, contexts_frame, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects_ema import (
     SideEffectsEmaSettings,
     _product_units,
@@ -118,6 +118,28 @@ def per_document(src: Path, gold_dir: Path, run: Path) -> dict[str, dict[str, li
     return result
 
 
+def raw_predictions(rows: pl.DataFrame, ids: dict[str, str], out: Path) -> None:
+    """Write ``<out>/<doc>/predictions.json`` from the first SmPC's extracted rows: no grounding, any assertion."""
+    first = rows.filter(pl.col('smpcId').str.ends_with(GOLD_SMPC))
+    for number, doc in ids.items():
+        grouped: dict[str, list[dict]] = {}
+        for row in first.filter(pl.col('emaProductNumber') == number).iter_rows(named=True):
+            percent = row['frequencyPercent']
+            grouped.setdefault(row['adverseEvent'], []).append({
+                'frequency_percent': None if percent is None else f'{percent:g}',
+                'frequency_prefix': row['frequencyPrefix'],
+                'frequency_word': row['frequencyWord'],
+            })
+        section = {
+            'predicted_labels': sorted(grouped),
+            'predicted_label_contexts': [{'adverse_event': e, 'contexts': c} for e, c in grouped.items()],
+        }
+        (out / doc).mkdir(parents=True, exist_ok=True)
+        (out / doc / 'predictions.json').write_text(
+            json.dumps({'predictions': {SECTION: section}}, indent=1, ensure_ascii=False), encoding='utf-8'
+        )
+
+
 def pooled(per_doc: dict[str, dict[str, list[int]]]) -> dict[str, list[float]]:
     """Pooled recall and precision per measure from per-document true/false positive and false negative counts."""
     result = {}
@@ -134,7 +156,7 @@ def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[s
     assert not errors, errors
     distinct = list({u.unit_key: u for u in units}.values())
     frame = units_frame(units)
-    scores = []
+    scores, raw_scores, drops = [], [], {}
     for run in range(1, settings.runs + 1):
         extractions = extract_units(
             distinct, run=run, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=None
@@ -143,8 +165,21 @@ def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[s
         target = out / f'predictions_run{run}'
         predictions(summary_frame(contexts), contexts, ids, target, category='contexts')
         scores.append(pooled(per_document(args.safety2_src, args.csv_dir, target)))
-    mean = {k: [sum(s[k][i] for s in scores) / len(scores) for i in range(2)] for k in scores[0]}
-    return {'runs': scores, 'mean': mean}
+        rows = _grounded(extractions, frame, manifest).filter(pl.col('smpcId').str.ends_with(GOLD_SMPC))
+        raw_target = out / f'predictions_raw_run{run}'
+        raw_predictions(rows, ids, raw_target)
+        raw_scores.append(pooled(per_document(args.safety2_src, args.csv_dir, raw_target)))
+        drops[run] = dict(rows['dropReason'].fill_null('grounded').value_counts().iter_rows())
+
+    def mean_of(runs: list[dict]) -> dict:
+        return {k: [sum(s[k][i] for s in runs) / len(runs) for i in range(2)] for k in runs[0]}
+
+    return {
+        'runs': scores,
+        'mean': mean_of(scores),
+        'ungrounded': {'runs': raw_scores, 'mean': mean_of(raw_scores)},
+        'first_smpc_rows_by_run_and_reason': drops,
+    }
 
 
 def cost(work: Path) -> dict[str, dict[str, float]]:
