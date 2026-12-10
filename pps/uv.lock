@@ -1981,7 +1981,7 @@ test = [{ name = "pytest", specifier = ">=9.0.3" }]
 
 [[package]]
 name = "pps-smoke-spark"
-version = "0.0.0.dev1"
+version = "0.0.0.dev2"
 source = { editable = "sources/smoke_spark" }
 dependencies = [
     { name = "pps-spark" },
