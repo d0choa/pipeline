@@ -1,11 +1,20 @@
 """The EMA product information task and its `side_effects_ema` step."""
 
+import asyncio
+import json
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pytest
+import requests
 import yaml
+from otter.config.model import Config
+from otter.scratchpad.model import Scratchpad
+from otter.task.model import Spec
+from otter.task.task_registry import TaskRegistry
 
+from pis.tasks import ema_product_information
 from pis.tasks.ema_product_information import EmaProductInformationSpec, select_products
 
 CONFIG_PATH = Path(__file__).parents[1] / 'config.yaml'
@@ -108,3 +117,56 @@ def test_side_effects_ema_step_parses() -> None:
     assert spec.max_concurrency == 8
     assert spec.medicines_url.endswith('medicines_json-report_en.json')
     assert spec.documents_url.endswith('epar_documents_json-report_en.json')
+
+
+def test_side_effects_ema_step_runs_and_writes_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry builds the task from the shipped step config; a run writes reports, PDFs and manifest."""
+    numbers = [f'EMEA/H/C/00000{i}' for i in range(1, 5)]
+    urls = [PI_URL.format(f'p{i}') for i in range(1, 4)] + ['https://example.org/p4_de.pdf']
+    medicines = {'data': [_medicine(n) for n in numbers]}
+    documents = {'data': [_document(n, u) for n, u in zip(numbers, urls, strict=True)]}
+
+    task_spec = yaml.safe_load(CONFIG_PATH.read_text())['steps']['side_effects_ema'][0]
+    responses: dict[str, bytes | Exception] = {
+        task_spec['medicines_url']: json.dumps(medicines).encode(),
+        task_spec['documents_url']: json.dumps(documents).encode(),
+        urls[0]: b'%PDF-one',
+        urls[1]: b'%PDF-two',
+        urls[2]: requests.ConnectionError('boom'),
+    }
+
+    def fake_get(url: str) -> bytes:
+        response = responses[url]
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    monkeypatch.setattr(ema_product_information, '_get', fake_get)
+
+    config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=tmp_path)
+    registry = TaskRegistry(config, Scratchpad())
+    registry.register('pis.tasks')
+    task = registry.build(Spec(**task_spec))
+    assert isinstance(task, ema_product_information.EmaProductInformation)
+
+    async def run() -> None:
+        await task.run()
+
+    asyncio.run(run())
+
+    out = tmp_path / 'input' / 'ema'
+    assert json.loads((out / 'medicines.json').read_text()) == medicines
+    assert json.loads((out / 'documents.json').read_text()) == documents
+    manifest = [json.loads(line) for line in (out / 'manifest.jsonl').read_text().splitlines()]
+    assert [(r['emaProductNumber'], r['status']) for r in manifest] == [
+        ('EMEA/H/C/000001', 'downloaded'),
+        ('EMEA/H/C/000002', 'downloaded'),
+        ('EMEA/H/C/000003', 'failed'),
+        ('EMEA/H/C/000004', 'skipped_url'),
+    ]
+    assert [r['pdfPath'] for r in manifest] == [f'input/ema/pdf/EMEA_H_C_00000{i}.pdf' for i in range(1, 5)]
+    assert manifest[0]['documentDate'] == '2026-05-04'
+    assert (tmp_path / manifest[0]['pdfPath']).read_bytes() == b'%PDF-one'
+    assert (tmp_path / manifest[1]['pdfPath']).read_bytes() == b'%PDF-two'
+    assert not (tmp_path / manifest[2]['pdfPath']).exists()
+    assert not (tmp_path / manifest[3]['pdfPath']).exists()
