@@ -16,7 +16,8 @@ from pts.transformers.clinical_mira.side_effects.units import Unit
 class FakeBatches:
     """Message Batches stand-in answering ``yes`` unless the event is ``nausea``, which gets ``no``."""
 
-    def __init__(self) -> None:
+    def __init__(self, expire: bool = False) -> None:
+        self.expire = expire
         self.created: list[list[dict]] = []
 
     def create(self, *, requests: list[dict]) -> SimpleNamespace:
@@ -28,6 +29,9 @@ class FakeBatches:
 
     def results(self, batch_id: str):
         for request in self.created[int(batch_id.split('_')[1]) - 1]:
+            if self.expire:
+                yield SimpleNamespace(custom_id=request['custom_id'], result=SimpleNamespace(type='expired'))
+                continue
             question = request['params']['messages'][0]['content'][-1]['text']
             verdict = 'no' if "'nausea'" in question else 'yes'
             message = SimpleNamespace(
@@ -61,8 +65,7 @@ def _summary(agreements: list[float]) -> pl.DataFrame:
         'emaProductNumber': ['EMEA/H/C/000001'] * len(agreements),
         'adverseEvent': [f'event {i}' for i in range(len(agreements))],
         'agreement': agreements,
-        'smpcIds': [['smpc-1']] * len(agreements),
-        'pages': [[4, 5]] * len(agreements),
+        'unitKeys': [['smpc-1-4', 'smpc-1-5']] * len(agreements),
     })
 
 
@@ -110,6 +113,7 @@ def test_judge_verdict_joined(tmp_path: Path) -> None:
     assert judged['adverseEvent'].to_list() == ['rash', 'nausea']
     assert judged['judgeVerdict'].to_list() == ['yes', 'no']
     assert judged['judgeRationale'].to_list() == ['yes.', 'no.']
+    assert judged['judgeError'].to_list() == [None, None]
     content = batches.created[0][0]['params']['messages'][0]['content']
     assert [block['type'] for block in content] == ['document', 'document', 'text']
     assert content[-1]['text'].startswith("Does this page state '")
@@ -133,7 +137,44 @@ def test_judge_without_pages_has_null_verdict(tmp_path: Path) -> None:
     )
 
     assert judged['judgeVerdict'].to_list() == [None]
+    assert judged['judgeError'].to_list() == ['no_units']
 
 
 def test_judge_revision_follows_prompt_and_model() -> None:
     assert len({judge_revision('m', 'p'), judge_revision('n', 'p'), judge_revision('m', 'q')}) == 3
+
+
+def test_judge_sends_only_the_units_the_event_came_from(tmp_path: Path) -> None:
+    selected = _summary([0.5]).with_columns(
+        pl.Series('unitKeys', [['smpc-A-4', 'smpc-A-5']]), pl.lit('disagreement').alias('judgeReason')
+    )
+    units = [_unit('smpc-A', 4), _unit('smpc-A', 5), _unit('smpc-B', 7), _unit('smpc-A', 9)]
+    batches = FakeBatches()
+
+    judge(
+        selected,
+        units,
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(batches),
+    )
+
+    content = batches.created[0][0]['params']['messages'][0]['content']
+    assert [block['type'] for block in content] == ['document', 'document', 'text']
+
+
+def test_judge_failed_request_has_the_error(tmp_path: Path) -> None:
+    selected = _summary([0.5]).with_columns(pl.lit('disagreement').alias('judgeReason'))
+
+    judged = judge(
+        selected,
+        [_unit('smpc-1', 4)],
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(FakeBatches(expire=True)),
+    )
+
+    assert judged['judgeVerdict'].to_list() == [None]
+    assert judged['judgeError'].to_list() == ['expired']

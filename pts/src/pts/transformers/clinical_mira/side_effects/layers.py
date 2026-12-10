@@ -52,7 +52,7 @@ _CONTEXT_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'adverseEvent', 'termCanonical', 'assertion', 'source'),
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
-    *('documentUrl', 'documentDate', 'eventAgreement'),
+    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys'),
 ]
 _DROPPED_COLUMNS = ['emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason']
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
@@ -169,13 +169,23 @@ def contexts_frame(
         pl.col(c).drop_nulls().first()
         for c in _CONTEXT_COLUMNS
         if c
-        not in {'adverseEvent', 'agreement', 'eventAgreement', 'emaProductNumber', 'smpcId', 'page', 'frequencyPercent'}
+        not in {
+            'adverseEvent',
+            'agreement',
+            'eventAgreement',
+            'emaProductNumber',
+            'smpcId',
+            'page',
+            'frequencyPercent',
+            'unitKeys',
+        }
     ]
     return (
         grounded
         .group_by(key, maintain_order=True)
         .agg(
             pl.col('page').first(),
+            pl.col('unit_key').unique().sort().alias('unitKeys'),
             pl.col('adverseEvent').mode().first(),
             *first,
             pl.col('eventAgreement').first(),
@@ -191,7 +201,8 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
 
     ``frequencyCategory`` is the highest band among the stated frequency words (never derived from a percentage);
     ``categoryVariesBySmpc`` flags SmPCs of the product stating different bands. ``agreement`` is the contexts'
-    ``eventAgreement`` and ``evidenceQuote`` comes from the context with the highest ``agreement``.
+    ``eventAgreement``; ``unitKeys`` are the sorted keys of the units the observed contexts come from; ``evidenceQuote``
+    comes from the context with the highest ``agreement``.
     """
     observed = (
         contexts
@@ -216,6 +227,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             pl.col('eventAgreement').max().alias('agreement'),
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
+            pl.col('unitKeys').explode().unique().sort().alias('unitKeys'),
             pl.col('evidenceQuote').first(),
             pl.col('documentUrl').first(),
             pl.col('documentDate').first(),
@@ -236,6 +248,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             'agreement',
             'smpcIds',
             'pages',
+            'unitKeys',
             'evidenceQuote',
             'documentUrl',
             'documentDate',

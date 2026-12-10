@@ -65,6 +65,7 @@ def test_contexts_carry_provenance_and_parsed_values():
     r = contexts.row(0, named=True)
     assert contexts.height == 1
     assert (r['emaProductNumber'], r['smpcId'], r['page']) == ('EMEA/H/C/001', 'EMEA/H/C/001#1', 3)
+    assert r['unitKeys'] == ['key-1-3']
     assert r['frequencyPercent'] == 12.7 and r['frequencyWord'] == 'common'
     assert r['evidenceQuote'] == QUOTE_NAUSEA and r['agreement'] == 1.0
     assert (r['documentUrl'], r['documentDate']) == ('https://ema.example/a.pdf', '2026-01-02')
@@ -136,6 +137,7 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'eventAgreement': 1.0,
         'documentUrl': 'u',
         'documentDate': '2026-01-02',
+        'unitKeys': [f'key-P1-{smpc}'],
     }
     return base | kw
 
@@ -153,6 +155,7 @@ def test_summary_highest_band_and_flag():
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'common' and row['categoryVariesBySmpc'] is True
     assert row['smpcIds'] == ['P1#1', 'P1#2'] and row['pages'] == [1, 2]
+    assert row['unitKeys'] == ['key-P1-1', 'key-P1-2']
     assert row['confidence'] is None
 
 

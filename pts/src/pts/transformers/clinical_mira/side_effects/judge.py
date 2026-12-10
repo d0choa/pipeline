@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 JUDGE_MODEL = 'side_effects_judge'
 """Name of the model in the record store."""
 JUDGE_EFFORT = 'medium'
-JUDGE_MAX_TOKENS = 2000
+JUDGE_MAX_TOKENS = 16000
 QUESTION = (
     "Does this page state '{event}' as an observed adverse reaction of this medicine "
     '(not negated, hypothetical, a class effect, an animal finding, or placebo only)?'
@@ -69,15 +69,6 @@ def select_for_judging(summary: pl.DataFrame, sample_share: float = 0.05, seed: 
     )
 
 
-def _pages(row: dict, by_page: dict[tuple[str, int], Unit]) -> list[Unit]:
-    return [
-        by_page[key]
-        for smpc_id in sorted(row['smpcIds'])
-        for page in sorted(row['pages'])
-        if (key := (smpc_id, page)) in by_page
-    ]
-
-
 def _record_text(row: dict, pages: list[Unit], revision: str) -> str:
     where = ','.join(unit.unit_key for unit in pages)
     return f'{row["emaProductNumber"]}|{row["adverseEvent"]}|{where}|judge={revision[:16]}'
@@ -108,14 +99,15 @@ def judge(
     client: Any = None,
     model: str = 'claude-sonnet-5-5',
 ) -> pl.DataFrame:
-    """Add ``judgeVerdict`` and ``judgeRationale`` to the rows of ``selected``.
+    """Add ``judgeVerdict``, ``judgeRationale`` and ``judgeError`` to the rows of ``selected``.
 
-    The judge sees the unit PDF of each of the row's ``smpcIds`` and ``pages`` that is among ``units``, one document
-    block per page. A row with no such unit, or whose request failed, has null verdict and rationale.
+    The judge sees the PDF of each unit in the row's ``unitKeys`` that is among ``units``, one document block per
+    unit. A row with no such unit (``judgeError`` ``no_units``), or whose request failed (``judgeError`` the error
+    type), has null verdict and rationale.
 
     Args:
-        selected: Summary rows (:py:func:`select_for_judging`), with ``emaProductNumber``, ``adverseEvent``,
-            ``smpcIds`` and ``pages``.
+        selected: Summary rows (:py:func:`select_for_judging`), with ``emaProductNumber``, ``adverseEvent`` and
+            ``unitKeys``.
         units: The page units the summary was built from.
         store_uri: Root of the record stores, an absolute URI.
         snapshot: The staging version, naming the batch state file.
@@ -131,19 +123,19 @@ def judge(
     """
     system_prompt = load_prompt('judge')
     revision = judge_revision(model, system_prompt)
-    by_page = {(unit.smpc_id, unit.page): unit for unit in units}
+    by_key = {unit.unit_key: unit for unit in units}
     rows = selected.to_dicts()
     texts: list[str | None] = []
     contents: dict[str, list[dict]] = {}
     for row in rows:
-        pages = _pages(row, by_page)
+        pages = [by_key[key] for key in row['unitKeys'] if key in by_key]
         if not pages:
             texts.append(None)
             continue
         text = _record_text(row, pages, revision)
         texts.append(text)
         contents[text] = _content(row, pages)
-    outputs, _ = (
+    outputs, errors = (
         run_records(
             contents,
             response_model=JudgeVerdict,
@@ -163,7 +155,9 @@ def judge(
         else ({}, {})
     )
     verdicts = [JudgeVerdict.model_validate_json(outputs[t]) if t is not None and t in outputs else None for t in texts]
+    judge_errors = ['no_units' if t is None else None if t in outputs else errors.get(t, 'failed') for t in texts]
     return selected.with_columns(
         pl.Series('judgeVerdict', [v.verdict if v else None for v in verdicts], dtype=pl.String),
         pl.Series('judgeRationale', [v.reason if v else None for v in verdicts], dtype=pl.String),
+        pl.Series('judgeError', judge_errors, dtype=pl.String),
     )
