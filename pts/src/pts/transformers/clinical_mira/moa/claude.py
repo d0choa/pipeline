@@ -142,12 +142,19 @@ def custom_id(request_id: str) -> str:
     return f'{re.sub(r"[^A-Za-z0-9_-]", "_", request_id)[:47]}-{digest}'
 
 
-def _params(text: str, system_prompt: str, schema: dict, model: str, effort: str, max_tokens: int) -> dict[str, Any]:
+def _params(
+    content: str | list[dict],
+    system_prompt: str,
+    schema: dict,
+    model: str,
+    effort: str,
+    max_tokens: int,
+) -> dict[str, Any]:
     return {
         'model': model,
         'max_tokens': max_tokens,
         'system': [{'type': 'text', 'text': system_prompt, 'cache_control': {'type': 'ephemeral'}}],
-        'messages': [{'role': 'user', 'content': text}],
+        'messages': [{'role': 'user', 'content': content}],
         'output_config': {'format': {'type': 'json_schema', 'schema': schema}, 'effort': effort},
     }
 
@@ -214,8 +221,13 @@ def run_batch_cached(
     max_batch_bytes: int = MAX_BATCH_BYTES,
     poll_seconds: float = POLL_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    contents: dict[str, list[dict]] | None = None,
 ) -> tuple[dict[str, BaseModel], dict[str, str]]:
     """Run each ``(request_id, input_text)`` through Claude in batches, reusing cached results.
+
+    ``contents`` maps a request id to the message content blocks sent in place of its text (a
+    document block and a text block, say). The cache key is still built from the text, so pass
+    a key that identifies the blocks. Batches are sized on the blocks as sent.
 
     Returns:
         The validated response per request id that succeeded, and the error type per
@@ -296,7 +308,7 @@ def run_batch_cached(
     batch_requests = [
         {
             'custom_id': custom_id(request_id),
-            'params': _params(text, system_prompt, schema, model, effort, max_tokens),
+            'params': _params((contents or {}).get(request_id, text), system_prompt, schema, model, effort, max_tokens),
         }
         for request_id, text in pending
     ]

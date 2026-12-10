@@ -393,3 +393,37 @@ def test_a_torn_cache_line_is_skipped_and_the_next_write_starts_a_new_line(tmp_p
     assert read_cache(path) == {'k1': {'value': 'x'}}
     start_on_a_new_line(path)
     assert path.read_text().endswith('\n')
+
+
+DOC_BLOCK = {'type': 'document', 'source': {'type': 'base64', 'media_type': 'application/pdf', 'data': 'JVBERi0='}}
+TEXT_BLOCK = {'type': 'text', 'text': 'Extract section 4.8.'}
+
+
+def test_document_blocks_sent_and_cached(tmp_path):
+    batches = FakeBatches(respond=lambda content: {'value': 'ok'})
+    contents = {'u1': [DOC_BLOCK, TEXT_BLOCK]}
+
+    results, _ = _run(batches, tmp_path, requests=[('u1', 'key-1')], contents=contents)
+    _run(batches, tmp_path, requests=[('u1', 'key-1')], contents=contents)
+
+    assert batches.created[0][0]['params']['messages'][0]['content'] == [DOC_BLOCK, TEXT_BLOCK]
+    assert results['u1'] == Echo(value='ok')
+    assert len(batches.created) == 1
+
+
+def test_requests_without_blocks_still_send_their_text(tmp_path):
+    batches = FakeBatches(respond=lambda content: {'value': str(content)})
+
+    _run(batches, tmp_path, requests=[('u1', 'key-1'), ('u2', 'key-2')], contents={'u1': [TEXT_BLOCK]})
+
+    sent = {r['custom_id']: r['params']['messages'][0]['content'] for r in batches.created[0]}
+    assert sent == {custom_id('u1'): [TEXT_BLOCK], custom_id('u2'): 'key-2'}
+
+
+def test_batches_are_split_on_the_size_of_the_blocks_not_the_key_text(tmp_path):
+    batches = FakeBatches(respond=lambda content: {'value': 'ok'})
+    big = {'u1': [{**DOC_BLOCK, 'pad': 'x' * 5000}], 'u2': [{**DOC_BLOCK, 'pad': 'x' * 5000}]}
+
+    _run(batches, tmp_path, requests=[('u1', 'k1'), ('u2', 'k2')], contents=big, max_batch_bytes=8000)
+
+    assert [len(b) for b in batches.created] == [1, 1]
