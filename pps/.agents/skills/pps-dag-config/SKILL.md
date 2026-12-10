@@ -1,0 +1,105 @@
+---
+name: pps-dag-config
+description: Write or change the DAG folder of a pps staging DAG - `config.yaml` and `pps.yaml`, step linking, `pps_version` pins, labels and the import checks.
+---
+
+# pps DAG configuration
+
+A **pps DAG folder** is `orchestration/src/orchestration/dags/<dag>/` with three files:
+
+- `__init__.py` builds the DAG; copy it from `pps_smoke/` and change its docstring.
+- `config.yaml` holds the infrastructure, read by `StagingDagConfig`: environments,
+  clusters and the steps with where they run.
+- `pps.yaml` holds the Otter config of the pps steps: `package`, scratchpad defaults and
+  steps.
+
+`pps_smoke/` (a `pyspark` step on Dataproc) and `pps_smoke_batch/` (a `polars` step on
+Google Batch) are working examples. The ingestion process is in
+[pps/AGENTS.md](../../../AGENTS.md).
+
+## config.yaml
+
+- `env` names the environment a run uses. Each `environments.<env>` has `input` (named
+  input roots), `output` (the run folder) and `scratchpad`, which holds the pin
+  `pps_version`.
+- Test outputs go under `gs://ot_orchestration/test/<dag>/test/`, in a new folder named
+  with `date -u +%Y%m%dT%H%M%S`.
+- `infrastructure.clusters.<name>` defines the Dataproc clusters.
+- `steps.<name>` has `kind` (`dataproc`, `batch` or `vm`), `definition` and `depends_on`.
+- Placeholders are `{{name}}` (e.g. `{{output}}`), filled by the DAG builder.
+
+## pps.yaml
+
+```yaml
+package: pps-<name>
+scratchpad:
+  output: work/<dag>        # default for local runs
+steps:
+  <step>:
+    - name: polars <description>   # the task type comes first: polars or pyspark
+      step: <name>.<function>
+      settings:
+        destination: ${output}/output/<dataset>
+```
+
+Placeholders are `${name}` or `$name`. Every placeholder has a default in `scratchpad`.
+
+## Linking
+
+A step of `config.yaml` whose name is a step of `pps.yaml` runs that pps step. Its
+`definition` holds only where it runs:
+
+- `kind: dataproc`: `cluster`;
+- `kind: batch`: any of `instance`, `service_account_email`, `service_account_scopes`,
+  `instance_resource_spec`, `max_run_duration`, `max_retry_count`, `exit_codes`. The
+  member needs its `Dockerfile` stage (`pps-subpackages`).
+
+Every other step of `config.yaml` has its own definition (`main`/`args`, `index`/`job`,
+`image`/`command`).
+
+At run time the environment becomes scratchpad keys over the `pps.yaml` defaults:
+`input.<name>` for each input root, `output`, and each `scratchpad` key as it is, every
+value a string. A key only in the environment is passed through.
+
+## Pins
+
+`pps_version` in each environment pins the member version the DAG runs: a released date
+version, or a dev version (`<version>.<branch>.<sha>`, from `pps-dag-run`) while
+developing. From the `production` phase on, the `prod` pin equals `pin` in the status file.
+CI validates the `pps.yaml` of a changed DAG folder against `steps.schema.json` at the tag
+`pps-<name>@v<pps_version>`, so the tag must exist.
+
+## Labels
+
+The DAG builder sets the labels `staging_env`, `pps_package` and `pps_version` on every
+cluster, VM and Batch job of a pps step. `config.yaml` sets none of them.
+
+## Checks
+
+Parsing the DAG fails, naming the DAG, the step and the rule, when:
+
+- a step is in `pps.yaml` and also has its own definition;
+- a step is neither in `pps.yaml` nor defined itself;
+- a step of `pps.yaml` is used by no step of `config.yaml`;
+- `package` is no workspace member, or a step function lies outside it and its workspace
+  dependencies;
+- a `${…}` has no value after the merge, or no default in the `pps.yaml` scratchpad;
+- `pps.yaml` contains `{{`, or `config.yaml` contains `${`;
+- a `batch` pps step runs a member with no `Dockerfile` stage.
+
+Run the checks from `orchestration/`:
+
+```sh
+uv run --frozen python -c "from orchestration.dags.<dag> import dag; print(dag.dag_id, sorted(dag.task_ids))"
+uv run --frozen pytest tests/test_dag_validation.py -q
+git fetch --tags
+uv run --frozen --all-groups python -m orchestration.utils.pps_pins src/orchestration/dags/<dag>
+```
+
+**Done when** the DAG imports, `test_dag_validation.py` passes and `pps_pins` reports the
+DAG valid at its pins.
+
+## Report
+
+End with a report of three items: files changed, commands run (with their results), PR
+opened (its URL, or none).
