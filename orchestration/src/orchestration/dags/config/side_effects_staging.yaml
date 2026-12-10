@@ -7,9 +7,9 @@ staging_version: '2026-12-10'
 # Where the snapshots and the record store live
 bucket: 'gs://side_effects_staging'
 
-# Pipeline package versions (placeholders: the pins of clinical_staging.yaml; Task 12 pins the dev builds)
-pis_version: '26.12.0rc17'
-pts_version: '26.12.0.dev1.aact-extraction-v2.5ce3f34'
+# Pipeline package versions
+pis_version: '27.3.0rc7.dev1.se-plan-1.0d34d12'
+pts_version: '27.3.0rc10.dev1.se-plan-1.0d34d12'
 
 machine_type: 'n1-standard-8'
 boot_disk_size: 50
