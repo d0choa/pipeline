@@ -1,6 +1,6 @@
 # Side effects from EMA labels: MVP design
 
-2026-12-10 · status: draft for David's approval · decisions D1–D20 in `../decision-log.md`
+2026-12-10 · status: approved by David 2026-12-10 · decisions D1–D21 in `../decision-log.md`
 
 ## Intent
 
@@ -232,7 +232,7 @@ versions, so a label whose 4.8 pages have not changed is never paid for twice.
 Extraction: about $0.01 per label per run; K = 3 → about $0.03; 1,540 products → about $50
 per full run before deduplication, then only changed pages. Judge on disagreements: estimate
 after the first full run. Any single run over $20 needs David's approval (the first full
-staging run will).
+staging run, about $50, is approved in advance: D21).
 
 ## Left to the builder
 
