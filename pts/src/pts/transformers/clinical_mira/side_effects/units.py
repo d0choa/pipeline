@@ -136,7 +136,9 @@ def find_sections(pdf: bytes) -> list[Section]:
             for index, top, bottom in located.pages:
                 page = doc.pages[index]
                 x0, y0, x1, y1 = page.bbox  # y0 is the top of the page
-                top, bottom = (y0 if top is None else top), (y1 if bottom is None else bottom)
+                # a line can sit a hair outside the page; pdfplumber rejects a box that does
+                top = y0 if top is None else min(max(top, y0), y1)
+                bottom = y1 if bottom is None else min(max(bottom, y0), y1)
                 texts.append(normalise(page.within_bbox((x0, top, x1, bottom)).extract_text() or ''))
                 _, _, _, edge = page.cropbox
                 pages.append((index, (round(x0, 2), round(edge - bottom, 2), round(x1, 2), round(edge - top, 2))))
@@ -172,7 +174,9 @@ def _page_texts(pdf: bytes, section: Section) -> list[str]:
         for index, (left, bottom, right, top) in section.pages:
             page = doc.pages[index]
             edge = page.cropbox[3]
-            texts.append(normalise(page.within_bbox((left, edge - top, right, edge - bottom)).extract_text() or ''))
+            x0, y0, x1, y1 = page.bbox
+            box = (max(left, x0), max(edge - top, y0), min(right, x1), min(edge - bottom, y1))
+            texts.append(normalise(page.within_bbox(box).extract_text() or ''))
     return texts
 
 

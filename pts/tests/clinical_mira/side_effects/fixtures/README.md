@@ -9,3 +9,5 @@ PDF slices of EMA product-information documents, built by `build_fixtures.py`
 
 Source: European Medicines Agency (EMA), https://www.ema.europa.eu. EMA documents are reused
 with acknowledgement of the source.
+- `offset_cropbox.pdf`: two section 4.8 pages of an EMA product information whose crop box sits 0.004 points
+  above the page's bounding box (the box that made pdfplumber reject the section's page box).

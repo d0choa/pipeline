@@ -137,3 +137,9 @@ def test_unit_crop_geometry():
     # the page number can come first in pdfium's reading order
     assert re.match(r'(\d+ )?4\.8 Undesirable effects', first_text)
     assert 'drive or use machines' not in first_text  # section 4.7, above the heading
+
+
+def test_build_units_crop_box_a_hair_above_the_page():
+    units = build_units(read('offset_cropbox.pdf'), 'EMEA/H/C/000001')
+    assert [u.page for u in units] == [1, 2]
+    assert all(u.page_text for u in units)
