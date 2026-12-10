@@ -22,8 +22,9 @@ Google Batch) are working examples. The ingestion process is in
 - `env` names the environment a run uses. Each `environments.<env>` has `input` (named
   input roots), `output` (the run folder) and `scratchpad`, which holds the pin
   `pps_version`.
-- Test outputs go under `gs://ot_orchestration/test/<dag>/test/`, in a new folder named
-  with `date -u +%Y%m%dT%H%M%S`.
+- Each environment writes under its own output root, in a new run folder named with
+  `date -u +%Y%m%dT%H%M%S`. The smoke DAGs use `gs://ot_orchestration/test/<dag>/test/`
+  as the `test` root; a datasource sets its own `test` and `prod` roots.
 - `infrastructure.clusters.<name>` defines the Dataproc clusters.
 - `steps.<name>` has `kind` (`dataproc`, `batch` or `vm`), `definition` and `depends_on`.
 - Placeholders are `{{name}}` (e.g. `{{output}}`), filled by the DAG builder.
@@ -66,14 +67,17 @@ value a string. A key only in the environment is passed through.
 
 `pps_version` in each environment pins the member version the DAG runs: a released date
 version, or a dev version (`<version>.<branch>.<sha>`, from `pps-dag-run`) while
-developing. From the `production` phase on, the `prod` pin equals `pin` in the status file.
-CI validates the `pps.yaml` of a changed DAG folder against `steps.schema.json` at the tag
-`pps-<name>@v<pps_version>`, so the tag must exist.
+developing. CI validates the `pps.yaml` of a changed DAG folder against
+`steps.schema.json` at the tag `pps-<name>@v<pps_version>` of every environment, `prod`
+included, so each pin names an existing tag holding `steps.schema.json`. Until the
+production run, pin `prod` to the same dev or date version as `test`. From the
+`production` phase on, the `prod` pin equals `pin` in the status file.
 
 ## Labels
 
-The DAG builder sets the labels `staging_env`, `pps_package` and `pps_version` on every
-cluster, VM and Batch job of a pps step. `config.yaml` sets none of them.
+The DAG builder sets `staging_env` on every resource of a staging DAG, and `pps_package`
+and `pps_version` on each Dataproc job and Batch job of a pps step. A cluster carries the
+pps labels only when every step on it is a pps step. `config.yaml` sets none of them.
 
 ## Checks
 
