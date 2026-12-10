@@ -113,3 +113,39 @@ precision), ahead of parsed text and level with or ahead of Sonnet at a fourteen
 cost (about $0.01 per label). No table parser is built; a light text-layer reader finds
 4.8 and checks quotes. Provenance is page + verbatim quote. Sonnet or Opus only as a
 judge. See `research/2026-12-10-input-bakeoff.md`.
+
+## D16 — Summary rows per EMA product; conflicts keep the highest band, flagged
+
+2026-12-10 · David · A product-information PDF holds one SmPC per strength or form (Xarelto:
+six, 94–99.6% similar, none identical). Each distinct 4.8 is extracted and gets an SmPC id
+(product number + strength/form); contexts carry it. The summary has one row per product ×
+effect. When SmPCs give an effect different categories, the summary keeps the highest
+frequency band and flags `category_varies_by_smpc`.
+
+## D17 — Run it the way the other staging DAGs run
+
+2026-12-10 · David · "The smoothest possible way": `side_effects_staging` follows
+`clinical_staging` (Airflow run as in the `staging-dag-run` and `unified-pipeline-run`
+skills, steps on short-lived GCE VMs, images from dev versions), and the unified pipeline
+copies the snapshot as it copies clinical staging. `gs://side_effects_staging` must be
+readable and writable by every service account those steps and the release use; the builder
+lists the accounts and David grants them.
+
+## D18 — Below the bar, keep iterating
+
+2026-12-10 · David · The bar (D10) is judged on all EMA gold labels (12 + about 30, pre-filled
+ones included). TAC 2017 is reported, not gated. If the summary layer falls short, quality
+work continues until it passes; it does not ship flagged below the bar.
+
+## D19 — The summary layer goes through publishing (pos)
+
+2026-12-10 · David · `side_effect` gets a datamodel now and goes through the full pos
+publication (ClickHouse, OpenSearch where relevant, BigQuery, FTP/AWS, Croissant), with the
+EMA acknowledgement in its metadata. The contexts model is added only when its threshold is
+agreed (datamodels publishes every model it discovers).
+
+## D20 — Ines confirms the assertion field in the gold
+
+2026-12-10 · David · The pre-fill proposes `assertion` (observed, negated, hypothetical, class
+effect, animal, placebo only) and Ines confirms it while validating. `source` and
+`patient_population` stay optional in the gold.
