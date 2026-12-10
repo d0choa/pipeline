@@ -248,6 +248,21 @@ def test_a_core_change_bumps_the_core_rc(repo: Path):
     assert version_of(repo, 'pps') == '1.0.0rc2'
 
 
+@pytest.mark.parametrize('path', ['pps/tests/test_core.py', 'pps/tests/data_samples/sample.json'])
+def test_a_core_test_change_releases_nothing(repo: Path, path: str):
+    commit(repo, {path: 'x = 1\n'})
+    before = head(repo)
+
+    assert bump(repo) == set()
+    assert head(repo) == before
+
+
+def test_a_core_change_with_a_test_change_still_releases_core_and_every_member(repo: Path):
+    commit(repo, {'pps/src/pps/core.py': 'x = 1\n', 'pps/tests/test_core.py': 'x = 1\n'})
+
+    assert bump(repo) == {'pps@v1.0.0rc2', *(f'pps-{m}@v{DATE}' for m in ('base', 'leaf', 'other'))}
+
+
 @pytest.mark.parametrize(
     'files',
     [

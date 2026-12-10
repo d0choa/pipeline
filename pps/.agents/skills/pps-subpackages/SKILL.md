@@ -89,7 +89,7 @@ fails when it is stale; member CI runs it on PRs. Orchestration CI validates a D
   release it.
 - A member with a `Dockerfile` stage gets an image in Artifact Registry at each release.
 - Core `pps` follows the rc/final versions of the other packages and is bumped only by
-  core changes.
+  core changes. A change only to core's tests, `pps/tests/`, releases nothing.
 
 ## Checks before a PR
 

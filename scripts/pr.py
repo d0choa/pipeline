@@ -19,8 +19,8 @@
 # the folder of a member it depends on, its own lockfile export or its stage in
 # pps/Dockerfile (the stage named after its folder); and whenever a member it
 # depends on is released. Core is judged the same way on its own files, its export
-# and the Dockerfile outside member stages. Docs, skills and Markdown never release
-# a workspace member or core.
+# and the Dockerfile outside member stages. Docs, skills, Markdown and core's tests
+# (pps/tests/) never release a workspace member or core.
 
 import atexit
 import io
@@ -131,10 +131,11 @@ def is_ignored(path: str) -> bool:
 
 
 def own_paths(member: Any) -> list[str]:
-    """Git pathspecs of `member`'s files; core's lockfile and Dockerfile are judged apart."""
+    """Git pathspecs of `member`'s files; core's lockfile and Dockerfile are judged apart, its tests never."""
     if member.name:
         return [f'{WORKSPACE}/{member.path.as_posix()}/']
-    return [f'{WORKSPACE}/', *(f':(exclude){WORKSPACE}/{p}' for p in ('sources/', 'uv.lock', 'Dockerfile'))]
+    excluded = ('sources/', 'tests/', 'uv.lock', 'Dockerfile')
+    return [f'{WORKSPACE}/', *(f':(exclude){WORKSPACE}/{p}' for p in excluded)]
 
 
 @cache
