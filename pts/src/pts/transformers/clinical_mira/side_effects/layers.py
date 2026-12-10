@@ -127,7 +127,7 @@ def dropped_frame(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.D
         _grounded(extractions, units, manifest)
         .filter(pl.col('dropReason').is_not_null())
         .select(_DROPPED_COLUMNS)
-        .sort('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason', 'evidenceQuote')
+        .sort(_DROPPED_COLUMNS)
     )
 
 
@@ -141,8 +141,10 @@ def contexts_frame(
     ``eventAgreement`` is the share naming the event on the product, whatever its context. Runs without output count as
     disagreeing.
     """
+    grounded_all = _grounded(extractions, units, manifest)
+    grounded_columns = ['run', 'unit_key', *[c for c in grounded_all.columns if c not in ('run', 'unit_key')]]
     grounded = (
-        _grounded(extractions, units, manifest)
+        grounded_all
         .filter(pl.col('dropReason').is_null())
         .with_columns(eventKey=_event_key('adverseEvent'))
         .with_columns(
@@ -159,7 +161,8 @@ def contexts_frame(
             )
         )
         .with_columns(eventAgreement=pl.col('run').n_unique().over('emaProductNumber', 'eventKey') / runs)
-        .sort('run', maintain_order=True)
+        # a total order, so first values and modes of a group do not depend on the order of the extractions
+        .sort([c for c in grounded_columns if c != 'page_text'], nulls_last=True)
     )
     key = [
         'emaProductNumber',
@@ -189,13 +192,13 @@ def contexts_frame(
         .agg(
             pl.col('page').first(),
             pl.col('unit_key').unique().sort().alias('unitKeys'),
-            pl.col('adverseEvent').mode().first(),
+            pl.col('adverseEvent').mode().sort().first(),
             *first,
             pl.col('eventAgreement').first(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
         )
         .select(_CONTEXT_COLUMNS)
-        .sort('emaProductNumber', 'smpcId', 'page', 'adverseEvent', 'evidenceQuote')
+        .sort(_CONTEXT_COLUMNS, nulls_last=True)
     )
 
 
@@ -214,6 +217,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             eventKey=_event_key('adverseEvent'),
             rank=pl.col('frequencyWord').str.strip_chars().str.to_lowercase().replace_strict(_BAND_RANK, default=None),
         )
+        .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
         .sort('agreement', descending=True, maintain_order=True)
     )
     per_smpc = observed.group_by('emaProductNumber', 'eventKey', 'smpcId').agg(pl.col('rank').min())
@@ -224,7 +228,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
         observed
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
-            pl.col('adverseEvent').mode().first(),
+            pl.col('adverseEvent').mode().sort().first(),
             pl.col('termCanonical').drop_nulls().first(),
             pl.col('rank').min().alias('rank'),
             pl.col('eventAgreement').max().alias('agreement'),
@@ -242,6 +246,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             ),
             confidence=pl.lit(None, dtype=pl.Float64),
         )
+        .sort('emaProductNumber', 'adverseEvent', 'eventKey')
         .select(
             'emaProductNumber',
             'adverseEvent',
@@ -257,5 +262,4 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             'documentDate',
             'confidence',
         )
-        .sort('emaProductNumber', 'adverseEvent')
     )

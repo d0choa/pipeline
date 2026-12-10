@@ -226,3 +226,35 @@ def test_summary_groups_spellings_and_picks_most_common():
 def test_summary_term_canonical_first_stated():
     contexts = frame([ctx('1'), ctx('2', termCanonical='Nausea')])
     assert summary_frame(contexts)['termCanonical'][0] == 'Nausea'
+
+
+def _shuffled_layers(seed: int):
+    page_a = PAGE
+    page_b = 'Nausea was reported as common (12.7%). Nausea was reported as uncommon in children. Headache was rare.'
+    units = [unit(1, 3, page_a), unit(2, 4, page_b)]
+    rows = []
+    for run in (1, 2, 3):
+        rows.append(row('key-1-3', run, [event('Nausea', QUOTE_NAUSEA, 'common', '12.7'), event('Dizziness', 'x')]))
+        rows.append(
+            row(
+                'key-2-4',
+                run,
+                [
+                    event('Nausea' if run != 2 else 'nausea', 'Nausea was reported as uncommon', 'uncommon'),
+                    event('Headache', 'Headache was rare', 'rare', term_canonical='head ache' if run == 3 else None),
+                    event('Headache', 'Headache was rare', 'rare', term_canonical='cephalalgia'),
+                ],
+            )
+        )
+    u = units_frame(units)
+    e = extractions(rows).sample(fraction=1, shuffle=True, seed=seed)
+    contexts = contexts_frame(e, u.sample(fraction=1, shuffle=True, seed=seed), MANIFEST)
+    return contexts, dropped_frame(e, u, MANIFEST), summary_frame(contexts.sample(fraction=1, shuffle=True, seed=seed))
+
+
+def test_layers_do_not_depend_on_the_order_of_the_inputs():
+    first = _shuffled_layers(1)
+    assert first[0].height and first[1].height and first[2].height
+    for seed in (2, 3, 4):
+        for a, b in zip(first, _shuffled_layers(seed), strict=True):
+            assert a.equals(b)
