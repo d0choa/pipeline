@@ -1,7 +1,7 @@
 # AGENTS.md
 
 The **Open Targets Data Pipeline** monorepo generates an Open Targets data release.
-It holds five independent Python packages, each with its own `pyproject.toml`,
+It holds six independent Python packages, each with its own `pyproject.toml`,
 `uv.lock` and `Dockerfile`:
 
 - **`pis`** (Pipeline Input Stage) fetches, validates and arranges input data.
@@ -12,9 +12,12 @@ It holds five independent Python packages, each with its own `pyproject.toml`,
   descriptor). It runs from an image against running servers.
 - **`datamodels`** holds the dataset models (`ot_datamodels`). It is a library with no image; a change
   there bumps and tests pts and pos too.
+- **`pps`** (Pre-Pipeline Stage) ingests and harmonises the datasources that need heavy
+  preprocessing before they become pipeline inputs. It is a uv workspace of members, run
+  by staging DAGs, and agents maintain it ([`pps/AGENTS.md`](pps/AGENTS.md)).
 
 Before changing a package, read its own `AGENTS.md` (`pis/`, `pts/`, `orchestration/`,
-`pos/`, `datamodels/`).
+`pos/`, `datamodels/`, `pps/`).
 
 ## Commands
 
