@@ -16,8 +16,8 @@ import pypdfium2 as pdfium
 from loguru import logger
 
 UNIT_RENDER_VERSION = 1
-# a section longer than this lost its 4.9 heading; it would cost more than it is worth
-MAX_SECTION_PAGES = 40
+# a section longer than this lost its 4.9 heading: keep its first pages only
+MAX_SECTION_PAGES = 15
 
 SMPC_START = re.compile(r'^1\.\s+NAME OF THE MEDICINAL PRODUCT', re.IGNORECASE)
 SECTION_START = re.compile(r'^4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
@@ -34,6 +34,7 @@ class Located:
     smpc_index: int
     smpc_name: str
     pages: list[tuple[int, float | None, float | None]]
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Section:
     smpc_name: str
     pages: list[tuple[int, Box]]  # page index, crop box
     text: str  # normalised 4.8 text
+    truncated: bool = False  # cut at MAX_SECTION_PAGES, its end was not found
 
 
 @dataclass(frozen=True)
@@ -85,10 +87,14 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
                 current.pages[-1] = (page, top, bottom)
             elif any(p == page and t < bottom for p, t, _ in lines):  # something above the next SmPC
                 current.pages.append((page, None, bottom))
-        if len(current.pages) <= MAX_SECTION_PAGES:
-            found.append(current)
-        else:
-            logger.warning(f'SmPC {smpc_index} has no 4.9 within {MAX_SECTION_PAGES} pages of its 4.8; skipped')
+        if len(current.pages) > MAX_SECTION_PAGES:
+            logger.warning(
+                f'SmPC {smpc_index} ({smpc_name}): no 4.9 within {MAX_SECTION_PAGES} pages of its 4.8; truncated'
+            )
+            kept = current.pages[:MAX_SECTION_PAGES]
+            kept[-1] = (kept[-1][0], kept[-1][1], None)
+            current = Located(current.smpc_index, current.smpc_name, kept, truncated=True)
+        found.append(current)
         current = None
 
     for i, (page, top, text) in enumerate(lines):
@@ -134,7 +140,7 @@ def find_sections(pdf: bytes) -> list[Section]:
                 texts.append(normalise(page.within_bbox((x0, top, x1, bottom)).extract_text() or ''))
                 _, _, _, edge = page.cropbox
                 pages.append((index, (round(x0, 2), round(edge - bottom, 2), round(x1, 2), round(edge - top, 2))))
-            sections.append(Section(located.smpc_index, located.smpc_name, pages, ' '.join(texts)))
+            sections.append(Section(located.smpc_index, located.smpc_name, pages, ' '.join(texts), located.truncated))
     return sections
 
 

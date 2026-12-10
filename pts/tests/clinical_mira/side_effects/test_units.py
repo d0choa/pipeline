@@ -1,11 +1,16 @@
+import re
 from pathlib import Path
 
+import pypdfium2 as pdfium
+
 from pts.transformers.clinical_mira.side_effects.units import (
+    MAX_SECTION_PAGES,
     Located,
     build_units,
     distinct_sections,
     find_sections,
     locate_sections,
+    normalise,
 )
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -89,3 +94,46 @@ def test_build_units_context_page():
     assert [u.page for u in units] == [5, 6]
     assert {u.smpc_id for u in units} == {'EMEA/H/C/003876#1'}
     assert 'Overdose' not in units[-1].page_text
+
+
+def test_section_without_end_is_truncated():
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Drug A'),
+        (0, 300.0, '4.8 Undesirable effects'),
+        *[(page, 100.0, 'text') for page in range(1, 20)],
+    ]
+    [located] = locate_sections(lines)
+    assert len(located.pages) == MAX_SECTION_PAGES == 15
+    assert located.truncated
+    assert located.pages[0] == (0, 300.0, None)
+    assert located.pages[-1] == (14, None, None)
+
+
+def test_section_with_end_is_not_truncated():
+    assert not find_sections(read('vaxchora_4_8.pdf'))[0].truncated
+
+
+def _crop_text(pdf: bytes) -> tuple[str, tuple[float, ...], tuple[float, ...]]:
+    """Text inside the cropbox of the last page of a unit PDF, with its cropbox and mediabox."""
+    doc = pdfium.PdfDocument(pdf)
+    page = doc[len(doc) - 1]
+    left, bottom, right, top = page.get_cropbox()
+    text = page.get_textpage().get_text_bounded(left, bottom, right, top)
+    return normalise(text), page.get_cropbox(), page.get_mediabox()
+
+
+def test_unit_crop_geometry():
+    units = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')
+    for unit in units:
+        text, (left, bottom, right, top), (m_left, m_bottom, m_right, m_top) = _crop_text(unit.pdf)
+        assert m_left <= left < right <= m_right
+        assert m_bottom <= bottom < top <= m_top
+        assert 'Overdose' not in text
+        # a trailing page number can come first in pdfium's reading order
+        words = [word for word in unit.page_text.split() if not word.isdigit()]
+        assert ' '.join(words[-4:]) in text
+    first_text, *_ = _crop_text(units[0].pdf)
+    # the page number can come first in pdfium's reading order
+    assert re.match(r'(\d+ )?4\.8 Undesirable effects', first_text)
+    assert 'drive or use machines' not in first_text  # section 4.7, above the heading
