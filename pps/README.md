@@ -60,8 +60,8 @@ starts its own JVM adds the GCS connector, with your gcloud application default
 credentials unless `GCS_AUTH_TYPE` is set.
 
 > [!TIP]
-> You can also use PPS with [Make](https://www.gnu.org/software/make/). Running
-> `make` without any target shows help.
+> You can also use PPS with [Make](https://www.gnu.org/software/make/). Always name a
+> target: running `make` without one runs `build`, which creates and pushes a tag.
 
 
 ### Running with Docker
@@ -71,8 +71,8 @@ You can also launch PPS with Docker:
 docker run ghcr.io/opentargets/pps:latest -h
 ```
 
-To build your own Docker image, run the following command from the root of the
-repository:
+To build your own Docker image, run the following command from this `pps/` folder,
+the build context the tag workflow uses:
 
 ```sh
 docker build -t pps .
