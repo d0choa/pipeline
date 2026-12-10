@@ -17,10 +17,11 @@ Run every `pps` command from this folder, as `uv run --frozen pps …`.
 ## Ingestion process
 
 A step that says **Stop** ends the work until a person merges its PR. Each step's PR
-appends one entry to `history` in the status file (the phase in the table, the PR number
-and the date), sets `phase` to it, and carries the datasource name as its label. Merging
-the PR is the approval. `uv run --frozen pps status check --base origin/main` fails on a
-skipped or backward phase.
+appends one entry to `history` in the status file, with the keys `phase` (from the table),
+`pr` (its number) and `merged` (the date), and sets `phase` to the same value. Merging the
+PR is the approval. `uv run --frozen pps status check --base origin/main` fails on a
+skipped or backward phase. Label each PR with the datasource by hand
+(`gh pr edit <pr> --add-label pps:<name>`); no tooling checks the label.
 
 | Step | Phase while working | Phase the PR appends |
 | ---- | ------------------- | -------------------- |
@@ -40,7 +41,8 @@ A one-time source moves from `integrated` to `frozen` when a person asks for it.
 2. **Approval.** A person reviews and merges the verify PR.
 3. **Develop on test.** Write the member steps and the DAG folder that produce the
    unified-pipeline inputs, running on the `test` environment at a dev build of the
-   member. Open a PR. Merging it releases the member version that the next steps pin.
+   member. Open a PR. **Stop.** Merging it releases the member version that the next
+   steps pin.
 4. **Test run.** Pin that version in the `test` environment and run the DAG on test.
    Report the results against the step-1 metadata in a PR. **Stop.**
 5. **Production run.** Pin the merged version in the `prod` environment and in `pin` of
@@ -52,8 +54,9 @@ A one-time source moves from `integrated` to `frozen` when a person asks for it.
 ## Rules
 
 - A datasource changes only its member (with its tests), its docs folder and its DAG
-  folder, plus its entries in `uv.lock` and its stage in `Dockerfile`. A change anywhere
-  else is a separate PR.
+  folder, plus its entries in `uv.lock` and its stage in `Dockerfile`. The hand-off PR
+  (step 6) is the one exception: it also changes the pis or pts inputs. Any other change
+  is a separate PR.
 - Before changing a path, run `uv run --frozen pps adr for <path>` and follow the
   accepted decisions it lists.
 

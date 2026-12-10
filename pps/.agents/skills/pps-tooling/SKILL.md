@@ -46,7 +46,8 @@ From `pps/`, as `uv run --frozen pps …`:
 - `pps schema --package pps-<name>` writes the member's settings schema; with `--check`
   it fails when the committed schema is stale.
 - `pps status` lists the phase of every datasource; `pps status check --base origin/main`
-  validates the status files against the base branch (CI runs it on PRs).
+  validates the status files against the base branch. CI runs it on PRs with
+  `--base HEAD^1`, the base parent of the merge commit.
 - `pps -c <pps.yaml> -s <step>` runs a step with the Otter runner; `--env test` takes the
   values of an environment of the sibling `config.yaml` (`pps-dag-run`).
 
