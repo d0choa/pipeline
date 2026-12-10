@@ -52,8 +52,9 @@ A one-time source moves from `integrated` to `frozen` when a person asks for it.
 4. **Test run.** Pin that version in the `test` environment and run the DAG on test.
    Report the results against the step-1 metadata in a PR. **Stop.**
 5. **Production run.** Pin the merged version in the `prod` environment and in `pin` of
-   the status file, in a PR. Once it is merged, run the DAG on prod and report the
-   results and the cost in the datasource's issue.
+   the status file, in a PR. **Stop.** A prod run costs money: start it only after a
+   person merges the pin PR. Then run the DAG on prod and report the results and the
+   cost in the datasource's issue.
 6. **Hand-off.** When a person asks for it, open a PR adding the outputs as pis or pts
    inputs.
 
