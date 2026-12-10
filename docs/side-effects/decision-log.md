@@ -169,3 +169,12 @@ capped at 2,000 rows (about $27). The first full run may spend up to $120 (repla
 through the `opentargets` workload identity provider, and the devbox account cannot write to
 Artifact Registry or use Cloud Build. The plan-1 branch is pushed to `opentargets/pipeline`
 and `make build` there produces the pis and pts dev images, as for any staging run.
+
+## D24 — A 100-product sample before the full run
+
+2026-12-10 · David · Before scaling to every EMA product, stage a seeded, stratified sample of
+100 products through the production DAG and measure it (pipeline health, judge-estimated
+precision, a recall check, EFO exact match), so prompt and system changes are made once,
+before the full run. The full download already in `gs://side_effects_staging/ema/2026-12-10`
+is reused; the full run's extraction was stopped before any spend. Budget for the sample and
+its evaluation: $20. Plan: `plans/2026-12-10-plan-2a-ema-sample-evaluation.md`.
