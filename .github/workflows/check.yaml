@@ -212,7 +212,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # each member in an environment holding only its closure
+      # each member in an environment holding only its closure; `make test` includes the spark and network tiers
       - name: Run tests
         run: make -C pps test MEMBER='${{ matrix.member }}'
 
