@@ -15,7 +15,16 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from pps.workspace import Member, affected, dependants, dependencies, dockerfile_stages, members, task_type_collisions
+from pps.workspace import (
+    Member,
+    affected,
+    canonical_name,
+    dependants,
+    dependencies,
+    dockerfile_stages,
+    members,
+    task_type_collisions,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,6 +53,39 @@ def workspace(tmp_path: Path) -> Path:
 
 def _packages(selected: list[Member]) -> list[str]:
     return [m.package for m in selected]
+
+
+def naming_problems(root: Path) -> list[str]:
+    """Members breaking the convention: folder `<f>`, distribution `pps-<canonical f>`, import `pps_<f>`."""
+    problems = []
+    for member in members(root):
+        if not member.name:
+            continue
+        name = tomllib.loads((root / member.path / 'pyproject.toml').read_text())['project']['name']
+        if name != f'pps-{canonical_name(member.name)}':
+            problems.append(f'{member.path}: distribution {name}, not pps-{canonical_name(member.name)}')
+        if not (root / member.path / 'src' / f'pps_{member.name}').is_dir():
+            problems.append(f'{member.path}: no source package src/pps_{member.name}')
+    return problems
+
+
+def test_every_member_follows_the_naming_convention():
+    assert [m.name for m in members(ROOT) if m.name]
+    assert naming_problems(ROOT) == []
+
+
+def test_a_member_breaking_the_naming_convention_is_caught(tmp_path: Path):
+    root = tmp_path / 'pps'
+    _write_member(root, '.', 'pps')
+    for folder, name in (('gwas_catalog', 'pps-gwas-catalog'), ('finngen', 'pps-fin-gen'), ('ukb', 'pps-ukb')):
+        _write_member(root, f'sources/{folder}', name)
+        (root / 'sources' / folder / 'src' / f'pps_{folder}').mkdir(parents=True)
+    (root / 'sources' / 'ukb' / 'src' / 'pps_ukb').rename(root / 'sources' / 'ukb' / 'src' / 'ukb')
+
+    assert naming_problems(root) == [
+        'sources/finngen: distribution pps-fin-gen, not pps-finngen',
+        'sources/ukb: no source package src/pps_ukb',
+    ]
 
 
 def test_members_lists_core_then_sources(workspace: Path):
