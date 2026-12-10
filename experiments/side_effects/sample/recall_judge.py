@@ -12,13 +12,16 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import random
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 from otter.config.model import Config
+from otter.storage.synchronous.handle import StorageHandle
 from pts.transformers.clinical_mira.record_store import read_records
 from pts.transformers.clinical_mira.side_effects.extract import run_records
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit, build_units
@@ -82,12 +85,11 @@ def sample_unit_keys(keys: list[str], n_units: int, seed: int) -> list[str]:
 
 
 def extracted_events(contexts: pl.DataFrame, unit: Unit) -> list[str]:
-    """The distinct events whose contexts come from ``unit`` and sit on its last page, sorted."""
+    """The distinct events of the product's contexts on the unit's last page, from any run and any unit, sorted."""
     rows = contexts.filter(
         (pl.col('emaProductNumber') == unit.ema_product_number)
         & (pl.col('smpcId') == unit.smpc_id)
         & (pl.col('page') == unit.page)
-        & pl.col('unitKeys').list.contains(unit.unit_key)
     )
     return sorted(set(rows['adverseEvent'].to_list()))
 
@@ -120,14 +122,26 @@ def drop_extracted(missed: list[dict], events: list[str]) -> list[dict]:
     return [m for m in missed if _norm(m['adverse_event']) not in known]
 
 
-def _read(snapshot_dir: Path, table: str) -> pl.DataFrame:
-    return pl.read_parquet(snapshot_dir / table / 'data.parquet')
+def _join(base: str | Path, *parts: str) -> str:
+    return '/'.join([str(base).rstrip('/'), *parts])
 
 
-def _units(products: pl.DataFrame, pdf_dir: Path) -> list[Unit]:
+def _read(snapshot_dir: str | Path, table: str, config: Config) -> pl.DataFrame:
+    content, _ = StorageHandle(_join(snapshot_dir, table, 'data.parquet'), config=config).read()
+    return pl.read_parquet(io.BytesIO(content))
+
+
+def _write(frame: pl.DataFrame, location: str, config: Config) -> None:
+    buffer = io.BytesIO()
+    frame.write_parquet(buffer)
+    with StorageHandle(location, config=config).open('wb') as handle:
+        handle.write(buffer.getvalue())
+
+
+def _units(products: pl.DataFrame, pdf_dir: str | Path, config: Config) -> list[Unit]:
     units: dict[str, Unit] = {}
     for number, pdf_path in products.filter(pl.col('units') > 0).select('emaProductNumber', 'pdfPath').iter_rows():
-        content = (pdf_dir / pdf_path.rpartition('/')[2]).read_bytes()
+        content, _ = StorageHandle(_join(pdf_dir, pdf_path.rpartition('/')[2]), config=config).read()
         for unit in build_units(content, number):
             units[unit.unit_key] = unit
     return list(units.values())
@@ -140,9 +154,9 @@ def _pending(texts: list[str], store_uri: str, revision: str, config: Config) ->
 
 
 def missed_events(
-    snapshot_dir: Path,
-    pdf_dir: Path,
-    out_dir: Path,
+    snapshot_dir: str | Path,
+    pdf_dir: str | Path,
+    out_dir: str | Path,
     *,
     n_units: int = 300,
     seed: int = SEED,
@@ -155,14 +169,14 @@ def missed_events(
     Writes ``units_checked.parquet`` (the sampled ``unitKey``) and ``missed.parquet`` under ``out_dir``.
 
     Args:
-        snapshot_dir: A published snapshot (``products``, ``contexts`` tables).
-        pdf_dir: Directory of the products' PDFs, by the ``pdfPath`` file names.
-        out_dir: Output directory.
+        snapshot_dir: A published snapshot (``products``, ``contexts`` tables), a path or URI.
+        pdf_dir: Path or URI of the directory of the products' PDFs, by the ``pdfPath`` file names.
+        out_dir: Output path or URI; local directories are created.
         n_units: Number of distinct units to check.
         seed: Seed of the unit sample.
         client: The Anthropic client; ``AnthropicGoogleCloud()`` when ``None`` and the workspace id is set.
         store_uri: Root of the record stores; ``<out_dir>/store`` when ``None``.
-        config: The otter config; one working under ``<out_dir>/work`` when ``None``.
+        config: The otter config; one with a temporary work path when ``None``.
 
     Returns:
         pl.DataFrame: ``emaProductNumber, smpcId, page, unitKey, adverseEvent, evidenceQuote``.
@@ -170,16 +184,19 @@ def missed_events(
     Raises:
         BudgetExceededError: If the requests without a stored answer would cost more than the budget.
     """
-    out_dir.mkdir(parents=True, exist_ok=True)
-    store_uri = store_uri or str(out_dir / 'store')
-    config = config or Config(step='side_effects_recall', steps=['side_effects_recall'], work_path=out_dir / 'work')
-    contexts = _read(snapshot_dir, 'contexts')
-    units = _units(_read(snapshot_dir, 'products'), pdf_dir)
+    out = str(out_dir).rstrip('/')
+    if '://' not in out:
+        Path(out).mkdir(parents=True, exist_ok=True)
+    store_uri = store_uri or f'{out}/store'
+    config = config or Config(
+        step='side_effects_recall', steps=['side_effects_recall'], work_path=Path(tempfile.mkdtemp(prefix='recall-'))
+    )
+    contexts = _read(snapshot_dir, 'contexts', config)
+    units = _units(_read(snapshot_dir, 'products', config), pdf_dir, config)
     chosen = set(sample_unit_keys([u.unit_key for u in units], n_units, seed))
     sampled = [u for u in units if u.unit_key in chosen]
-    pl.DataFrame({'unitKey': sorted(chosen)}, schema={'unitKey': pl.String}).write_parquet(
-        out_dir / 'units_checked.parquet'
-    )
+    checked = pl.DataFrame({'unitKey': sorted(chosen)}, schema={'unitKey': pl.String})
+    _write(checked, f'{out}/units_checked.parquet', config)
     system_prompt = load_prompt()
     revision = recall_revision(system_prompt)
     events = {u.unit_key: extracted_events(contexts, u) for u in sampled}
@@ -225,7 +242,7 @@ def missed_events(
     frame = pl.DataFrame(rows, schema=schema).select(
         'emaProductNumber', 'smpcId', 'page', 'unitKey', 'adverseEvent', 'evidenceQuote'
     )
-    frame.write_parquet(out_dir / 'missed.parquet')
+    _write(frame, f'{out}/missed.parquet', config)
     return frame
 
 
@@ -247,9 +264,9 @@ def client() -> Any:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('snapshot_dir', type=Path)
-    parser.add_argument('pdf_dir', type=Path)
-    parser.add_argument('out_dir', type=Path)
+    parser.add_argument('snapshot_dir')
+    parser.add_argument('pdf_dir')
+    parser.add_argument('out_dir')
     parser.add_argument('--store-uri')
     parser.add_argument('--n-units', type=int, default=300)
     args = parser.parse_args()
