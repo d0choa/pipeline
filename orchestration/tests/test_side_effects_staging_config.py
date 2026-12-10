@@ -15,7 +15,7 @@ def config() -> ClinicalStagingConfig:
 
 
 def test_side_effects_staging_steps(config: ClinicalStagingConfig) -> None:
-    """Two steps in order; the pts one runs as the llm account and writes under the ema version directory."""
+    """Two steps in order; both run as the llm account and writes under the ema version directory."""
     assert config.steps() == ['pis_side_effects_ema', 'pts_side_effects_ema']
     assert config.bucket == 'gs://side_effects_staging'
     assert config.step_definition('pts_side_effects_ema')['depends_on'] == ['pis_side_effects_ema']
@@ -29,7 +29,7 @@ def test_side_effects_staging_steps(config: ClinicalStagingConfig) -> None:
     assert config.service_account_for(step) == 'clinical-staging-llm@open-targets-eu-dev.iam.gserviceaccount.com'
     assert config.machine_type_for(step) == 'n1-highmem-8'
     assert config.execution_timeout_for(step) == timedelta(hours=30)
-    assert config.service_account_for('pis_side_effects_ema') is None
+    assert config.service_account_for('pis_side_effects_ema') == config.service_account_for(step)
 
 
 def test_pts_step_sets_the_claude_workspace_env(config: ClinicalStagingConfig) -> None:

@@ -19,6 +19,7 @@ steps:
   # Fetches the EMA product information and its SmPC PDFs.
   pis_side_effects_ema:
     source: ema
+    service_account: clinical-staging-llm@open-targets-eu-dev.iam.gserviceaccount.com
 
   # Extracts the side effects from section 4.8 of each SmPC with Claude.
   pts_side_effects_ema:
