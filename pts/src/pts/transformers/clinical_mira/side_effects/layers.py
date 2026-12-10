@@ -52,7 +52,7 @@ _CONTEXT_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'adverseEvent', 'termCanonical', 'assertion', 'source'),
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
-    *('documentUrl', 'documentDate'),
+    *('documentUrl', 'documentDate', 'eventAgreement'),
 ]
 _DROPPED_COLUMNS = ['emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason']
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
@@ -133,8 +133,9 @@ def contexts_frame(
 ) -> pl.DataFrame:
     """The grounded contexts merged across runs.
 
-    Contexts agreeing on event, frequency, severity, dose, treatment, population and SmPC are one row, whose
-    ``agreement`` is the share of the ``runs`` configured runs that produced it. Runs without output count as
+    Contexts agreeing on event, frequency, severity, dose, treatment, population, source, assertion and SmPC are
+    one row, whose ``agreement`` is the share of the ``runs`` configured runs that produced it;
+    ``eventAgreement`` is the share naming the event on the product, whatever its context. Runs without output count as
     disagreeing.
     """
     grounded = (
@@ -150,8 +151,11 @@ def contexts_frame(
                 'dose',
                 'treatmentDescription',
                 'patientPopulation',
+                'source',
+                'assertion',
             )
         )
+        .with_columns(eventAgreement=pl.col('run').n_unique().over('emaProductNumber', 'eventKey') / runs)
         .sort('run', maintain_order=True)
     )
     key = [
@@ -164,7 +168,8 @@ def contexts_frame(
     first = [
         pl.col(c).drop_nulls().first()
         for c in _CONTEXT_COLUMNS
-        if c not in {'adverseEvent', 'agreement', 'emaProductNumber', 'smpcId', 'page', 'frequencyPercent'}
+        if c
+        not in {'adverseEvent', 'agreement', 'eventAgreement', 'emaProductNumber', 'smpcId', 'page', 'frequencyPercent'}
     ]
     return (
         grounded
@@ -173,6 +178,7 @@ def contexts_frame(
             pl.col('page').first(),
             pl.col('adverseEvent').mode().first(),
             *first,
+            pl.col('eventAgreement').first(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
         )
         .select(_CONTEXT_COLUMNS)
@@ -184,8 +190,8 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     """One row per product and event stated as observed in at least one context.
 
     ``frequencyCategory`` is the highest band among the stated frequency words (never derived from a percentage);
-    ``categoryVariesBySmpc`` flags SmPCs of the product stating different bands. ``agreement`` is the highest of the
-    contexts' agreement and ``evidenceQuote`` comes from the context with that agreement.
+    ``categoryVariesBySmpc`` flags SmPCs of the product stating different bands. ``agreement`` is the contexts'
+    ``eventAgreement`` and ``evidenceQuote`` comes from the context with the highest ``agreement``.
     """
     observed = (
         contexts
@@ -207,7 +213,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             pl.col('adverseEvent').mode().first(),
             pl.col('termCanonical').drop_nulls().first(),
             pl.col('rank').min().alias('rank'),
-            pl.col('agreement').max(),
+            pl.col('eventAgreement').max().alias('agreement'),
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
             pl.col('evidenceQuote').first(),

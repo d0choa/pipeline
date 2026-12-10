@@ -133,6 +133,7 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'frequencyPercent': None,
         'evidenceQuote': f'quote {smpc}',
         'agreement': 1.0,
+        'eventAgreement': 1.0,
         'documentUrl': 'u',
         'documentDate': '2026-01-02',
     }
@@ -171,9 +172,38 @@ def test_summary_excludes_non_observed():
 
 
 def test_agreement_two_of_three_runs():
-    contexts = frame([ctx('1', agreement=2 / 3), ctx('2', agreement=1 / 3)])
+    contexts = frame([
+        ctx('1', agreement=2 / 3, eventAgreement=2 / 3),
+        ctx('2', agreement=1 / 3, eventAgreement=2 / 3),
+    ])
     row = summary_frame(contexts).row(0, named=True)
     assert row['agreement'] == pytest.approx(2 / 3) and row['evidenceQuote'] == 'quote 1'
+
+
+def test_event_agreement_spans_different_contexts():
+    contexts, _ = layers([
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common', '12.7')]),
+        row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+        row('key-1-3', 3, []),
+    ])
+    assert contexts['agreement'].to_list() == pytest.approx([1 / 3, 1 / 3])
+    assert contexts['eventAgreement'].to_list() == pytest.approx([2 / 3, 2 / 3])
+    assert summary_frame(contexts)['agreement'][0] == pytest.approx(2 / 3)
+
+
+def test_assertion_and_source_are_part_of_the_merge_key():
+    contexts, _ = layers([
+        row('key-1-3', 0, [event('Nausea', QUOTE_NAUSEA, 'common', assertion='animal')]),
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+        row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+    ])
+    assert sorted(contexts['assertion']) == ['animal', 'observed']
+    assert summary_frame(contexts)['adverseEvent'].to_list() == ['Nausea']
+    contexts, _ = layers([
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common', source='clinical_trial')]),
+        row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common', source='postmarketing')]),
+    ])
+    assert sorted(contexts['source']) == ['clinical_trial', 'postmarketing']
 
 
 def test_summary_groups_spellings_and_picks_most_common():
