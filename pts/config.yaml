@@ -1430,6 +1430,22 @@ steps:
         shard_size: 5000
   ##################################################################################################
 
+  #: SIDE_EFFECTS_EMA STEP :######################################################################
+  # Not part of a release. Runs in the `side_effects_staging` DAG, with release_uri pointed at
+  # gs://side_effects_staging/ema/${staging_version}; the record stores sit outside it
+  side_effects_ema:
+    - name: transform side_effects_ema
+      transformer: clinical_mira.side_effects_ema
+      source:
+        manifest: input/ema/manifest.jsonl
+        pdf_dir: input/ema/pdf
+      destination:
+        side_effects: side_effects
+      settings:
+        store_uri: gs://side_effects_staging/store
+        snapshot: '{{snapshot}}'
+  ##################################################################################################
+
   #: CLINICAL_MINING_MODELS STEP :#################################################################
   # Not part of a release. Runs with release_uri pointed at
   # gs://clinical_staging/clinical_mining/${staging_version}; the record stores sit outside it

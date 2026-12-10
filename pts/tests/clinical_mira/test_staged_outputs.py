@@ -42,6 +42,8 @@ from pts.transformers.clinical_mira.staged_outputs import (
     EXTRACTION_V2_PROMPT,
     MOA,
     MOA_LITERATURE,
+    SIDE_EFFECTS_EMA,
+    SIDE_EFFECTS_EMA_ATTRIBUTION,
     STOP_REASONS,
     MoaOutput,
     StagedOutput,
@@ -572,3 +574,45 @@ def test_extraction_v2_read_gives_confidences_as_fractions_and_drops_the_rest(tm
     }
     assert read.drop('links').equals(frame.drop('links'))
     assert any('2 link confidences' in m and '2 links' in m for m in messages), messages
+
+
+def test_release_tag_stable() -> None:
+    tag = SIDE_EFFECTS_EMA.release_tag()
+
+    assert re.fullmatch(r'[0-9a-f]{12}-p[0-9a-f]{8}', tag)
+    assert SIDE_EFFECTS_EMA.release_tag() == tag
+    assert SIDE_EFFECTS_EMA.tag(SIDE_EFFECTS_EMA.params, None) == tag
+    assert SIDE_EFFECTS_EMA.params == {'runs': 3, 'judge_model': 'claude-sonnet-5-5', 'judge_sample_share': 0.05}
+
+
+@pytest.mark.parametrize(
+    ('params', 'max_products'),
+    [
+        ({'runs': 2}, None),
+        ({'judge_model': 'claude-opus-5-5'}, None),
+        ({'judge_sample_share': 0.1}, None),
+        ({}, 5),
+    ],
+)
+def test_side_effects_tag_follows_runs_judge_and_sample(params: dict, max_products: int | None) -> None:
+    tag = SIDE_EFFECTS_EMA.tag({**SIDE_EFFECTS_EMA.params, **params}, max_products)
+
+    assert tag != SIDE_EFFECTS_EMA.release_tag()
+    assert tag[:12] == SIDE_EFFECTS_EMA.release_tag()[:12]
+
+
+def test_side_effects_tag_follows_the_extraction_model_and_logic_version() -> None:
+    other_model = dataclasses.replace(SIDE_EFFECTS_EMA, model='claude-sonnet-5-5').release_tag()
+
+    assert other_model[:12] != SIDE_EFFECTS_EMA.release_tag()[:12]
+    assert dataclasses.replace(SIDE_EFFECTS_EMA, logic_version=2).release_tag() != SIDE_EFFECTS_EMA.release_tag()
+
+
+def test_side_effects_metadata_names_both_revisions_and_the_attribution() -> None:
+    metadata = SIDE_EFFECTS_EMA.metadata(SIDE_EFFECTS_EMA.params, None)
+
+    assert metadata['kind'] == 'side_effects_ema'
+    assert metadata['tag'] == SIDE_EFFECTS_EMA.release_tag()
+    assert set(metadata['model_revisions']) == {'claude-haiku-5-5', 'claude-sonnet-5-5'}
+    assert metadata['model_revisions']['claude-haiku-5-5'][:12] == metadata['tag'][:12]
+    assert metadata['attribution'] == SIDE_EFFECTS_EMA_ATTRIBUTION
