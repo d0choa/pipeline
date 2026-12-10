@@ -19,8 +19,10 @@ Run every `pps` command from this folder, as `uv run --frozen pps …`.
 A step that says **Stop** ends the work until a person merges its PR. Each step's PR
 appends one entry to `history` in the status file, with the keys `phase` (from the table),
 `pr` (its number) and `merged` (the date), and sets `phase` to the same value. Merging the
-PR is the approval. `uv run --frozen pps status check --base origin/main` fails on a
-skipped or backward phase. Label each PR with the datasource by hand
+PR is the approval. A new status file starts at `verifying` with an empty `history`, or,
+in the verify PR, with the one entry `approved`.
+`uv run --frozen pps status check --base origin/main` fails on a skipped or backward
+phase. Label each PR with the datasource by hand
 (`gh pr edit <pr> --add-label pps:<name>`); no tooling checks the label.
 
 | Step | Phase while working | Phase the PR appends |
@@ -37,7 +39,8 @@ A one-time source moves from `integrated` to `frozen` when a person asks for it.
 1. **Verify.** Create the member and the docs folder with
    `uv run --frozen pps scaffold <name> --kind one-time|incremental`. Fetch the publication
    and the source tables with code in the member. Write a summary and a metadata JSON
-   (tables, row counts, columns, versions) in the docs folder. Open a PR. **Stop.**
+   (tables, row counts, columns, versions) in the docs folder. In the new status file,
+   append the entry `approved` and set `phase: approved`. Open a PR. **Stop.**
 2. **Approval.** A person reviews and merges the verify PR.
 3. **Develop on test.** Write the member steps and the DAG folder that produce the
    unified-pipeline inputs, running on the `test` environment at a dev build of the

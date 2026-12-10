@@ -39,6 +39,7 @@ def at(phase_list: tuple[str, ...], **fields) -> dict:
 
 THROUGH_TESTED = ('approved', 'developing', 'tested')
 THROUGH_PRODUCTION = (*THROUGH_TESTED, 'production')
+NEW_FILE = 'is new since {base}, so it starts at verifying with no history, or at approved by its own PR'
 
 
 def write_status(root: Path, fields: dict, folder: str | None = None) -> Path:
@@ -238,14 +239,20 @@ def test_a_new_status_file_at_verifying_passes_against_the_base(repo: Path, root
     assert check(root, base=base) == []
 
 
-def test_a_new_status_file_past_verifying_is_rejected_against_the_base(repo: Path, root: Path):
+def test_a_new_status_file_approved_by_its_own_pr_passes_against_the_base(repo: Path, root: Path):
     base = commit_base(repo)
     write_status(root, at(('approved',)))
 
+    assert check(root, base=base) == []
+
+
+@pytest.mark.parametrize('phases', [('approved', 'developing'), ('approved', 'developing', 'tested')])
+def test_a_new_status_file_past_approved_is_rejected_against_the_base(repo: Path, root: Path, phases: tuple):
+    base = commit_base(repo)
+    write_status(root, at(phases))
+
     assert check(root) == []
-    assert check(root, base=base) == [
-        f'pps/docs/sources/gwas_catalog/status.yaml: is new since {base}, so it starts at verifying with no history'
-    ]
+    assert check(root, base=base) == [f'pps/docs/sources/gwas_catalog/status.yaml: {NEW_FILE.format(base=base)}']
 
 
 def test_a_deleted_status_file_is_rejected_against_the_base(repo: Path, root: Path):
@@ -263,12 +270,12 @@ def test_a_renamed_status_file_is_rejected_against_the_base(repo: Path, root: Pa
     path = write_status(root, at(('approved',)))
     base = commit_base(repo)
     path.unlink()
-    write_status(root, at(('approved',), source='gwas'))
+    write_status(root, at(('approved', 'developing'), source='gwas'))
 
     problems = check(root, base=base)
 
     assert problems == [
-        f'pps/docs/sources/gwas/status.yaml: is new since {base}, so it starts at verifying with no history',
+        f'pps/docs/sources/gwas/status.yaml: {NEW_FILE.format(base=base)}',
         f'pps/docs/sources/gwas_catalog/status.yaml: exists at {base} but is gone: a status file is never removed',
     ]
 

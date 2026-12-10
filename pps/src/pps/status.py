@@ -18,8 +18,9 @@ then move from `integrated` to `frozen`. From `production` on, `pin` is the `pps
 of the `prod` environment of the DAG's `config.yaml`.
 
 `pps status check --base <rev>` also compares each file with its version at `<rev>`: the
-history only grows, by one entry at most; a file is never removed or renamed, and a new
-file starts at `verifying` with no history.
+history only grows, by one entry at most; a file is never removed or renamed. A new file
+starts at `verifying` with no history (a scaffold-only PR), or with the one entry
+`approved` (the verify PR, approved by its own merge).
 """
 
 from __future__ import annotations
@@ -189,8 +190,8 @@ def _against_base(repo: Path, datasource: Datasource, base: str, base_paths: set
     """Problems with a status compared with its version at `base`; none for a file unreadable there."""
     new = datasource.status
     if datasource.path.as_posix() not in base_paths:
-        if new.phase != Phase.VERIFYING or new.history:
-            return [f'is new since {base}, so it starts at verifying with no history']
+        if [a.phase for a in new.history] not in ([], [Phase.APPROVED]):
+            return [f'is new since {base}, so it starts at verifying with no history, or at approved by its own PR']
         return []
     shown = _git(repo, 'show', f'{base}:{datasource.path.as_posix()}')
     if shown.returncode != 0:
@@ -212,7 +213,8 @@ def check(root: Path = ROOT, base: str | None = None) -> list[str]:
     """Problems with the status files under the workspace `root`, as `<path>: <message>`.
 
     With `base`, a git revision, each file is also compared with its version there: a file
-    there is never removed or renamed, and a file new since then starts at `verifying`.
+    there is never removed or renamed, and a file new since then starts at `verifying`, or
+    at `approved` by its own PR.
     """
     repo = root.parent
     if base is not None and _git(repo, 'rev-parse', '--verify', '--quiet', f'{base}^{{commit}}').returncode != 0:
