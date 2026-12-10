@@ -9,12 +9,13 @@ from loguru import logger
 from otter import Runner
 from otter.manifest.model import Result
 
-from pps import decisions, schema, status
+from pps import decisions, scaffold, schema, status
 from pps.local import ENV_OPTION, with_environment
 from pps.workspace import TASKS_ENTRY_POINT_GROUP
 
 TOOLS: dict[str, Callable[[list[str]], int]] = {
     'adr': decisions.main,
+    'scaffold': scaffold.main,
     'schema': schema.main,
     'status': status.main,
 }

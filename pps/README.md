@@ -20,6 +20,18 @@ can run, its own and those of its workspace dependencies. Commit it with the cod
 `make schema MEMBER=<name>` writes it, and member CI fails when it is stale. Orchestration
 CI validates each DAG's `pps.yaml` against the schema at the DAG's pin.
 
+`uv run pps scaffold <name> --kind one-time|incremental|shared` creates the member
+`sources/<name>/` with an example step, its test and its schema, and relocks the
+workspace. A datasource also gets `docs/sources/<name>/`: `status.yaml` in phase
+`verifying` and an empty `decisions/` folder. The DAG folder comes later, once the member
+has a released version to pin: the pin check reads the schema from that version's tag.
+
+`status.yaml` records the kind, phase, member, DAG, production pin and approval history of
+a datasource. `uv run pps status` lists every datasource; `uv run pps status check
+--base origin/main` fails on a skipped or backward phase, a rewritten history, or a
+production pin that differs from the DAG's prod `pps_version`. CI runs it when a PR
+changes `docs/sources/`.
+
 
 ## Running
 
