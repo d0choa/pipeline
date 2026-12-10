@@ -17,8 +17,8 @@ from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSIO
 class FakeBatches:
     """Message Batches stand-in answering every request with no adverse events, except the first batch's ``expire``."""
 
-    def __init__(self, expire_first_batch: bool = False) -> None:
-        self.expire_first_batch = expire_first_batch
+    def __init__(self, expire_batches: int = 0) -> None:
+        self.expire_batches = expire_batches
         self.created: list[list[dict]] = []
 
     def create(self, *, requests: list[dict]) -> SimpleNamespace:
@@ -31,7 +31,7 @@ class FakeBatches:
     def results(self, batch_id: str):
         requests = self.created[int(batch_id.split('_')[1]) - 1]
         for request in requests:
-            if self.expire_first_batch and batch_id == 'batch_1':
+            if int(batch_id.split('_')[1]) <= self.expire_batches:
                 yield SimpleNamespace(custom_id=request['custom_id'], result=SimpleNamespace(type='expired'))
                 continue
             message = SimpleNamespace(
@@ -117,20 +117,27 @@ def test_extract_sends_the_pdf_as_a_document_block(tmp_path: Path) -> None:
 
 
 def test_extract_systemic_failure_retried(tmp_path: Path) -> None:
-    batches = FakeBatches(expire_first_batch=True)
+    batches = FakeBatches(expire_batches=1)
 
-    first = _extract(tmp_path, batches, 0)
-
-    assert first['output'].null_count() == 2
-    assert first['error'].to_list() == ['expired', 'expired']
-    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
-    assert records.is_empty()
-
-    second = _extract(tmp_path, batches, 0)
+    frame = _extract(tmp_path, batches, 0)
 
     assert len(batches.created) == 2
-    assert second['output'].null_count() == 0
-    assert second['error'].null_count() == 2
+    assert frame['output'].null_count() == 0
+    assert frame['error'].null_count() == 2
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert records['status'].to_list() == ['ok', 'ok']
+
+
+def test_extract_unit_expiring_every_round_comes_back_with_the_error(tmp_path: Path) -> None:
+    batches = FakeBatches(expire_batches=10)
+
+    frame = _extract(tmp_path, batches, 0)
+
+    assert len(batches.created) == 3
+    assert frame['output'].null_count() == 2
+    assert frame['error'].to_list() == ['expired', 'expired']
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert records.is_empty()
 
 
 def test_extract_without_client_or_workspace_aborts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

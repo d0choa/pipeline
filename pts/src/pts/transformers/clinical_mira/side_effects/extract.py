@@ -84,12 +84,14 @@ def extract_units(
     config: Config,
     client: Any = None,
     model: str = 'claude-haiku-5-5',
+    max_systemic_rounds: int = 3,
 ) -> pl.DataFrame:
     """Extract the side effects of ``units`` in run number ``run``.
 
     A unit that fails with an error outside :py:data:`.moa.claude.CONTENT_ERRORS` (an expired request, an
-    overloaded API) is recorded nowhere, so it uses up no attempt: its row carries the error and a rerun submits it
-    again. A unit that fails every attempt carries its last error.
+    overloaded API) is recorded nowhere, so it uses up no attempt, and is submitted again in a new round, each with
+    its own run id, up to ``max_systemic_rounds`` rounds in all. A unit still failing so after the last round has a
+    null ``output`` and its error. A unit that fails every attempt carries its last error.
 
     Args:
         units: The page units.
@@ -99,6 +101,7 @@ def extract_units(
         config: The otter config.
         client: The Anthropic client, ``AnthropicGoogleCloud()`` when ``None``.
         model: The Claude model, part of the records' revision.
+        max_systemic_rounds: Rounds of submissions, the first included, a unit may take for systemic failures.
 
     Returns:
         pl.DataFrame: ``unit_key``, ``run``, ``output`` (the JSON of a :py:class:`SideEffectExtraction`, or null)
@@ -140,18 +143,25 @@ def extract_units(
             outcomes.append((None, error) if error in CONTENT_ERRORS else None)
         return outcomes
 
-    mapped = map_texts(
-        pl.Series('text', list(by_text)),
-        compute,
-        f'{store_root}/{EXTRACT_MODEL}',
-        EXTRACT_MODEL,
-        revision,
-        new_run_id(f'{snapshot}-run{run}'),
-        config,
-        output_dtype=pl.String(),
-        allow_failures=True,
-    )
-    outputs = dict(zip(mapped.frame['text'].to_list(), mapped.frame['output'].to_list(), strict=True))
+    outputs: dict[str, str] = {}
+    pending = list(by_text)
+    for round_number in range(max_systemic_rounds):
+        errors.clear()
+        mapped = map_texts(
+            pl.Series('text', pending),
+            compute,
+            f'{store_root}/{EXTRACT_MODEL}',
+            EXTRACT_MODEL,
+            revision,
+            new_run_id(f'{snapshot}-run{run}-round{round_number}'),
+            config,
+            output_dtype=pl.String(),
+            allow_failures=True,
+        )
+        outputs.update(zip(mapped.frame['text'].to_list(), mapped.frame['output'].to_list(), strict=True))
+        pending = [text for text in pending if text not in outputs and errors.get(text) not in (None, *CONTENT_ERRORS)]
+        if not pending:
+            break
     rows = []
     for unit in units:
         text = record_text(unit, run)
