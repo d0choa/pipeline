@@ -19,7 +19,7 @@ sync: ## Install a member's closure and its groups into its environment
 lint: ## Lint a member (MEMBER=<name>, unset for core) in its environment
 	@$(UV_RUN) ruff check src tests && $(UV_RUN) ty check
 
-test: ## Test a member (MEMBER=<name>, unset for core) in its environment, spark tier included
+test: ## Test a member (MEMBER=<name>, unset for core) in its environment, spark and network tiers included
 	@$(UV_RUN) pytest -rxs -m '$(MARKERS)'
 
 schema: ## Write a member's settings schema, sources/<MEMBER>/steps.schema.json, in its environment

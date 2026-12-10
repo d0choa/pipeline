@@ -1,9 +1,9 @@
 """Tests for `pps scaffold <name> --kind one-time|incremental|shared`.
 
-Each scaffold runs in a copy of the workspace, in a throwaway repository. Its relock reads
-the package index: after `uv sync --frozen`, the uv cache holds the wheels of core but not
-the index pages a resolution needs. The member's checks then run offline, from the wheels
-core installed.
+Each scaffold runs in a copy of the workspace, in a throwaway repository. The default tier
+scaffolds without the relock. The `network` tier relocks, which reads the package index
+(after `uv sync --frozen` the uv cache holds core's wheels but not the index pages a
+resolution needs), and runs the member's checks offline, from the wheels core installed.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pps import scaffold as scaffold_module
 from pps import status
 from pps.core import TOOLS
-from pps.scaffold import main
+from pps.scaffold import main, scaffold
 from pps.workspace import ROOT, affected, members
 
 REPO = ROOT.parent
@@ -43,10 +44,6 @@ def workspace_copy(repo: Path) -> Path:
     return repo / 'pps'
 
 
-def scaffold(root: Path, name: str, kind: str) -> int:
-    return main([name, '--kind', kind, '--root', str(root)])
-
-
 def make(root: Path, target: str, member: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if k not in {'VIRTUAL_ENV', 'UV_PROJECT_ENVIRONMENT'}}
     return subprocess.run(
@@ -64,9 +61,17 @@ def locked_packages(root: Path) -> set[str]:
 
 @pytest.fixture(scope='module')
 def datasource(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A workspace copy with the incremental datasource `example_source` scaffolded."""
+    """A workspace copy with the incremental datasource `example_source` scaffolded, not relocked."""
     root = workspace_copy(tmp_path_factory.mktemp('repo'))
-    assert scaffold(root, NAME, 'incremental') == 0
+    scaffold(root, NAME, 'incremental', lock=None)
+    return root
+
+
+@pytest.fixture(scope='module')
+def locked(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A workspace copy with `example_source` scaffolded and relocked by `pps scaffold`."""
+    root = workspace_copy(tmp_path_factory.mktemp('repo'))
+    assert main([NAME, '--kind', 'incremental', '--root', str(root)]) == 0
     return root
 
 
@@ -133,8 +138,13 @@ def test_no_dag_folder_is_created(datasource: Path):
     assert not (datasource.parent / status.DAGS).exists()
 
 
-def test_the_member_enters_the_lockfile(datasource: Path):
-    assert PACKAGE in locked_packages(datasource)
+@pytest.mark.network
+def test_the_relock_adds_only_the_member(locked: Path):
+    before = tomllib.loads((ROOT / 'uv.lock').read_text())
+    after = tomllib.loads((locked / 'uv.lock').read_text())
+
+    assert after['revision'] == before['revision'] == 5
+    assert locked_packages(locked) == locked_packages(ROOT) | {PACKAGE}
 
 
 def test_ci_and_the_release_scripts_discover_the_member(datasource: Path):
@@ -149,9 +159,10 @@ def test_ci_and_the_release_scripts_discover_the_member(datasource: Path):
     assert PACKAGE in found.stdout
 
 
+@pytest.mark.network
 @pytest.mark.parametrize('target', ['test', 'lint', 'schema-check'])
-def test_the_member_passes_its_own_checks(datasource: Path, target: str):
-    result = make(datasource, target, NAME)
+def test_the_member_passes_its_own_checks(locked: Path, target: str):
+    result = make(locked, target, NAME)
 
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -159,7 +170,44 @@ def test_the_member_passes_its_own_checks(datasource: Path, target: str):
 def test_a_shared_member_has_no_docs(tmp_path: Path):
     root = workspace_copy(tmp_path)
 
-    assert scaffold(root, 'shared_io', 'shared') == 0
+    scaffold(root, 'shared_io', 'shared', lock=None)
+
     assert (root / 'sources' / 'shared_io' / 'pyproject.toml').exists()
     assert not (root / 'docs').exists()
-    assert 'pps-shared-io' in locked_packages(root)
+
+
+def test_the_lock_command_is_resolved_before_anything_is_written(tmp_path: Path):
+    root = workspace_copy(tmp_path)
+    (root / 'Dockerfile').write_text('FROM python:3.11-slim\n')
+
+    assert main([NAME, '--kind', 'incremental', '--root', str(root)]) == 1
+    assert not (root / 'sources' / NAME).exists()
+    assert not (root / 'docs').exists()
+
+
+def test_a_failed_relock_removes_what_the_scaffold_wrote(tmp_path: Path):
+    root = workspace_copy(tmp_path)
+    lockfile = (root / 'uv.lock').read_text()
+
+    with pytest.raises(ValueError, match='`false` failed'):
+        scaffold(root, NAME, 'incremental', lock=['false'])
+
+    assert not (root / 'sources' / NAME).exists()
+    assert not (root / 'docs').exists()
+    assert (root / 'uv.lock').read_text() == lockfile
+    scaffold(root, NAME, 'incremental', lock=None)
+
+
+def test_a_failed_schema_generation_removes_what_the_scaffold_wrote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    root = workspace_copy(tmp_path)
+    (root / 'docs' / 'sources').mkdir(parents=True)
+
+    def broken(package: str, root: Path) -> dict:
+        raise RuntimeError('import failed')
+
+    monkeypatch.setattr(scaffold_module, 'member_schema', broken)
+
+    with pytest.raises(ValueError, match='import failed'):
+        scaffold(root, NAME, 'one-time', lock=None)
+    assert not (root / 'sources' / NAME).exists()
+    assert list((root / 'docs' / 'sources').iterdir()) == []

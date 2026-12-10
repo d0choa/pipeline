@@ -17,6 +17,7 @@ import argparse
 import importlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -170,23 +171,55 @@ def lock_command(root: Path) -> list[str]:
     return ['uv', 'lock'] if current[1:2] == [pin] else ['uvx', f'uv@{pin}', 'lock']
 
 
-def scaffold(root: Path, name: str, kind: str) -> list[Path]:
-    """Write the member `name`, and the docs of a datasource, under the workspace `root`.
-
-    Returns the files written.
+def check_new(root: Path, name: str, kind: str) -> None:
+    """Check that `name` can be scaffolded under the workspace `root`.
 
     Raises:
         ValueError: If the name is no snake_case identifier, or the member or its docs exist.
     """
     if not NAME.fullmatch(name):
         raise ValueError(f'{name!r} is not a snake_case name, e.g. gwas_catalog')
-    member = root / SOURCES / name
-    docs = root / DOCS / SOURCES / name
-    if member.exists():
+    if (member := root / SOURCES / name).exists():
         raise ValueError(f'{member} exists')
-    if kind != SHARED and docs.exists():
+    if kind != SHARED and (docs := root / DOCS / SOURCES / name).exists():
         raise ValueError(f'{docs} exists')
 
+
+def _first_missing(root: Path, path: Path) -> Path:
+    """The outermost folder of `path` under `root` that does not exist yet."""
+    while path.parent != root and not path.parent.exists():
+        path = path.parent
+    return path
+
+
+def scaffold(root: Path, name: str, kind: str, lock: list[str] | None) -> list[Path]:
+    """Write the member `name`, and the docs of a datasource, under the workspace `root`, then run `lock` there.
+
+    `lock` is the relock command (`lock_command`); None skips the relock. On any failure,
+    the folders the scaffold created are removed. Returns the files written.
+
+    Raises:
+        ValueError: If `check_new` fails, or writing, schema generation or the relock fails.
+    """
+    check_new(root, name, kind)
+    member = root / SOURCES / name
+    docs = root / DOCS / SOURCES / name
+    created = [_first_missing(root, member), *([_first_missing(root, docs)] if kind != SHARED else [])]
+    try:
+        files = _write_member(root, name, kind, member, docs)
+        if lock is not None:
+            locked = subprocess.run(lock, cwd=root, capture_output=True, text=True, check=False)
+            if locked.returncode != 0:
+                raise ValueError(f'`{" ".join(lock)}` failed in {root}:\n{locked.stderr}')
+    except Exception as e:
+        for folder in created:
+            shutil.rmtree(folder, ignore_errors=True)
+        removed = ', '.join(str(f.relative_to(root)) for f in created)
+        raise ValueError(f'{e}\nscaffold of {name} failed; removed {removed}') from e
+    return files
+
+
+def _write_member(root: Path, name: str, kind: str, member: Path, docs: Path) -> list[Path]:
     package = canonical_name(f'pps-{name}')
     core = tomllib.loads((root / 'pyproject.toml').read_text())
     description = f'Steps of the {name} datasource' if kind != SHARED else f'{name}, shared by other members'
@@ -217,16 +250,13 @@ def main(argv: list[str]) -> int:
     root = args.root.resolve()
 
     try:
-        written = scaffold(root, args.name, args.kind)
+        check_new(root, args.name, args.kind)
         command = lock_command(root)
+        written = scaffold(root, args.name, args.kind, command)
     except ValueError as e:
         print(e, file=sys.stderr)  # noqa: T201
         return 1
     for path in written:
         print(f'wrote {path.relative_to(root)}')  # noqa: T201
-    locked = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
-    if locked.returncode != 0:
-        print(f'`{" ".join(command)}` failed in {root}:\n{locked.stderr}', file=sys.stderr)  # noqa: T201
-        return 1
     print(f'relocked {root / "uv.lock"}')  # noqa: T201
     return 0
