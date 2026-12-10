@@ -32,7 +32,6 @@ PROJECT = 'open-targets-eu-dev'
 WORKSPACE = 'wrkspc_01PEuYsbEifFUZBttcpwP49Q'
 SECTION = 'undesirable effects'
 GOLD_SMPC = '#1'  # SmPC indices count every "1. NAME OF THE MEDICINAL PRODUCT" from 1 (units.py)
-SNAPSHOT = 'parity'
 
 
 def client() -> AnthropicGoogleCloud:
@@ -139,6 +138,8 @@ def main() -> None:
     parser.add_argument('safety2_src', type=Path)
     parser.add_argument('--store-uri', default='gs://side_effects_staging/store')
     parser.add_argument('--max-compute', type=int, default=700)
+    parser.add_argument('--max-judge', type=int, default=300)
+    parser.add_argument('--snapshot', default='parity', help='the staging version')
     parser.add_argument('--score-only', action='store_true')
     args = parser.parse_args()
 
@@ -147,7 +148,7 @@ def main() -> None:
     ids = write_manifest(args.pdf_dir.resolve(), out)
     config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=out / 'work')
     settings = SideEffectsEmaSettings(
-        store_uri=args.store_uri, snapshot=SNAPSHOT, max_compute=args.max_compute, max_judge=300
+        store_uri=args.store_uri, snapshot=args.snapshot, max_compute=args.max_compute, max_judge=args.max_judge
     )
     published = sorted((out / 'side_effects').glob('*/summary/data.parquet'))
     if args.score_only and published:  # the snapshot is write-once: score the one already published
