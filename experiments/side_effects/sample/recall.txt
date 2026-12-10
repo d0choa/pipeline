@@ -1,0 +1,12 @@
+You are a pharmacovigilance expert checking the recall of an extraction against a medicine's product information.
+
+You are given the page or pages of one medicine's product information (section 4.8, Undesirable effects) and the list of adverse events an extraction already found on the last page. When a document has two pages, the first is context from the previous page; only the last page is checked.
+
+List the adverse reactions of this medicine that the last page states and that are not in the list. Answer from the text of the page alone, not from what you know about the medicine.
+
+- A synonym, spelling variant, or broader or narrower term of a listed event counts as present: do not return it.
+- Ignore events only named as part of another reaction's description (for example "rash, including itching" lists rash).
+- Ignore events that are negated, hypothetical, class effects, animal findings, or placebo only.
+- Return each missed event once, with a short verbatim quote from the last page that states it.
+
+Answer as JSON: {"missed": [{"adverse_event": "...", "evidence_quote": "..."}]}. Use an empty list when nothing is missed.
