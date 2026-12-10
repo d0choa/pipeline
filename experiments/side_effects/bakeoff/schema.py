@@ -1,4 +1,5 @@
-# Copied unchanged from the safety2 prototype (src/safety2/adverse_event_schema.py), so the bake-off is scored like its baseline.
+# Copied unchanged from the safety2 prototype (src/safety2/adverse_event_schema.py), so the bake-off is scored
+# like its baseline.
 from pydantic import BaseModel, Field
 
 
@@ -78,18 +79,18 @@ class AdverseEventContext(BaseModel):
     table_location: str | None = Field(
         default=None,
         description=(
-            "Optional table provenance for this context, such as the row label, column header, "
-            "table title, footnote marker, or a short row/column description. Use this when the "
-            "source is a table and the context comes from a specific cell or row/column combination. "
-            "Return null if the context is not from a table."
+            'Optional table provenance for this context, such as the row label, column header, '
+            'table title, footnote marker, or a short row/column description. Use this when the '
+            'source is a table and the context comes from a specific cell or row/column combination. '
+            'Return null if the context is not from a table.'
         )
     )
     evidence_quote: str | None = Field(
         default=None,
         description=(
-            "Exact verbatim span copied from the input text that supports this adverse event context, "
-            "including table cell text, row labels, column headers, and footnotes when relevant. "
-            "Return null if no concise supporting quote is available."
+            'Exact verbatim span copied from the input text that supports this adverse event context, '
+            'including table cell text, row labels, column headers, and footnotes when relevant. '
+            'Return null if no concise supporting quote is available.'
         )
     )
 
@@ -97,22 +98,22 @@ class AdverseEventContext(BaseModel):
 class AdverseEvent(BaseModel):
     adverse_event: str | None = Field(
         default=None,
-        description="Name of the adverse side effect. Return null if not available."
+        description='Name of the adverse side effect. Return null if not available.'
     )
     contexts: list[AdverseEventContext] | None = Field(
         default=None,
         description=(
-            "One or more contexts for this adverse event. Use multiple entries when the same event "
-            "has different numeric frequencies, linguistic frequencies, severities, doses, patient "
-            "groups, evidence quotes, or table locations. When the source is a table, "
-            "preserve each relevant row/column combination as its own context rather than merging columns, "
-            "and populate table_location with the row label, column header, or other table provenance if available. "
-            "Record frequency only when explicitly stated. "
-            "Do not infer frequency categories from numeric values. "
-            "Do not extract side effects that are only mentioned as unknown, not studied, not measured, unavailable, "
-            "unassessed, or not reported as adverse reactions. "
-            "Include uncommon, rare, and very rare events when explicitly stated. "
-            "Return null if no context is available."
+            'One or more contexts for this adverse event. Use multiple entries when the same event '
+            'has different numeric frequencies, linguistic frequencies, severities, doses, patient '
+            'groups, evidence quotes, or table locations. When the source is a table, '
+            'preserve each relevant row/column combination as its own context rather than merging columns, '
+            'and populate table_location with the row label, column header, or other table provenance if available. '
+            'Record frequency only when explicitly stated. '
+            'Do not infer frequency categories from numeric values. '
+            'Do not extract side effects that are only mentioned as unknown, not studied, not measured, unavailable, '
+            'unassessed, or not reported as adverse reactions. '
+            'Include uncommon, rare, and very rare events when explicitly stated. '
+            'Return null if no context is available.'
         )
     )
 
@@ -120,5 +121,5 @@ class AdverseEvent(BaseModel):
 class AdverseEventExtraction(BaseModel):
     adverse_events: list[AdverseEvent] | None = Field(
         default=None,
-        description="List of adverse events identified in the source text. Return null if not available."
+        description='List of adverse events identified in the source text. Return null if not available.'
     )

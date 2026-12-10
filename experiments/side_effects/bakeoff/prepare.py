@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pymupdf
 
-START = re.compile(r'^\s*4\.8\.?\s+Undesirable\s+effects', re.I | re.M)
-END = re.compile(r'^\s*4\.9\.?\s+Overdos', re.I | re.M)
+START = re.compile(r'^\s*4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE | re.MULTILINE)
+END = re.compile(r'^\s*4\.9\.?\s+Overdos', re.IGNORECASE | re.MULTILINE)
 
 
 def _heading_y(page: pymupdf.Page, pattern: re.Pattern) -> float | None:
@@ -31,7 +31,7 @@ def _heading_y(page: pymupdf.Page, pattern: re.Pattern) -> float | None:
         for line in block.get('lines', [])
     ]
     # A heading's number and title can be separate lines ("4.9" then "Overdose")
-    for (text, top), (following, _) in zip(lines, lines[1:] + [('', 0.0)]):
+    for (text, top), (following, _) in zip(lines, [*lines[1:], ('', 0.0)], strict=True):
         if pattern.search(text) or (re.fullmatch(r'4\.[89]\.?', text) and pattern.search(f'{text} {following}')):
             return top
     return None
@@ -122,12 +122,20 @@ def main(pdf_dir: Path, out_dir: Path) -> None:
         for n, (index, rect) in enumerate(pages):
             prev = pages[n - 1] if n else None
             unit = f'{pdf.stem}/p{n + 1:02d}'
-            context = f'## Previous page of section 4.8 (context only, do not extract from it)\n\n{texts[n - 1]}\n\n' if prev else ''
-            (doc_dir / f'p{n + 1:02d}.md').write_text(f'{context}## Page to extract from\n\n{texts[n]}\n', encoding='utf-8')
-            (doc_dir / f'p{n + 1:02d}.pdf').write_bytes(cropped_pdf(doc, [prev, (index, rect)] if prev else [(index, rect)]))
+            context = (
+                f'## Previous page of section 4.8 (context only, do not extract from it)\n\n{texts[n - 1]}\n\n'
+                if prev
+                else ''
+            )
+            (doc_dir / f'p{n + 1:02d}.md').write_text(
+                f'{context}## Page to extract from\n\n{texts[n]}\n', encoding='utf-8'
+            )
+            (doc_dir / f'p{n + 1:02d}.pdf').write_bytes(
+                cropped_pdf(doc, [prev, (index, rect)] if prev else [(index, rect)])
+            )
             manifest.append({'unit': unit, 'doc': pdf.stem, 'page_index': index, 'has_context': prev is not None,
                              'chars': len(texts[n])})
-        print(f'{pdf.stem}: 4.8 on pages {pages[0][0] + 1}-{pages[-1][0] + 1} ({len(pages)} units)')
+        print(f'{pdf.stem}: 4.8 on pages {pages[0][0] + 1}-{pages[-1][0] + 1} ({len(pages)} units)')  # noqa: T201
     (out_dir / 'manifest.json').write_text(json.dumps(manifest, indent=1), encoding='utf-8')
 
 
