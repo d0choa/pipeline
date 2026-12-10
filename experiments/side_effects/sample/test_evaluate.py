@@ -100,28 +100,47 @@ def test_recall_proxy() -> None:
         'smpcId': ['P1#1'] * 3 + ['P2#1'],
         'page': [3, 3, 4, 5],
         'adverseEvent': ['a', 'b', 'c', 'd'],
-        'unitKeys': [['u1'], ['u1', 'u2'], ['u3'], ['u4']],
     })
     missed = pl.DataFrame({
-        'emaProductNumber': ['P1', 'P3'],
-        'smpcId': ['P1#1', 'P3#1'],
-        'page': [3, 9],
-        'unitKey': ['u1', 'u5'],
-        'adverseEvent': ['x', 'y'],
-        'evidenceQuote': ['q', 'q'],
+        'emaProductNumber': ['P1', 'P3', 'P5'],
+        'smpcId': ['P1#1', 'P3#1', 'P5#1'],
+        'page': [3, 9, 2],
+        'unitKey': ['u1', 'u5', 'same'],
+        'adverseEvent': ['x', 'y', 'z'],
+        'evidenceQuote': ['q', 'q', 'q'],
     })
-    checked = pl.DataFrame({'unitKey': ['u1', 'u4', 'u5', 'u6']})
+    # u7 and u8 are two units on the same page; u6 is vacuous; 'same' is one key in two products
+    checked = pl.DataFrame({
+        'unitKey': ['u1', 'u4', 'u5', 'u6', 'u7', 'u8', 'same', 'same'],
+        'emaProductNumber': ['P1', 'P2', 'P3', 'P4', 'P1', 'P1', 'P5', 'P1'],
+        'smpcId': ['P1#1', 'P2#1', 'P3#1', 'P4#1', 'P1#1', 'P1#1', 'P5#1', 'P1#1'],
+        'page': [3, 5, 9, 1, 4, 4, 2, 4],
+    })
     result = recall_proxy(contexts, missed, checked)
-    # u1: 2 found, 1 missed; u4: 1 found; u5: 0 found, 1 missed; u6 unresolved (nothing found or missed)
-    assert result['units_checked'] == 4
-    assert result['units_resolved'] == 3
-    assert result['found'] == 3
-    assert result['missed'] == 2
-    assert result['recall'] == pytest.approx(3 / 5)
-    assert result['recall_macro'] == pytest.approx((2 / 3 + 1.0 + 0.0) / 3)
+    # u1 2/3, u4 1/1, u5 0/1, u6 vacuous 1.0, u7 and u8 1/1 each, same@P5 0/1, same@P1 1/1 (the miss is P5's)
+    assert result['units_checked'] == 8
+    assert result['units_vacuous'] == 1
+    assert result['found'] == 6
+    assert result['missed'] == 3
+    assert result['recall'] == pytest.approx(6 / 9)
+    assert result['recall_macro'] == pytest.approx((2 / 3 + 1 + 0 + 1 + 1 + 1 + 0 + 1) / 8)
 
 
-def test_evaluate_synthetic(tmp_path: Path) -> None:
+def test_weighted_precision_empty_summary_is_nan() -> None:
+    assert math.isnan(weighted_precision(_summary().clear())['precision'])
+
+
+def test_recall_dir_errors_are_not_swallowed(tmp_path: Path) -> None:
+    snapshot, manifest = _synthetic(tmp_path)
+    recall = tmp_path / 'recall'
+    recall.mkdir()
+    (recall / 'missed.parquet').write_bytes(b'not parquet')
+    (recall / 'units_checked.parquet').write_bytes(b'not parquet')
+    with pytest.raises(pl.exceptions.ComputeError):
+        evaluate(snapshot, manifest, recall, tmp_path / 'out', efo_path=None)
+
+
+def _synthetic(tmp_path: Path) -> tuple[Path, Path]:
     snapshot = tmp_path / 'snap'
     for name, frame in {
         'summary': pl.DataFrame({
@@ -160,10 +179,16 @@ def test_evaluate_synthetic(tmp_path: Path) -> None:
     manifest = tmp_path / 'sample.jsonl'
     manifest.write_text(
         '\n'.join(
-            json.dumps({'emaProductNumber': p, 'sampleStratum': s}) for p, s in [('P1', 'a'), ('P2', 'a'), ('P3', 'b')]
+            json.dumps({'emaProductNumber': p, 'sampleStratum': s})
+            for p, s in [('P1', 'a'), ('P2', 'a'), ('P3', 'b'), ('P4', 'b')]
         ),
         encoding='utf-8',
     )
+    return snapshot, manifest
+
+
+def test_evaluate_synthetic(tmp_path: Path) -> None:
+    snapshot, manifest = _synthetic(tmp_path)
     obo = tmp_path / 'efo.obo'
     obo.write_text(OBO, encoding='utf-8')
     recall_dir = tmp_path / 'recall'
@@ -175,10 +200,15 @@ def test_evaluate_synthetic(tmp_path: Path) -> None:
     overall = report['sections']['overall']
     assert overall['products']['extracted'] == 2
     assert overall['products']['no_section'] == 1
+    assert overall['products']['total'] == 4
+    assert overall['products']['missing_from_snapshot'] == 1
     assert overall['units_per_product'] == {'min': 2, 'median': 3.0, 'max': 4}
     assert overall['dropped']['share'] == pytest.approx(1 / 3)
     assert overall['efo']['adverseEvent']['row_rate'] == pytest.approx(0.5)
-    assert overall['recall'] is None
+    assert overall['recall'] == {'status': 'not run'}
+    assert report['recall_run'] is False
+    assert overall['efo']['adverseEvent']['null_rows'] == 0
+    assert overall['efo']['termCanonical']['null_rows'] == 1
     assert report['cost'] is None
     assert set(report['sections']) == {'overall', 'a', 'b'}
     assert report['sections']['a']['judge']['precision_too_few'] is True

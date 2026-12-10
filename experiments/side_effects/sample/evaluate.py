@@ -4,7 +4,7 @@ Every section is computed overall and per ``sampleStratum``. Writes ``report.jso
 
 Usage (from ``pts``): uv run --frozen python -I ../experiments/side_effects/sample/evaluate.py
        <snapshot_dir> <sample_manifest> <recall_dir> <out_dir> [--work DIR] [--efo PATH]
-Paths may be local or ``gs://``. Without the recall outputs or ``--work`` those sections say unavailable.
+Paths may be local or ``gs://``. Without the recall outputs or ``--work`` those sections say ``not run`` or ``n/a``.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import Any
 import polars as pl
 from otter.config.model import Config
 from otter.storage.synchronous.handle import StorageHandle
+from otter.util.errors import NotFoundError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bakeoff'))
 from pts.transformers.clinical_mira.moa.claude import read_usage
@@ -54,7 +55,8 @@ def weighted_precision(summary: pl.DataFrame) -> dict[str, float]:
         ``<g>_precision``, ``<g>_unclear`` (shares of the group's judged rows) and ``<g>_weight``.
     """
     total = summary.height
-    result: dict[str, float] = {'precision': 0.0, 'unclear_share': 0.0}
+    empty = math.nan if total == 0 else 0.0
+    result: dict[str, float] = {'precision': empty, 'unclear_share': empty}
     for group, stands_for in GROUPS.items():
         weight = summary.filter(stands_for).height / total if total else 0.0
         judged = summary.filter(
@@ -107,35 +109,36 @@ def _index_term(stanza: list[str], index: dict[str, str]) -> None:
 def recall_proxy(contexts: pl.DataFrame, missed: pl.DataFrame, checked: pl.DataFrame) -> dict[str, Any]:
     """Recall on the checked units: extracted events on the unit's page / (extracted + missed).
 
-    A unit's page is found from the contexts that carry its key or from its missed rows; extracted events are the
-    distinct events of any run on that product, smpc and page. Units with neither are not resolved and not counted.
+    Each row of ``checked`` (``unitKey, emaProductNumber, smpcId, page``) is a data point, keyed on all four columns.
+    Extracted events are the distinct events of any run on that product, smpc and page; missed ones are the unit's
+    distinct missed events. A unit with neither is vacuous: recall 1.0 in the macro mean, nothing in the pooled counts.
     """
-    keys = set(checked['unitKey'].to_list())
-    where = pl.concat([
-        contexts.select('emaProductNumber', 'smpcId', 'page', pl.col('unitKeys').alias('unitKey')).explode('unitKey'),
-        missed.select('emaProductNumber', 'smpcId', 'page', 'unitKey'),
-    ]).filter(pl.col('unitKey').is_in(keys))
+    unit = ['unitKey', 'emaProductNumber', 'smpcId', 'page']
     extracted = contexts.group_by('emaProductNumber', 'smpcId', 'page').agg(found=pl.col('adverseEvent').n_unique())
-    lost = (
-        missed.filter(pl.col('unitKey').is_in(keys)).group_by('unitKey').agg(missed=pl.col('adverseEvent').n_unique())
-    )
+    lost = missed.group_by(unit).agg(missed=pl.col('adverseEvent').n_unique())
     units = (
-        where
-        .unique(['unitKey'])
+        checked
+        .select(unit)
+        .unique()
         .join(extracted, on=['emaProductNumber', 'smpcId', 'page'], how='left')
-        .join(lost, on='unitKey', how='left')
+        .join(lost, on=unit, how='left')
         .with_columns(pl.col('found', 'missed').fill_null(0))
-        .filter(pl.col('found') + pl.col('missed') > 0)
+        .with_columns(
+            recall=pl
+            .when(pl.col('found') + pl.col('missed') > 0)
+            .then(pl.col('found') / (pl.col('found') + pl.col('missed')))
+            .otherwise(1.0)
+        )
     )
     found, lost_n = int(units['found'].sum()), int(units['missed'].sum())
-    share = units.select(pl.col('found') / (pl.col('found') + pl.col('missed')))['found']
     return {
-        'units_checked': len(keys),
-        'units_resolved': units.height,
+        'status': 'run',
+        'units_checked': units.height,
+        'units_vacuous': units.filter(pl.col('found') + pl.col('missed') == 0).height,
         'found': found,
         'missed': lost_n,
         'recall': found / (found + lost_n) if found + lost_n else None,
-        'recall_macro': share.mean() if units.height else None,
+        'recall_macro': units['recall'].mean() if units.height else None,
     }
 
 
@@ -157,9 +160,10 @@ def _read_frame(location: str | Path, config: Config) -> pl.DataFrame:
 
 
 def _read_optional(location: str, config: Config) -> pl.DataFrame | None:
+    """The parquet at ``location``, or ``None`` when it does not exist; any other error raises."""
     try:
         return _read_frame(location, config)
-    except Exception:
+    except NotFoundError:
         return None
 
 
@@ -196,12 +200,16 @@ def _fill(frame: pl.DataFrame, fields: tuple[str, ...]) -> dict[str, float | Non
 
 
 def _efo(terms: pl.Series, matches: dict[str, str | None]) -> dict[str, float | None]:
-    """Share of distinct terms and of rows (``terms`` has one entry per row) that match EFO."""
+    """Share of distinct terms (up to case and whitespace) and of non-null rows that match EFO."""
     rows = [t for t in terms.to_list() if t is not None]
-    distinct = set(rows)
+    distinct = {_norm(t): t for t in rows}
     return {
+        'rows': terms.len(),
+        'null_rows': terms.null_count(),
         'distinct_terms': len(distinct),
-        'distinct_rate': sum(matches.get(t) is not None for t in distinct) / len(distinct) if distinct else None,
+        'distinct_rate': sum(matches.get(t) is not None for t in distinct.values()) / len(distinct)
+        if distinct
+        else None,
         'row_rate': sum(matches.get(t) is not None for t in rows) / len(rows) if rows else None,
     }
 
@@ -229,10 +237,14 @@ def section(
     pick = {k: v.filter(pl.col('emaProductNumber').is_in(products)) for k, v in tables.items()}
     summary, contexts, dropped, prods = pick['summary'], pick['contexts'], pick['dropped'], pick['products']
     extracted = prods.filter(pl.col('status') == 'extracted')
-    units = extracted['units'].to_list()
+    units = [u for u in extracted['units'].to_list() if u is not None]
     n_dropped = dropped.height
     out: dict[str, Any] = {
-        'products': {'total': prods.height, **dict(prods['status'].value_counts().iter_rows())}
+        'products': {
+            'total': len(products),
+            **dict(prods['status'].value_counts().iter_rows()),
+            'missing_from_snapshot': len(products) - prods.height,
+        }
         | ({'truncated_sections': int(prods['truncated'].fill_null(0).sum())} if 'truncated' in prods.columns else {}),
         'units_per_product': {'min': min(units), 'median': statistics.median(units), 'max': max(units)}
         if units
@@ -248,20 +260,16 @@ def section(
         'fill_rates': {'contexts': _fill(contexts, CONTEXT_FILL), 'summary': _fill(summary, SUMMARY_FILL)},
         'assertions': dict(contexts['assertion'].value_counts().iter_rows()),
         'judge': _judge(summary, metadata),
-        'recall': None,
         'efo': None,
     }
-    if recall is not None:
+    if recall is None:
+        out['recall'] = {'status': 'not run'}
+    else:
         missed, checked = recall
         out['recall'] = recall_proxy(
             contexts,
             missed.filter(pl.col('emaProductNumber').is_in(products)),
-            checked.filter(
-                pl.col('unitKey').is_in(
-                    set(contexts.explode('unitKeys')['unitKeys'].to_list())
-                    | set(missed.filter(pl.col('emaProductNumber').is_in(products))['unitKey'].to_list())
-                )
-            ),
+            checked.filter(pl.col('emaProductNumber').is_in(products)),
         )
     if matches is not None:
         out['efo'] = {
@@ -334,7 +342,7 @@ def evaluate(
         try:
             metadata = json.loads(_read_bytes(candidate, config))
             break
-        except Exception:  # noqa: S112  absent in either place
+        except NotFoundError:  # absent in either place
             continue
     rows = [json.loads(line) for line in _read_bytes(manifest, config).decode('utf-8').splitlines() if line.strip()]
     strata: dict[str, set[str]] = {}
@@ -343,7 +351,10 @@ def evaluate(
     sampled = set().union(*strata.values()) if strata else set()
     missed = _read_optional(_join(recall_dir, 'missed.parquet'), config)
     checked = _read_optional(_join(recall_dir, 'units_checked.parquet'), config)
-    recall = (missed, checked) if missed is not None and checked is not None else None
+    if (missed is None) != (checked is None):
+        msg = f'{recall_dir} has only one of missed.parquet and units_checked.parquet'
+        raise ValueError(msg)
+    recall = None if missed is None or checked is None else (missed, checked)
     matches = None
     if efo_path is not None and Path(efo_path).exists():
         terms = {
@@ -360,6 +371,7 @@ def evaluate(
     }
     report = {
         'snapshot': str(snapshot_dir),
+        'recall_run': recall is not None,
         'sections': _clean(sections),
         'cost': cost(work, len(sampled)) if work is not None else None,
     }
@@ -381,6 +393,8 @@ def main() -> None:
     report = evaluate(
         args.snapshot_dir, args.sample_manifest, args.recall_dir, args.out_dir, efo_path=args.efo, work=args.work
     )
+    if not report['recall_run']:
+        print(f'WARNING: no recall outputs in {args.recall_dir}; the recall section says "not run"')  # noqa: T201
     print(f'wrote report for {len(report["sections"]) - 1} strata to {args.out_dir}')  # noqa: T201
 
 
