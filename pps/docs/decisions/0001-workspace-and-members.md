@@ -34,6 +34,9 @@ evidence:
 - id: spec-touch
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Story 11'
   claim: The folders a datasource may touch are its member, its tests, its docs and its DAG folder; any other change is a shared-code change that needs its own decision.
+- id: agents-rules
+  source: pps/AGENTS.md
+  claim: 'A datasource changes only its member (with its tests), its docs folder and its DAG folder, plus its entries in uv.lock and its stage in Dockerfile; the hand-off PR also changes the pis or pts inputs; any other change is a separate PR.'
 ---
 
 # pps is a uv workspace of member packages
@@ -55,8 +58,9 @@ A member whose dependencies conflict with another member's declares a pairwise c
 A member that cannot co-resolve even with declared conflicts leaves the workspace and keeps a path dependency on core [spec-workspace].
 Each member is installed, tested and linted in an environment holding only its own dependency closure [spec-isolation].
 
-A datasource may change four folders: its member, the tests inside its member, its docs folder `pps/docs/sources/<name>/` and its DAG folder.
-A change anywhere else is a shared-code change and needs its own decision [spec-touch].
+A datasource may change four folders: its member, the tests inside its member, its docs folder `pps/docs/sources/<name>/` and its DAG folder [spec-touch].
+It may also change its own entries in `pps/uv.lock` and its own stage in `pps/Dockerfile`, and its hand-off PR also changes the pis or pts inputs [agents-rules].
+Any other change is a shared-code change and needs its own decision [spec-touch].
 
 ## Consequences
 

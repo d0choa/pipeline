@@ -19,6 +19,15 @@ evidence:
 - id: spec-status
   source: 'vault: Projects/pre-pipeline-stage/PRD/2026-12-09-pps-foundations.md, User Stories 65-68; Implementation Decisions: Docs and decisions'
   claim: Each datasource has one status file (kind, phase, member, DAG, pin, approval history); the phase changes only by merged approval PRs, one step forward at a time, with append-only history; status files are validated for forward-only phases, append-only history and pin consistency once in production; a summary command lists every phase; each datasource has a GitHub label; the harness refuses the next step until the previous approval PR is merged.
+- id: status-check
+  source: pps/src/pps/status.py
+  claim: 'pps status check --base <rev> rejects a history that is rewritten or grows by more than one entry since <rev>, a removed or renamed status file, and a status file new since <rev> unless it is at verifying with no history or holds exactly the one entry approved.'
+- id: agents-process
+  source: pps/AGENTS.md
+  claim: 'The ingestion process ends each step that needs an approval with a Stop marker: the work ends until a person merges its PR; the verify PR creates the status file with the one entry approved.'
+- id: check-workflow
+  source: .github/workflows/check.yaml
+  claim: CI runs pps status check against the PR base on PRs changing a datasource docs folder or a DAG config.yaml, and on PRs changing the pps.yaml or config.yaml of a pps DAG validates its pps.yaml against the settings schema of the member at each pinned tag.
 ---
 
 # Each datasource has one status file moved only by approval PRs
@@ -34,9 +43,11 @@ Each datasource has one status file, `pps/docs/sources/<name>/status.yaml`, nami
 The phases follow the six-step ingestion process in this order: `verifying`, `approved`, `developing`, `tested`, `production` and `integrated` [issue-09-phases].
 A one-time source can also be in the phase `frozen`.
 The phase changes only through a merged approval PR, one step forward at a time, and the history only grows [spec-status].
+A new status file starts at `verifying` with no history, or holds exactly the one entry `approved` when the verify PR creates it and its merge approves it [status-check].
 A core check rejects a backward phase move, a rewritten history and, once the datasource is in production, a pin that disagrees with its DAG.
+Against the PR base, it also rejects more than one new history entry per PR and a removed or renamed status file [status-check].
 `pps status` summarises the phase of every datasource, and each datasource has a GitHub label on its PRs and issues.
-The harness refuses the next step of the ingestion process until the previous approval PR is merged.
+The next step waits for the merge of the previous approval PR [spec-status] through two mechanisms: the **Stop** markers of the ingestion process in `pps/AGENTS.md` end the work until a person merges the step's PR [agents-process], and CI runs the status check and the pin check on each PR [check-workflow].
 
 ## Consequences
 
