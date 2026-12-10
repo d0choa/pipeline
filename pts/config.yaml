@@ -1446,6 +1446,23 @@ steps:
         snapshot: '{{snapshot}}'
         max_compute: 38000
         max_judge: 2000
+
+  # The 100-product sample of side_effects_ema (decision D24): same transformer over
+  # input/ema/sample-100.jsonl, into its own dataset
+  side_effects_ema_sample:
+    - name: transform side_effects_ema_sample
+      transformer: clinical_mira.side_effects_ema
+      source:
+        manifest: input/ema/sample-100.jsonl
+        pdf_dir: input/ema/pdf
+      destination:
+        side_effects: side_effects_sample
+      settings:
+        store_uri: gs://side_effects_staging/store
+        snapshot: '{{snapshot}}'
+        judge_sample_share: 0.1
+        max_compute: 3000
+        max_judge: 600
   ##################################################################################################
 
   #: CLINICAL_MINING_MODELS STEP :#################################################################
