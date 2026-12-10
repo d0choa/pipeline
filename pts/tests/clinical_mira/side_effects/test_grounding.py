@@ -42,3 +42,13 @@ def test_ground_short_event_needs_whole_match():
 
 def test_normalise():
     assert normalise('A\u00adB  \u201cC\u201d\n\u2018d\u2019 hyper-\ntension') == 'ab "c" \'d\' hypertension'
+
+
+def test_ground_quote_stitched_from_table_cells():
+    page = 'Nervous system disorders Bradykinesia Dizziness. Frequency Common Uncommon'
+    assert ground('Bradykinesia', 'Common Bradykinesia', page) is None
+
+
+def test_ground_quote_with_a_word_off_the_page():
+    page = 'Nervous system disorders Bradykinesia Dizziness. Frequency Common Uncommon'
+    assert ground('Bradykinesia', 'Common Bradykinesia severe', page) == 'quote_not_on_page'

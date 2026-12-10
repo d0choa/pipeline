@@ -18,12 +18,18 @@ def _squash(text: str) -> str:
     return re.sub(r'[\s-]+', '', normalise(text))
 
 
+def _words_on_page(norm_quote: str, page_text: str) -> bool:
+    """Whether every word of the quote occurs on the page, as in a quote stitched from table cells."""
+    quote_words = re.findall(r'\w+', norm_quote)
+    return bool(quote_words) and set(quote_words) <= set(re.findall(r'\w+', normalise(page_text)))
+
+
 def ground(event: str, quote: str | None, page_text: str) -> str | None:
     """Return None when the quote is on the page and names the event, else the drop reason."""
     if not quote or not quote.strip():
         return 'no_quote'
     norm_quote = normalise(quote)
-    if _squash(quote) not in _squash(page_text):
+    if _squash(quote) not in _squash(page_text) and not _words_on_page(norm_quote, page_text):
         return 'quote_not_on_page'
     norm_event = normalise(event)
     words = [w for w in re.findall(r'\w+', norm_event) if len(w) >= MIN_WORD]
