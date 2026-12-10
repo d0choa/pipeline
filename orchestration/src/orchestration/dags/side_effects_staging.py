@@ -5,7 +5,7 @@ the side effects from section 4.8 of each SmPC, and publishes a write-once snaps
 ``gs://side_effects_staging/ema/<staging_version>``.
 
 It is the clinical staging DAG, run over its own config: see
-:py:func:`orchestration.dags.clinical_staging.build_staging_dag`.
+:py:func:`orchestration.utils.staging_dag.build_staging_dag`.
 
 Snapshots are write-once, so a rerun after a partial failure needs a new ``staging_version``.
 The record store under ``gs://side_effects_staging/store`` is reused, so nothing is paid twice.
@@ -13,8 +13,8 @@ The record store under ``gs://side_effects_staging/store`` is reused, so nothing
 
 from __future__ import annotations
 
-from orchestration.dags.clinical_staging import build_staging_dag
 from orchestration.dags.config.clinical_staging import ClinicalStagingConfig
+from orchestration.utils.staging_dag import build_staging_dag
 
 dag = build_staging_dag(
     'side_effects_staging',

@@ -54,3 +54,11 @@ def test_dag_is_registered(dag_bag: DagBag) -> None:
     assert set(dag.task_group.children) == {'pis_side_effects_ema', 'pts_side_effects_ema'}
     start = dag.get_task('pts_side_effects_ema.upload_config_pts_side_effects_ema')
     assert start.upstream_task_ids == {'pis_side_effects_ema.end_pis_side_effects_ema'}
+
+
+@pytest.mark.parametrize('dag_id', ['side_effects_staging', 'clinical_staging'])
+def test_each_staging_file_registers_only_its_own_dag(dag_id: str) -> None:
+    """Parsing one DAG file alone defines that DAG only, so the two files can share the builder."""
+    bag = DagBag(dag_folder=f'src/orchestration/dags/{dag_id}.py')
+    assert not bag.import_errors
+    assert set(bag.dags) == {dag_id}
