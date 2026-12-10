@@ -23,9 +23,7 @@ from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSIO
 from pts.transformers.clinical_mira.staged_outputs import schema_digest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    Compute = Callable[[list[str]], list[tuple[str | None, str | None] | None]]
+    from pydantic import BaseModel
 
 WORKSPACE_ID_ENV = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
 """Environment variable holding the Claude workspace id of the default client."""
@@ -75,6 +73,88 @@ def _content(unit: Unit) -> list[dict]:
     ]
 
 
+def run_records(
+    contents: dict[str, list[dict]],
+    *,
+    response_model: type[BaseModel],
+    system_prompt: str,
+    revision: str,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    record_model: str,
+    batch_name: str,
+    run_tag: str,
+    store_uri: str,
+    config: Config,
+    client: Any = None,
+    max_systemic_rounds: int = 3,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Answer each record text with Claude, through the record store.
+
+    ``contents`` maps a record text to its message content blocks. Records are scoped by ``revision``, which must
+    cover everything that shapes an answer. A text that fails with an error outside
+    :py:data:`.moa.claude.CONTENT_ERRORS` is recorded nowhere and submitted again in a new round, up to
+    ``max_systemic_rounds`` rounds in all.
+
+    Returns:
+        The output JSON per text that has one, and the last error per text that has none.
+
+    Raises:
+        ComputeAborted: If there is something to compute, no client is given and the workspace id variable is unset.
+    """
+    store_root = store_uri.rstrip('/')
+    errors: dict[str, str] = {}
+
+    def compute(texts: list[str]) -> list[tuple[str | None, str | None] | None]:
+        if client is None and not os.environ.get(WORKSPACE_ID_ENV):
+            msg = f'{WORKSPACE_ID_ENV} is not set, so {len(texts)} requests cannot be sent to Claude'
+            raise ComputeAborted(msg)
+        results, failed = run_batch_cached(
+            [(text, text) for text in texts],
+            system_prompt=system_prompt,
+            response_model=response_model,
+            model=model,
+            effort=effort,
+            max_tokens=max_tokens,
+            # scoped by the revision: the batch runner's result key does not cover effort or max tokens
+            cache_path=config.work_path / f'{record_model}_cache-{revision[:16]}.jsonl',
+            state_uri=f'{store_root}/batches/{batch_name}.json',
+            client=client,
+            contents={text: contents[text] for text in texts},
+        )
+        outcomes: list[tuple[str | None, str | None] | None] = []
+        for text in texts:
+            if text in results:
+                outcomes.append((results[text].model_dump_json(), None))
+                continue
+            error = failed.get(text, 'missing')
+            errors[text] = error
+            outcomes.append((None, error) if error in CONTENT_ERRORS else None)
+        return outcomes
+
+    outputs: dict[str, str] = {}
+    pending = list(contents)
+    for round_number in range(max_systemic_rounds):
+        errors.clear()
+        mapped = map_texts(
+            pl.Series('text', pending),
+            compute,
+            f'{store_root}/{record_model}',
+            record_model,
+            revision,
+            new_run_id(f'{run_tag}-round{round_number}'),
+            config,
+            output_dtype=pl.String(),
+            allow_failures=True,
+        )
+        outputs.update(zip(mapped.frame['text'].to_list(), mapped.frame['output'].to_list(), strict=True))
+        pending = [text for text in pending if text not in outputs and errors.get(text) not in (None, *CONTENT_ERRORS)]
+        if not pending:
+            break
+    return outputs, errors
+
+
 def extract_units(
     units: list[Unit],
     *,
@@ -112,56 +192,23 @@ def extract_units(
     """
     system_prompt = load_prompt('extract_v2')
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS)
-    store_root = store_uri.rstrip('/')
     by_text = {record_text(unit, run): unit for unit in units}
-    errors: dict[str, str] = {}
-
-    def compute(texts: list[str]) -> list[tuple[str | None, str | None] | None]:
-        if client is None and not os.environ.get(WORKSPACE_ID_ENV):
-            msg = f'{WORKSPACE_ID_ENV} is not set, so {len(texts)} units cannot be sent to Claude'
-            raise ComputeAborted(msg)
-        results, failed = run_batch_cached(
-            [(text, text) for text in texts],
-            system_prompt=system_prompt,
-            response_model=SideEffectExtraction,
-            model=model,
-            effort=EXTRACT_EFFORT,
-            max_tokens=EXTRACT_MAX_TOKENS,
-            # scoped by the revision: the batch runner's result key does not cover effort or max tokens
-            cache_path=config.work_path / f'side_effects_extract_cache-{revision[:16]}.jsonl',
-            state_uri=f'{store_root}/batches/side_effects-{snapshot}-{revision[:16]}-run{run}.json',
-            client=client,
-            contents={text: _content(by_text[text]) for text in texts},
-        )
-        outcomes: list[tuple[str | None, str | None] | None] = []
-        for text in texts:
-            if text in results:
-                outcomes.append((results[text].model_dump_json(), None))
-                continue
-            error = failed.get(text, 'missing')
-            errors[text] = error
-            outcomes.append((None, error) if error in CONTENT_ERRORS else None)
-        return outcomes
-
-    outputs: dict[str, str] = {}
-    pending = list(by_text)
-    for round_number in range(max_systemic_rounds):
-        errors.clear()
-        mapped = map_texts(
-            pl.Series('text', pending),
-            compute,
-            f'{store_root}/{EXTRACT_MODEL}',
-            EXTRACT_MODEL,
-            revision,
-            new_run_id(f'{snapshot}-run{run}-round{round_number}'),
-            config,
-            output_dtype=pl.String(),
-            allow_failures=True,
-        )
-        outputs.update(zip(mapped.frame['text'].to_list(), mapped.frame['output'].to_list(), strict=True))
-        pending = [text for text in pending if text not in outputs and errors.get(text) not in (None, *CONTENT_ERRORS)]
-        if not pending:
-            break
+    outputs, errors = run_records(
+        {text: _content(unit) for text, unit in by_text.items()},
+        response_model=SideEffectExtraction,
+        system_prompt=system_prompt,
+        revision=revision,
+        model=model,
+        effort=EXTRACT_EFFORT,
+        max_tokens=EXTRACT_MAX_TOKENS,
+        record_model=EXTRACT_MODEL,
+        batch_name=f'side_effects-{snapshot}-{revision[:16]}-run{run}',
+        run_tag=f'{snapshot}-run{run}',
+        store_uri=store_uri,
+        config=config,
+        client=client,
+        max_systemic_rounds=max_systemic_rounds,
+    )
     rows = []
     for unit in units:
         text = record_text(unit, run)

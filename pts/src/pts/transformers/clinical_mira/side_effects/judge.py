@@ -1,0 +1,169 @@
+"""Judge the side effects the extraction runs disagree on, and a sample of those they agree on.
+
+Each ``(product, event, pages)`` is a record, answered by Claude from the unit PDF of every page the event was
+extracted from. The record text carries the judge revision, so a change of prompt or model recomputes.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from typing import TYPE_CHECKING, Any
+
+import polars as pl
+
+from pts.transformers.clinical_mira.side_effects.extract import run_records
+from pts.transformers.clinical_mira.side_effects.schemas import JudgeVerdict, load_prompt
+from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
+from pts.transformers.clinical_mira.staged_outputs import schema_digest
+
+if TYPE_CHECKING:
+    from otter.config.model import Config
+
+JUDGE_MODEL = 'side_effects_judge'
+"""Name of the model in the record store."""
+JUDGE_EFFORT = 'medium'
+JUDGE_MAX_TOKENS = 2000
+QUESTION = (
+    "Does this page state '{event}' as an observed adverse reaction of this medicine "
+    '(not negated, hypothetical, a class effect, an animal finding, or placebo only)?'
+)
+
+
+def judge_revision(model: str, system_prompt: str) -> str:
+    """The sha256 hex of what shapes a verdict: the schema digest, prompt, question, model and unit rendering."""
+    document = json.dumps(
+        {
+            'schema': schema_digest(JudgeVerdict),
+            'prompt': system_prompt,
+            'question': QUESTION,
+            'model': model,
+            'render_version': UNIT_RENDER_VERSION,
+            'effort': JUDGE_EFFORT,
+            'max_tokens': JUDGE_MAX_TOKENS,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(document.encode('utf-8')).hexdigest()
+
+
+def select_for_judging(summary: pl.DataFrame, sample_share: float = 0.05, seed: int = 0) -> pl.DataFrame:
+    """Every row with ``agreement < 1``, plus a seeded ``sample_share`` of the rest.
+
+    Returns:
+        pl.DataFrame: The selected rows in the order of ``summary``, with ``judgeReason`` (``disagreement`` or
+        ``sample``).
+    """
+    indexed = summary.with_row_index('_row')
+    agreed = indexed.filter(pl.col('agreement') >= 1)
+    sampled = agreed.sample(n=round(agreed.height * sample_share), seed=seed) if agreed.height else agreed
+    return (
+        pl
+        .concat([
+            indexed.filter(pl.col('agreement') < 1).with_columns(pl.lit('disagreement').alias('judgeReason')),
+            sampled.with_columns(pl.lit('sample').alias('judgeReason')),
+        ])
+        .sort('_row')
+        .drop('_row')
+    )
+
+
+def _pages(row: dict, by_page: dict[tuple[str, int], Unit]) -> list[Unit]:
+    return [
+        by_page[key]
+        for smpc_id in sorted(row['smpcIds'])
+        for page in sorted(row['pages'])
+        if (key := (smpc_id, page)) in by_page
+    ]
+
+
+def _record_text(row: dict, pages: list[Unit], revision: str) -> str:
+    where = ','.join(unit.unit_key for unit in pages)
+    return f'{row["emaProductNumber"]}|{row["adverseEvent"]}|{where}|judge={revision[:16]}'
+
+
+def _content(row: dict, pages: list[Unit]) -> list[dict]:
+    documents = [
+        {
+            'type': 'document',
+            'source': {
+                'type': 'base64',
+                'media_type': 'application/pdf',
+                'data': base64.standard_b64encode(unit.pdf).decode(),
+            },
+        }
+        for unit in pages
+    ]
+    return [*documents, {'type': 'text', 'text': QUESTION.format(event=row['adverseEvent'])}]
+
+
+def judge(
+    selected: pl.DataFrame,
+    units: list[Unit],
+    *,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any = None,
+    model: str = 'claude-sonnet-5-5',
+) -> pl.DataFrame:
+    """Add ``judgeVerdict`` and ``judgeRationale`` to the rows of ``selected``.
+
+    The judge sees the unit PDF of each of the row's ``smpcIds`` and ``pages`` that is among ``units``, one document
+    block per page. A row with no such unit, or whose request failed, has null verdict and rationale.
+
+    Args:
+        selected: Summary rows (:py:func:`select_for_judging`), with ``emaProductNumber``, ``adverseEvent``,
+            ``smpcIds`` and ``pages``.
+        units: The page units the summary was built from.
+        store_uri: Root of the record stores, an absolute URI.
+        snapshot: The staging version, naming the batch state file.
+        config: The otter config.
+        client: The Anthropic client, ``AnthropicGoogleCloud()`` when ``None`` and there is something to judge.
+        model: The judge's Claude model, part of the records' revision.
+
+    Returns:
+        pl.DataFrame: ``selected`` with the two columns added, in its order.
+
+    Raises:
+        ComputeAborted: If there is something to judge, no client is given and the workspace id variable is unset.
+    """
+    system_prompt = load_prompt('judge')
+    revision = judge_revision(model, system_prompt)
+    by_page = {(unit.smpc_id, unit.page): unit for unit in units}
+    rows = selected.to_dicts()
+    texts: list[str | None] = []
+    contents: dict[str, list[dict]] = {}
+    for row in rows:
+        pages = _pages(row, by_page)
+        if not pages:
+            texts.append(None)
+            continue
+        text = _record_text(row, pages, revision)
+        texts.append(text)
+        contents[text] = _content(row, pages)
+    outputs, _ = (
+        run_records(
+            contents,
+            response_model=JudgeVerdict,
+            system_prompt=system_prompt,
+            revision=revision,
+            model=model,
+            effort=JUDGE_EFFORT,
+            max_tokens=JUDGE_MAX_TOKENS,
+            record_model=JUDGE_MODEL,
+            batch_name=f'side_effects_judge-{snapshot}-{revision[:16]}',
+            run_tag=f'{snapshot}-judge',
+            store_uri=store_uri,
+            config=config,
+            client=client,
+        )
+        if contents
+        else ({}, {})
+    )
+    verdicts = [JudgeVerdict.model_validate_json(outputs[t]) if t is not None and t in outputs else None for t in texts]
+    return selected.with_columns(
+        pl.Series('judgeVerdict', [v.verdict if v else None for v in verdicts], dtype=pl.String),
+        pl.Series('judgeRationale', [v.reason if v else None for v in verdicts], dtype=pl.String),
+    )

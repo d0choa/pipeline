@@ -1,0 +1,139 @@
+import itertools
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import polars as pl
+import pytest
+from otter.config.model import Config
+
+from pts.transformers.clinical_mira.side_effects import extract
+from pts.transformers.clinical_mira.side_effects.judge import judge, judge_revision, select_for_judging
+from pts.transformers.clinical_mira.side_effects.units import Unit
+
+
+class FakeBatches:
+    """Message Batches stand-in answering ``yes`` unless the event is ``nausea``, which gets ``no``."""
+
+    def __init__(self) -> None:
+        self.created: list[list[dict]] = []
+
+    def create(self, *, requests: list[dict]) -> SimpleNamespace:
+        self.created.append(requests)
+        return SimpleNamespace(id=f'batch_{len(self.created)}', processing_status='ended')
+
+    def retrieve(self, batch_id: str) -> SimpleNamespace:
+        return SimpleNamespace(id=batch_id, processing_status='ended', request_counts=SimpleNamespace(processing=0))
+
+    def results(self, batch_id: str):
+        for request in self.created[int(batch_id.split('_')[1]) - 1]:
+            question = request['params']['messages'][0]['content'][-1]['text']
+            verdict = 'no' if "'nausea'" in question else 'yes'
+            message = SimpleNamespace(
+                stop_reason='end_turn',
+                content=[SimpleNamespace(type='text', text=json.dumps({'verdict': verdict, 'reason': f'{verdict}.'}))],
+                usage=SimpleNamespace(
+                    input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
+                ),
+            )
+            yield SimpleNamespace(
+                custom_id=request['custom_id'], result=SimpleNamespace(type='succeeded', message=message)
+            )
+
+
+def _client(batches: FakeBatches) -> Any:
+    return SimpleNamespace(messages=SimpleNamespace(batches=batches))
+
+
+def _config(tmp_path: Path) -> Config:
+    return Config(step='test', steps=['test'], work_path=tmp_path / 'work')
+
+
+@pytest.fixture(autouse=True)
+def _distinct_run_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    counter = itertools.count()
+    monkeypatch.setattr(extract, 'new_run_id', lambda snapshot: f'{snapshot}-{next(counter)}')
+
+
+def _summary(agreements: list[float]) -> pl.DataFrame:
+    return pl.DataFrame({
+        'emaProductNumber': ['EMEA/H/C/000001'] * len(agreements),
+        'adverseEvent': [f'event {i}' for i in range(len(agreements))],
+        'agreement': agreements,
+        'smpcIds': [['smpc-1']] * len(agreements),
+        'pages': [[4, 5]] * len(agreements),
+    })
+
+
+def test_select_all_disagreements_and_seeded_sample() -> None:
+    summary = _summary([1.0, 0.67, 1.0, 1.0, 0.33, 1.0, 1.0, 1.0, 0.67, 1.0])
+
+    selected = select_for_judging(summary, sample_share=0.25)
+
+    reasons = dict(zip(selected['adverseEvent'], selected['judgeReason'], strict=True))
+    assert sorted(e for e, r in reasons.items() if r == 'disagreement') == ['event 1', 'event 4', 'event 8']
+    assert sum(r == 'sample' for r in reasons.values()) == 2
+    assert all(
+        summary.filter(pl.col('adverseEvent') == e)['agreement'][0] == 1.0 for e, r in reasons.items() if r == 'sample'
+    )
+    assert select_for_judging(summary, sample_share=0.25).equals(selected)
+
+
+def _unit(smpc_id: str, page: int) -> Unit:
+    return Unit(
+        unit_key=f'{smpc_id}-{page}',
+        ema_product_number='EMEA/H/C/000001',
+        smpc_id=smpc_id,
+        page=page,
+        pdf=f'%PDF {smpc_id} {page}'.encode(),
+        page_text='text',
+        has_context=False,
+    )
+
+
+def test_judge_verdict_joined(tmp_path: Path) -> None:
+    selected = _summary([0.67, 0.33]).with_columns(
+        pl.Series('adverseEvent', ['rash', 'nausea']), pl.lit('disagreement').alias('judgeReason')
+    )
+    batches = FakeBatches()
+
+    judged = judge(
+        selected,
+        [_unit('smpc-1', 4), _unit('smpc-1', 5), _unit('smpc-1', 9)],
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(batches),
+    )
+
+    assert judged['adverseEvent'].to_list() == ['rash', 'nausea']
+    assert judged['judgeVerdict'].to_list() == ['yes', 'no']
+    assert judged['judgeRationale'].to_list() == ['yes.', 'no.']
+    content = batches.created[0][0]['params']['messages'][0]['content']
+    assert [block['type'] for block in content] == ['document', 'document', 'text']
+    assert content[-1]['text'].startswith("Does this page state '")
+
+    judge(
+        selected,
+        [_unit('smpc-1', 4), _unit('smpc-1', 5)],
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(batches),
+    )
+    assert len(batches.created) == 1
+
+
+def test_judge_without_pages_has_null_verdict(tmp_path: Path) -> None:
+    selected = _summary([0.5]).with_columns(pl.lit('disagreement').alias('judgeReason'))
+
+    judged = judge(
+        selected, [], store_uri=str(tmp_path / 'store'), snapshot='v1', config=_config(tmp_path), client=None
+    )
+
+    assert judged['judgeVerdict'].to_list() == [None]
+
+
+def test_judge_revision_follows_prompt_and_model() -> None:
+    assert len({judge_revision('m', 'p'), judge_revision('n', 'p'), judge_revision('m', 'q')}) == 3
