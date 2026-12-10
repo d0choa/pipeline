@@ -231,11 +231,46 @@ def test_unchanged_or_one_step_forward_from_the_base_passes(repo: Path, root: Pa
     assert check(root, base=base) == []
 
 
-def test_a_new_status_file_passes_against_the_base(repo: Path, root: Path):
+def test_a_new_status_file_at_verifying_passes_against_the_base(repo: Path, root: Path):
+    base = commit_base(repo)
+    write_status(root, status())
+
+    assert check(root, base=base) == []
+
+
+def test_a_new_status_file_past_verifying_is_rejected_against_the_base(repo: Path, root: Path):
     base = commit_base(repo)
     write_status(root, at(('approved',)))
 
-    assert check(root, base=base) == []
+    assert check(root) == []
+    assert check(root, base=base) == [
+        f'pps/docs/sources/gwas_catalog/status.yaml: is new since {base}, so it starts at verifying with no history'
+    ]
+
+
+def test_a_deleted_status_file_is_rejected_against_the_base(repo: Path, root: Path):
+    path = write_status(root, at(('approved',)))
+    base = commit_base(repo)
+    path.unlink()
+
+    assert check(root) == []
+    assert check(root, base=base) == [
+        f'pps/docs/sources/gwas_catalog/status.yaml: exists at {base} but is gone: a status file is never removed'
+    ]
+
+
+def test_a_renamed_status_file_is_rejected_against_the_base(repo: Path, root: Path):
+    path = write_status(root, at(('approved',)))
+    base = commit_base(repo)
+    path.unlink()
+    write_status(root, at(('approved',), source='gwas'))
+
+    problems = check(root, base=base)
+
+    assert problems == [
+        f'pps/docs/sources/gwas/status.yaml: is new since {base}, so it starts at verifying with no history',
+        f'pps/docs/sources/gwas_catalog/status.yaml: exists at {base} but is gone: a status file is never removed',
+    ]
 
 
 @pytest.mark.parametrize(

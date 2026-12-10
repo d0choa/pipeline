@@ -18,7 +18,8 @@ then move from `integrated` to `frozen`. From `production` on, `pin` is the `pps
 of the `prod` environment of the DAG's `config.yaml`.
 
 `pps status check --base <rev>` also compares each file with its version at `<rev>`: the
-history only grows, by one entry at most.
+history only grows, by one entry at most; a file is never removed or renamed, and a new
+file starts at `verifying` with no history.
 """
 
 from __future__ import annotations
@@ -177,8 +178,20 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, check=False)
 
 
-def _against_base(repo: Path, datasource: Datasource, base: str) -> list[str]:
-    """Problems with a status compared with its version at `base`; none for a new or unreadable file there."""
+def _base_paths(repo: Path, root: Path, base: str) -> set[str]:
+    """The status files at `base`, relative to the repository root."""
+    folder = f'{root.name}/{DOCS}/{SOURCES}/'
+    listed = _git(repo, 'ls-tree', '-r', '--name-only', base, '--', folder).stdout.splitlines()
+    return {p for p in listed if Path(p).parent.parent.as_posix() == folder.rstrip('/') and Path(p).name == STATUS_FILE}
+
+
+def _against_base(repo: Path, datasource: Datasource, base: str, base_paths: set[str]) -> list[str]:
+    """Problems with a status compared with its version at `base`; none for a file unreadable there."""
+    new = datasource.status
+    if datasource.path.as_posix() not in base_paths:
+        if new.phase != Phase.VERIFYING or new.history:
+            return [f'is new since {base}, so it starts at verifying with no history']
+        return []
     shown = _git(repo, 'show', f'{base}:{datasource.path.as_posix()}')
     if shown.returncode != 0:
         return []
@@ -188,7 +201,6 @@ def _against_base(repo: Path, datasource: Datasource, base: str) -> list[str]:
         old = None
     if old is None:
         return []
-    new = datasource.status
     if new.history[: len(old.history)] != old.history:
         return [f'rewrites history entries merged at {base}: the history only grows']
     if len(new.history) - len(old.history) > 1:
@@ -199,18 +211,25 @@ def _against_base(repo: Path, datasource: Datasource, base: str) -> list[str]:
 def check(root: Path = ROOT, base: str | None = None) -> list[str]:
     """Problems with the status files under the workspace `root`, as `<path>: <message>`.
 
-    With `base`, a git revision, each file is also compared with its version there.
+    With `base`, a git revision, each file is also compared with its version there: a file
+    there is never removed or renamed, and a file new since then starts at `verifying`.
     """
     repo = root.parent
     if base is not None and _git(repo, 'rev-parse', '--verify', '--quiet', f'{base}^{{commit}}').returncode != 0:
         return [f'base revision {base} not found']
     datasources, problems = load(root)
     packages = {m.package for m in members(root) if m.name} if datasources else set()
+    base_paths = _base_paths(repo, root, base) if base is not None else set()
     for datasource in datasources:
         found = _references(root, datasource, packages)
         if base is not None:
-            found += _against_base(repo, datasource, base)
+            found += _against_base(repo, datasource, base, base_paths)
         problems.extend(f'{datasource.path}: {p}' for p in found)
+    problems.extend(
+        f'{path}: exists at {base} but is gone: a status file is never removed'
+        for path in sorted(base_paths)
+        if not (repo / path).exists()
+    )
     return problems
 
 
