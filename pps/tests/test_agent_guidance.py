@@ -4,7 +4,8 @@ Every backticked `pps …` or `make …` command in them must name an existing `
 subcommand and options, or an existing makefile target. A `make` command runs from the
 repository root; `make -C pps …` runs the pps makefile. Every repository path, module and
 relative link they name must exist, and every `uvx uv@<version>` must be the uv of the
-pps Dockerfile.
+pps Dockerfile. `pps schema` and step runs need a member's environment, so no document
+runs them, or every `pps` command, in core's (`uv run … pps schema`, `uv run … pps …`).
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ MODULE_TOKEN = re.compile(r'(?:orchestration|pps|pps_[a-z0-9_]+)(?:\.[A-Za-z_]\w
 FILE_SUFFIXES = ('.py', '.yaml', '.json', '.md', '.toml', '.lock', '.txt', '.parquet')
 LINK = re.compile(r'\]\(([^)\s]+)\)')
 UVX = re.compile(r'uvx uv@(\S+)')
+CORE_ENV_RUN = re.compile(r'uv run(?: --\S+)* pps (?:schema|-c|--config|-s|--step|…)(?![\w-])')
+"""A `pps` command in core's environment that needs a member's: a schema, a step run, or any command."""
 UV_IMAGE = re.compile(r'ghcr\.io/astral-sh/uv:([^\s@]+)')
 PATH_BASES = (REPO, ROOT, REPO / 'orchestration', REPO / 'orchestration/src/orchestration/dags')
 """The folders a path in the guidance is relative to: the repository, pps, orchestration and its DAG folders."""
@@ -196,6 +199,32 @@ def test_every_uvx_uv_is_the_uv_of_the_dockerfile(path: Path):
 
     assert pin is not None
     assert set(UVX.findall(path.read_text())) <= {pin[1]}
+
+
+def core_env_runs(path: Path) -> list[str]:
+    """The code of a document running `pps schema`, a step, or every `pps` command in core's environment."""
+    return [
+        m[0]
+        for block, inline in CODE.findall(path.read_text())
+        for line in (block.splitlines() if block else [inline])
+        if (m := CORE_ENV_RUN.search(line))
+    ]
+
+
+@pytest.mark.parametrize('path', DOCS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_schema_or_step_run_in_the_environment_of_core(path: Path):
+    assert core_env_runs(path) == []
+
+
+def test_a_schema_or_step_run_in_the_environment_of_core_is_caught(tmp_path: Path):
+    doc = tmp_path / 'doc.md'
+    doc.write_text(
+        'Run `uv run --frozen pps schema --package pps-x`, `uv run pps -c x.yaml -s s`, '
+        '`uv run --frozen pps …`, `uv run --frozen pps adr check`, `pps -c x.yaml -s s`, '
+        '`make -C pps schema MEMBER=x`.\n'
+    )
+
+    assert core_env_runs(doc) == ['uv run --frozen pps schema', 'uv run pps -c', 'uv run --frozen pps …']
 
 
 def test_a_command_naming_no_subcommand_or_target_is_caught(tmp_path: Path):

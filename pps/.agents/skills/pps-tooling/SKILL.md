@@ -6,7 +6,7 @@ description: Look up a pps make target or `pps` command (adr, schema, status, sc
 # pps make targets and commands
 
 Two entry points run every pps check: the make targets, from the repository root, and the
-`pps` console script, from `pps/` as `uv run --frozen pps …`. Each command below is
+`pps` console script, from `pps/`. Each command below is
 covered by `pps/tests/test_agent_guidance.py`. The ingestion process is in
 [pps/AGENTS.md](../../../AGENTS.md).
 
@@ -36,7 +36,11 @@ name a target: the default target of `pps/makefile` is `build`.
 
 ## pps commands
 
-From `pps/`, as `uv run --frozen pps …`:
+From `pps/`. Run `adr`, `status` and `scaffold` in core's environment, as
+`uv run --frozen pps adr check`. Run `schema` and step runs in the member's environment:
+core's has neither the member's settings models nor its task types. Use
+`make -C pps schema MEMBER=<name>` and `make -C pps schema-check MEMBER=<name>`, or put
+`sources/<name>/.venv/bin` first on `PATH` (`pps-dag-run`).
 
 - `pps adr check` validates every decision record; `pps adr for <path>` lists the
   accepted decisions covering a path (relative to the working directory);

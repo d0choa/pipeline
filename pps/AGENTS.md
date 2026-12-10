@@ -12,7 +12,10 @@ A **datasource** is one source of data with three parts: a workspace member
 `docs/sources/<name>/status.yaml`, records its phase and the approval PRs that moved it.
 Its **issue** is the GitHub issue that tracks it.
 
-Run every `pps` command from this folder, as `uv run --frozen pps …`.
+Run the `pps` tooling commands `adr`, `status` and `scaffold` from this folder, as
+`uv run --frozen pps adr …`. `schema` and step runs need the member's environment: run
+them as `make -C pps schema MEMBER=<name>` and `make -C pps schema-check MEMBER=<name>`,
+or with the member's `.venv` first on `PATH` (`pps-dag-run`).
 
 ## Ingestion process
 
