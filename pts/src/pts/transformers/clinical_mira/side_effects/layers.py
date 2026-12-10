@@ -1,0 +1,239 @@
+"""Build the side-effect layers from the extractions: grounded contexts, dropped contexts and the product summary."""
+
+import polars as pl
+
+from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise
+from pts.transformers.clinical_mira.side_effects.units import Unit
+
+BANDS = ('very common', 'common', 'uncommon', 'rare', 'very rare', 'not known')
+"""Frequency categories, highest first."""
+RUNS = 3
+
+_CONTEXT_FIELDS = (
+    'frequency_percent',
+    'frequency_prefix',
+    'frequency_unit',
+    'frequency_word',
+    'severity',
+    'dose',
+    'dose_unit',
+    'treatment_description',
+    'table_location',
+    'evidence_quote',
+    'patient_population',
+    'source',
+)
+_OUTPUT_DTYPE = pl.Struct({
+    'adverse_events': pl.List(
+        pl.Struct({
+            'adverse_event': pl.String,
+            'term_canonical': pl.String,
+            'assertion': pl.String,
+            'contexts': pl.List(pl.Struct(dict.fromkeys(_CONTEXT_FIELDS, pl.String))),
+        })
+    )
+})
+_RENAMES = {
+    'ema_product_number': 'emaProductNumber',
+    'smpc_id': 'smpcId',
+    'adverse_event': 'adverseEvent',
+    'term_canonical': 'termCanonical',
+    'frequency_prefix': 'frequencyPrefix',
+    'frequency_unit': 'frequencyUnit',
+    'frequency_word': 'frequencyWord',
+    'dose_unit': 'doseUnit',
+    'treatment_description': 'treatmentDescription',
+    'patient_population': 'patientPopulation',
+    'table_location': 'tableLocation',
+    'evidence_quote': 'evidenceQuote',
+    'frequency_percent': 'frequencyPercent',
+}
+_CONTEXT_COLUMNS = [
+    *('emaProductNumber', 'smpcId', 'page', 'adverseEvent', 'termCanonical', 'assertion', 'source'),
+    *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
+    *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
+    *('documentUrl', 'documentDate'),
+]
+_DROPPED_COLUMNS = ['emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason']
+_BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
+
+
+def units_frame(units: list[Unit]) -> pl.DataFrame:
+    """The page units' metadata and text, without their PDFs."""
+    return pl.DataFrame(
+        {
+            'unit_key': [u.unit_key for u in units],
+            'ema_product_number': [u.ema_product_number for u in units],
+            'smpc_id': [u.smpc_id for u in units],
+            'page': [u.page for u in units],
+            'page_text': [u.page_text for u in units],
+            'has_context': [u.has_context for u in units],
+        },
+        schema={
+            'unit_key': pl.String,
+            'ema_product_number': pl.String,
+            'smpc_id': pl.String,
+            'page': pl.Int64,
+            'page_text': pl.String,
+            'has_context': pl.Boolean,
+        },
+    )
+
+
+def _event_key(column: str) -> pl.Expr:
+    return pl.col(column).map_elements(normalise, return_dtype=pl.String, skip_nulls=True)
+
+
+def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
+    """One row per extracted context with its unit, document metadata and ``dropReason`` (null when grounded)."""
+    parsed = (
+        extractions
+        .filter(pl.col('output').is_not_null())
+        .select('unit_key', 'run', pl.col('output').str.json_decode(_OUTPUT_DTYPE).struct.field('adverse_events'))
+        .explode('adverse_events')
+        .filter(pl.col('adverse_events').is_not_null())
+        .unnest('adverse_events')
+        .explode('contexts', empty_as_null=True)
+        .unnest('contexts')
+    )
+    document = manifest.select('emaProductNumber', 'documentUrl', 'documentDate').unique(
+        'emaProductNumber', keep='first', maintain_order=True
+    )
+    return (
+        parsed
+        .join(units, on='unit_key', how='inner')
+        .rename(_RENAMES)
+        .with_columns(
+            pl.col('frequencyPercent').str.replace(',', '.').cast(pl.Float64, strict=False),
+            pl
+            .struct('adverseEvent', 'evidenceQuote', 'page_text')
+            .map_elements(
+                lambda s: ground(s['adverseEvent'], s['evidenceQuote'], s['page_text']),
+                return_dtype=pl.String,
+                skip_nulls=False,
+            )
+            .alias('dropReason'),
+        )
+        .join(document, on='emaProductNumber', how='left')
+    )
+
+
+def dropped_frame(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
+    """The contexts whose quote did not ground their event, one row per run, with the reason."""
+    return (
+        _grounded(extractions, units, manifest)
+        .filter(pl.col('dropReason').is_not_null())
+        .select(_DROPPED_COLUMNS)
+        .sort('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason')
+    )
+
+
+def contexts_frame(
+    extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame, runs: int = RUNS
+) -> pl.DataFrame:
+    """The grounded contexts merged across runs.
+
+    Contexts agreeing on event, frequency, severity, dose, treatment, population and SmPC are one row, whose
+    ``agreement`` is the share of the ``runs`` configured runs that produced it. Runs without output count as
+    disagreeing.
+    """
+    grounded = (
+        _grounded(extractions, units, manifest)
+        .filter(pl.col('dropReason').is_null())
+        .with_columns(eventKey=_event_key('adverseEvent'))
+        .with_columns(
+            pl.col(c).str.strip_chars().str.to_lowercase().fill_null('').alias(f'{c}Key')
+            for c in (
+                'frequencyPrefix',
+                'frequencyWord',
+                'severity',
+                'dose',
+                'treatmentDescription',
+                'patientPopulation',
+            )
+        )
+        .sort('run', maintain_order=True)
+    )
+    key = [
+        'emaProductNumber',
+        'smpcId',
+        'eventKey',
+        'frequencyPercent',
+        *[c for c in grounded.columns if c.endswith('Key') and c != 'eventKey'],
+    ]
+    first = [
+        pl.col(c).drop_nulls().first()
+        for c in _CONTEXT_COLUMNS
+        if c not in {'adverseEvent', 'agreement', 'emaProductNumber', 'smpcId', 'page', 'frequencyPercent'}
+    ]
+    return (
+        grounded
+        .group_by(key, maintain_order=True)
+        .agg(
+            pl.col('page').first(),
+            pl.col('adverseEvent').mode().first(),
+            *first,
+            (pl.col('run').n_unique() / runs).alias('agreement'),
+        )
+        .select(_CONTEXT_COLUMNS)
+        .sort('emaProductNumber', 'smpcId', 'page', 'adverseEvent', 'evidenceQuote')
+    )
+
+
+def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
+    """One row per product and event stated as observed in at least one context.
+
+    ``frequencyCategory`` is the highest band among the stated frequency words (never derived from a percentage);
+    ``categoryVariesBySmpc`` flags SmPCs of the product stating different bands. ``agreement`` is the highest of the
+    contexts' agreement and ``evidenceQuote`` comes from the context with that agreement.
+    """
+    observed = (
+        contexts
+        .filter(pl.col('assertion') == 'observed')
+        .with_columns(
+            eventKey=_event_key('adverseEvent'),
+            rank=pl.col('frequencyWord').str.strip_chars().str.to_lowercase().replace_strict(_BAND_RANK, default=None),
+        )
+        .sort('agreement', descending=True, maintain_order=True)
+    )
+    per_smpc = observed.group_by('emaProductNumber', 'eventKey', 'smpcId').agg(pl.col('rank').min())
+    varies = per_smpc.group_by('emaProductNumber', 'eventKey').agg(
+        (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesBySmpc')
+    )
+    return (
+        observed
+        .group_by('emaProductNumber', 'eventKey', maintain_order=True)
+        .agg(
+            pl.col('adverseEvent').mode().first(),
+            pl.col('termCanonical').drop_nulls().first(),
+            pl.col('rank').min().alias('rank'),
+            pl.col('agreement').max(),
+            pl.col('smpcId').unique().sort().alias('smpcIds'),
+            pl.col('page').unique().sort().alias('pages'),
+            pl.col('evidenceQuote').first(),
+            pl.col('documentUrl').first(),
+            pl.col('documentDate').first(),
+        )
+        .join(varies, on=['emaProductNumber', 'eventKey'], how='left')
+        .with_columns(
+            frequencyCategory=pl.col('rank').replace_strict(
+                dict(enumerate(BANDS)), default=None, return_dtype=pl.String
+            ),
+            confidence=pl.lit(None, dtype=pl.Float64),
+        )
+        .select(
+            'emaProductNumber',
+            'adverseEvent',
+            'termCanonical',
+            'frequencyCategory',
+            'categoryVariesBySmpc',
+            'agreement',
+            'smpcIds',
+            'pages',
+            'evidenceQuote',
+            'documentUrl',
+            'documentDate',
+            'confidence',
+        )
+        .sort('emaProductNumber', 'adverseEvent')
+    )
