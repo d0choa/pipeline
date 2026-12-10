@@ -13,15 +13,19 @@ def normalise(text: str) -> str:
     return ' '.join(re.sub(r'-\s*\n\s*', '', text).split()).lower()
 
 
-def _squash(text: str) -> str:
-    """Normalise and drop hyphens and whitespace, so line-break hyphenation compares equal."""
-    return re.sub(r'[\s-]+', '', normalise(text))
+def _squash(norm_text: str) -> str:
+    """Drop hyphens and whitespace from normalised text, so line-break hyphenation compares equal."""
+    return re.sub(r'[\s-]+', '', norm_text)
 
 
-def _words_on_page(norm_quote: str, page_text: str) -> bool:
-    """Whether every word of the quote occurs on the page, as in a quote stitched from table cells."""
-    quote_words = re.findall(r'\w+', norm_quote)
-    return bool(quote_words) and set(quote_words) <= set(re.findall(r'\w+', normalise(page_text)))
+def _on_page(norm_quote: str, norm_page: str) -> bool:
+    """Whether the quote is on the page, whole or word by word (stitched from table cells, words split in cells)."""
+    squashed_page = _squash(norm_page)
+    if _squash(norm_quote) in squashed_page:
+        return True
+    quote_words = set(re.findall(r'\w+', norm_quote))
+    missing = quote_words - set(re.findall(r'\w+', norm_page))
+    return bool(quote_words) and all(w in squashed_page for w in missing)
 
 
 def ground(event: str, quote: str | None, page_text: str) -> str | None:
@@ -29,7 +33,7 @@ def ground(event: str, quote: str | None, page_text: str) -> str | None:
     if not quote or not quote.strip():
         return 'no_quote'
     norm_quote = normalise(quote)
-    if _squash(quote) not in _squash(page_text) and not _words_on_page(norm_quote, page_text):
+    if not _on_page(norm_quote, normalise(page_text)):
         return 'quote_not_on_page'
     norm_event = normalise(event)
     words = [w for w in re.findall(r'\w+', norm_event) if len(w) >= MIN_WORD]

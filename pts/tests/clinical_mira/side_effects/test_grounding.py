@@ -52,3 +52,15 @@ def test_ground_quote_stitched_from_table_cells():
 def test_ground_quote_with_a_word_off_the_page():
     page = 'Nervous system disorders Bradykinesia Dizziness. Frequency Common Uncommon'
     assert ground('Bradykinesia', 'Common Bradykinesia severe', page) == 'quote_not_on_page'
+
+
+def test_ground_word_split_in_a_table_cell():
+    page = 'Investigations gamma-glutamyltransf erase increased Frequency Very common'
+    quote = 'Very common gamma-glutamyltransferase increased'
+    assert ground('Gamma-glutamyltransferase increased', quote, page) is None
+
+
+def test_ground_word_absent_even_squashed():
+    page = 'Investigations gamma-glutamyltransf erase increased Frequency Very common'
+    quote = 'Very common gamma-glutamyltransferase decreased'
+    assert ground('Gamma-glutamyltransferase', quote, page) == 'quote_not_on_page'
