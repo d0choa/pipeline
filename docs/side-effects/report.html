@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side effects from drug labels</title>
+<meta name="claude:search" content="A running findings report for a project that extracts drug side effects from FDA and EMA drug labels with an LLM and maps them to the EFO ontology. It shows benchmark scores of earlier systems, ontology mapping coverage, label source sizes, a draft extraction design and open questions. Reads like a research status memo with bar charts and tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a research status memo for a small team, scanned weekly
+   IDEA an audit report: finding first, figures with their source, then the reasoning
+   PICTURE two ruled bar charts: what earlier systems score on TAC, and how much EFO covers
+   COLOUR white / near-black ink, one warm yellow slab behind the key figure, slate for secondary marks
+   TYPE Manrope 700 for headings, Manrope 400 for text
+   LAYOUT laptop: title and status across, the two charts side by side; phone: stacked, charts full width */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#e8eaed);--mute:light-dark(#5b6570,#9aa4ae);--rule:light-dark(#dde1e5,#2b3238);--slab:light-dark(#ffd84a,#6b5a12);--bar:light-dark(#101418,#e8eaed);--bar2:light-dark(#9aa4ae,#5b6570);--panel:light-dark(#f6f7f8,#171c21)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:24ch}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:17px;margin:20px 0 6px}
+p,li{max-width:72ch}
+.lede{font-size:18px;max-width:64ch}
+.status{display:flex;flex-wrap:wrap;gap:8px 24px;color:var(--mute);font-size:14px;margin-top:8px}
+.status b{color:var(--ink)}
+nav.scroll{display:flex;gap:18px;white-space:nowrap;padding:10px 0;border-block:1px solid var(--rule);font-size:14px}
+nav a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule)}
+nav a:hover{border-color:var(--ink)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:2}}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px;margin-top:28px}
+.chart{border-top:2px solid var(--ink);padding-top:12px}
+.chart h3{margin:0 0 4px}
+.chart .note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.track{height:18px;position:relative}
+.fill{height:100%;background:var(--bar)}
+.fill.q{background:var(--bar2)}
+.target{position:absolute;top:-4px;bottom:-4px;border-left:2px dashed var(--ink)}
+.val{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.key{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 32px}
+.key li{margin-bottom:10px}
+.slab{background:var(--slab);padding:18px 20px;margin:20px 0}
+.slab b{font-size:20px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+code{font-size:14px;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 40px}
+.panel{background:var(--panel);padding:16px 20px}
+ol.q li{margin-bottom:8px}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}.row{grid-template-columns:minmax(0,8em) minmax(0,1fr) 3.6em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>LLM extraction of side effects looks within reach; frequencies and EFO mapping are the hard parts</h1>
+<p class="lede">Findings from the research phase of the drug-label side-effects project (OTAR3098 Safety 2.0, WP1). Earlier systems leave room to improve on effect detection. No public benchmark scores frequencies. Exact lookup maps only about four in ten distinct side-effect terms to EFO.</p>
+<div class="status"><span><b>Phase</b> research done; design session under way</span><span><b>Updated</b> 10 Dec 2026</span><span><b>LLM spend so far</b> $0</span></div>
+<div class="figs">
+  <div class="chart">
+    <h3>Earlier systems on TAC 2017, unique positive ADR strings per label</h3>
+    <div id="tac"></div>
+    <p class="note">Macro-F1 over labels on the 99 TAC test labels, except the last row: OnSIDES on 30 newer FDA labels it was not trained on. LLM papers score TAC differently, so they are left out of this chart.</p>
+  </div>
+  <div class="chart">
+    <h3>Share of SIDER side-effect terms an exact lookup maps</h3>
+    <div id="map"></div>
+    <p class="note">OnToma's normaliser against EFO 3.96 and HP names and synonyms, probed with 4,251 SIDER MedDRA preferred terms. Dashed line: the team's 70% target. Raw label strings will map worse than these canonical terms.</p>
+  </div>
+</div>
+</div></header>
+
+<div class="band" style="padding-block:0"><div class="wrap">
+<nav class="scroll"><a href="#findings">Findings</a><a href="#sources">Label sources</a><a href="#benchmarks">Benchmarks</a><a href="#design">Draft design</a><a href="#cost">Cost</a><a href="#questions">Questions</a><a href="#status">Status</a></nav>
+</div></div>
+
+<section class="band" id="findings"><div class="wrap">
+<h2>Six findings shape the design</h2>
+<ol class="key">
+<li><b>Only our own gold scores frequencies.</b> TAC and OnSIDES carry none; SIDER's are drug-level and from 2006–2014 labels. The earlier prototype's 12 curated EMA labels hold 1,015 effects and 1,467 frequencies, with severity, dose and treatment. Its best run scores effect recall 0.86 and precision 0.79, but frequencies only 0.55 and 0.60, failing on big multi-column tables. That is the baseline to beat.</li>
+<li><b>Tables hold the metadata.</b> Frequency, dose, comparator arm and combination therapy sit in table columns. The team's June run, the literature and SIDER's placebo rows (37,900 of 291,632) all say the same: chunk by subsection and table, and keep table structure.</li>
+<li><b>EMA means PDFs for now.</b> EMA's structured product information (ePI) is not live. pymupdf and pdfplumber recover the section 4.8 tables, but tables need stitching across page breaks, and one PDF can hold up to six SmPCs.</li>
+<li><b>FDA is clean and CC0.</b> openFDA gives Adverse Reactions as text plus table HTML. About 4,800 Rx NDA/BLA labels are worth extracting; ANDA labels copy the reference label.</li>
+<li><b>Mapping is the bottleneck.</b> Exact lookup covers 38% of distinct terms in EFO and 47% with HP added. MedDRA-style "ALT increased" and injection-site terms miss. OLS publishes EFO and HP embeddings that could add a suggestion tier.</li>
+<li><b>The plumbing exists.</b> The batch runner, record store, revision-tagged snapshots, quote grounding and judge from <code>clinical_mira</code> carry over unchanged. The new work is a renderer, a prompt and a schema.</li>
+</ol>
+</div></section>
+
+<section class="band" id="sources" style="background:var(--panel)"><div class="wrap">
+<h2>Start with FDA NDA/BLA labels, then EMA authorised products</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Source</th><th>Labels in scope</th><th>Format</th><th>Frequency as</th><th>Licence</th><th>Link to ChEMBL</th></tr></thead>
+<tbody>
+<tr><td>openFDA labels</td><td>4,829 Rx NDA/BLA (of 265,535)</td><td>JSON, tables as HTML</td><td>% per arm, with placebo and dose columns</td><td>CC0</td><td>application number, UNII; 96% by name</td></tr>
+<tr><td>DailyMed SPL</td><td>same labels</td><td>XML with LOINC sections, table cells addressable</td><td>same</td><td>US public labelling</td><td>set id, UNII</td></tr>
+<tr><td>EMA product information</td><td>1,540 authorised human products</td><td>PDF; several SmPCs per PDF</td><td>categories, very common to not known</td><td>reuse with EMA acknowledged</td><td>EPAR cross-ref; 95% by INN</td></tr>
+<tr><td>UK eMC, PMDA</td><td>not used</td><td colspan="4">terms forbid building a database or commercial reuse</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="benchmarks"><div class="wrap">
+<h2>Each benchmark tests one thing; together they cover all but frequency</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Measure</th><th>Reference</th><th>Size</th><th>Caveat</th></tr></thead>
+<tbody>
+<tr><td>Effect presence, FDA</td><td>TAC 2017 test (CC0)</td><td>99 labels, 12,693 mentions</td><td>2017 text; tables flattened</td></tr>
+<tr><td>Negation, placebo, class effects</td><td>TAC relations</td><td>same</td><td>the only gold for these</td></tr>
+<tr><td>Effect presence, EMA</td><td>OnSIDES-ANNOT EU (CC BY)</td><td>200 SmPCs</td><td>keyed by product name; not reviewed by clinicians</td></tr>
+<tr><td>Agreement at scale</td><td>OnSIDES v3.1.1</td><td>41,119 labels</td><td>about 0.85 F1 itself; deduplicate 6.9M rows to 1.2M</td></tr>
+<tr><td>Frequency</td><td>12 curated EMA labels; SIDER as silver</td><td>12 labels; 59,542 drug–term pairs</td><td>SIDER is CC BY-SA and old: evaluation only</td></tr>
+<tr><td>Mapping coverage</td><td>TAC and SIDER UMLS CUIs</td><td>about 7k strings</td><td>needs MedDRA inside evaluation</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="design" style="background:var(--panel)"><div class="wrap">
+<h2>Draft design, to be tested in the design session</h2>
+<div class="two">
+<div><h3>Extraction</h3><ul>
+<li>One request per chunk: a subsection or a table of one section of one label version. Tables are rendered as Markdown with row and column ids.</li>
+<li>One pass extracts terms and copies the frequency as written. Code bins frequencies, not the model. A two-pass variant gets tested on TAC train; keep one pass if term F1 drops by less than a point.</li>
+<li>Each item carries: the verbatim term and a canonical phrasing for mapping, an evidence quote and its cell, an assertion (observed, negated, hypothetical, class, animal, placebo only), context (trial or postmarketing, population, dose, form), frequency (as written, %, range, arm, n) and severity.</li>
+<li>Haiku 5.5 against Sonnet 5.5 on TAC train first.</li>
+</ul></div>
+<div><h3>Confidence and evaluation</h3><ul>
+<li>A free grounding gate: the quote must occur in the chunk and name the term.</li>
+<li>Agreement across three runs is the main signal, with a judge from a different model on disagreements. The published confidence is calibrated per section against TAC and the EMA gold.</li>
+<li>Headline metric: TAC unique strings per label, macro-F1, comparable with 82.2 (TAC 2017 best) and 89.9 (OnSIDES).</li>
+<li>Mapping is reported by tier: exact, canonical phrasing, HP import, embedding suggestion.</li>
+</ul></div>
+</div>
+<div class="slab"><b>Proposed pipeline.</b> A side-effects staging DAG extracts with Claude batches into write-once, revision-tagged snapshots. The unified pipeline copies a pinned snapshot, maps terms to EFO and drugs to ChEMBL, and writes the new dataset.</div>
+</div></section>
+
+<section class="band" id="cost"><div class="wrap">
+<h2>Extraction costs cents per label; benchmarks stay under $20</h2>
+<div class="scroll"><table>
+<thead><tr><th>Model, batch</th><th class="n">Per typical label</th><th class="n">FDA NDA/BLA, about 4.3k</th><th class="n">EMA, about 1.5k</th><th class="n">TAC 200 × 3 runs</th></tr></thead>
+<tbody id="costrows"></tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">Estimates: about 8k input and 3k output tokens per label at Anthropic list batch prices. EMA sections run longer, so read that column as a floor. The record store skips chunks already extracted, so reruns cost only what changed.</p>
+</div></section>
+
+<section class="band" id="questions" style="background:var(--panel)"><div class="wrap">
+<h2>Questions for David</h2>
+<ol class="q">
+<li>MedDRA inside evaluation only: may we score against the MedDRA terms in TAC and SIDER to compare at concept level, if MedDRA never reaches the output?</li>
+<li>Frequency gold: is curator time available for 30–50 more EMA SmPCs, or do the 12 curated labels plus an LLM judge suffice for the MVP?</li>
+<li>FDA scope: NDA/BLA original packagers only, or also one ANDA label per ingredient where no NDA/BLA label exists?</li>
+<li>FDA frequencies: keep per-arm percentages (drug, placebo, n, dose) as numbers, or reduce them to EU categories?</li>
+<li>Mapping: should EFO import the HP phenotypes that side effects hit, or should we map to HP ids where EFO lacks a term?</li>
+<li>Fetch Boxed Warning and Warnings and Precautions now, as they come in the same record, even though extraction starts with Adverse Reactions?</li>
+<li>Is SIDEKICK (LLM extraction over 50k SPLs, mapped to HPO and MONDO, CC BY) worth a closer look as the nearest comparable work?</li>
+</ol>
+</div></section>
+
+<section class="band" id="status"><div class="wrap">
+<h2>Access is in place; the design session is choosing the MVP's label source</h2>
+<ul>
+<li>Bucket <code>gs://side_effects_staging</code> holds the proposal, the earlier prototype with its 12 gold labels, and the SIDER code.</li>
+<li>The devbox can run Claude batches as <code>clinical-staging-llm</code> and read <code>gs://clinical_staging</code>.</li>
+<li>The proposal also covers side effects from clinical-trial publications. This project covers labels only.</li>
+</ul>
+<footer><p>Sources: research notes in <code>docs/side-effects/research/</code> on the fork's <code>mvp/side-effects</code> branch. Every figure here is cited there, marked as verified on the data or claimed by a paper.</p></footer>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bars=(id,rows,max,target)=>{document.getElementById(id).innerHTML=rows.map(r=>`<div class="row"><span>${esc(r[0])}</span><div class="track"><div class="fill${r[2]?' q':''}" style="width:${r[1]/max*100}%"></div>${target?`<div class="target" style="left:${target/max*100}%"></div>`:''}</div><span class="val">${r[1].toFixed(1)}${id==='map'?'%':''}</span></div>`).join('')};
+bars('tac',[['SIDER 4.1, rules',74.36],['TAC 2017 best, BiLSTM',82.19],['OnSIDES, PubMedBERT',89.87],['OnSIDES, 30 new labels',84.7,1]],100);
+bars('map',[['HP alone',32.0,1],['EFO, all terms',39.5],['EFO disease + phenotype',38.0],['EFO or HP',46.9],['EFO or HP, weighted by use',75.0,1]],100,70);
+const cost=[['Haiku 5.5',0.0012],['Sonnet 5.5',0.023],['Opus 5.5',0.046]];
+const usd=v=>v<1?'$'+v.toFixed(v<0.01?4:3):'$'+Math.round(v).toLocaleString('en');
+document.getElementById('costrows').innerHTML=cost.map(([m,c])=>`<tr><td>${m}</td><td class="n">${usd(c)}</td><td class="n">${usd(c*4300)}</td><td class="n">${usd(c*1500)}</td><td class="n">${usd(c*600)}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
