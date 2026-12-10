@@ -18,6 +18,7 @@ from loguru import logger
 UNIT_RENDER_VERSION = 1
 # a section longer than this lost its 4.9 heading: keep its first pages only
 MAX_SECTION_PAGES = 15
+MIN_BOX_HEIGHT = 1.0  # points
 
 SMPC_START = re.compile(r'^1\.\s+NAME OF THE MEDICINAL PRODUCT', re.IGNORECASE)
 SECTION_START = re.compile(r'^4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
@@ -123,6 +124,20 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
     return found
 
 
+def clamp_vertical(top: float | None, bottom: float | None, y0: float, y1: float) -> tuple[float, float]:
+    """The section's top and bottom on a page spanning ``y0`` to ``y1``, inside the page and at least a point apart.
+
+    A line can sit a hair outside the page, and pdfplumber rejects a box that does; a heading wholly off the page
+    would leave an empty box, which it rejects too.
+    """
+    top = y0 if top is None else min(max(top, y0), y1)
+    bottom = y1 if bottom is None else min(max(bottom, y0), y1)
+    if bottom - top < MIN_BOX_HEIGHT:
+        bottom = min(top + MIN_BOX_HEIGHT, y1)
+        top = max(bottom - MIN_BOX_HEIGHT, y0)
+    return top, bottom
+
+
 def find_sections(pdf: bytes) -> list[Section]:
     sections = []
     with pdfplumber.open(io.BytesIO(pdf)) as doc:
@@ -136,9 +151,7 @@ def find_sections(pdf: bytes) -> list[Section]:
             for index, top, bottom in located.pages:
                 page = doc.pages[index]
                 x0, y0, x1, y1 = page.bbox  # y0 is the top of the page
-                # a line can sit a hair outside the page; pdfplumber rejects a box that does
-                top = y0 if top is None else min(max(top, y0), y1)
-                bottom = y1 if bottom is None else min(max(bottom, y0), y1)
+                top, bottom = clamp_vertical(top, bottom, y0, y1)
                 texts.append(normalise(page.within_bbox((x0, top, x1, bottom)).extract_text() or ''))
                 _, _, _, edge = page.cropbox
                 pages.append((index, (round(x0, 2), round(edge - bottom, 2), round(x1, 2), round(edge - top, 2))))

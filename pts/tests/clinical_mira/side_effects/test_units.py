@@ -7,6 +7,7 @@ from pts.transformers.clinical_mira.side_effects.units import (
     MAX_SECTION_PAGES,
     Located,
     build_units,
+    clamp_vertical,
     distinct_sections,
     find_sections,
     locate_sections,
@@ -143,3 +144,11 @@ def test_build_units_crop_box_a_hair_above_the_page():
     units = build_units(read('offset_cropbox.pdf'), 'EMEA/H/C/000001')
     assert [u.page for u in units] == [1, 2]
     assert all(u.page_text for u in units)
+
+
+def test_clamp_vertical_keeps_the_box_on_the_page_and_non_empty():
+    assert clamp_vertical(None, None, 0.0, 800.0) == (0.0, 800.0)
+    assert clamp_vertical(-0.004, 900.0, 0.0, 800.0) == (0.0, 800.0)
+    for top, bottom in ((900.0, 950.0), (-20.0, -10.0), (800.0, None), (None, 0.0)):
+        low, high = clamp_vertical(top, bottom, 0.0, 800.0)
+        assert 0.0 <= low < high <= 800.0

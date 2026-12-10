@@ -248,7 +248,8 @@ def _shuffled_layers(seed: int):
         )
     u = units_frame(units)
     e = extractions(rows).sample(fraction=1, shuffle=True, seed=seed)
-    contexts = contexts_frame(e, u.sample(fraction=1, shuffle=True, seed=seed), MANIFEST)
+    u = u.sample(fraction=1, shuffle=True, seed=seed)
+    contexts = contexts_frame(e, u, MANIFEST)
     return contexts, dropped_frame(e, u, MANIFEST), summary_frame(contexts.sample(fraction=1, shuffle=True, seed=seed))
 
 
