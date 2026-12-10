@@ -19,6 +19,8 @@ from otter.util.errors import OtterError
 ATTEMPTS = 8
 BACKOFF_CAP_SECONDS = 60
 RETRY_AFTER_CAP_SECONDS = 300
+RETRY_AFTER_FLOOR_SECONDS = 1.0
+MAX_CONSECUTIVE_FAILURES = 20
 TIMEOUT_SECONDS = 120
 ENGLISH_PDF = re.compile(r'[_-]en\.pdf$')
 """EMA's English PDFs end in `_en.pdf`; some carry a `-en.pdf` variant."""
@@ -134,7 +136,7 @@ def _get(url: str) -> bytes:
             retryable = status is None or status == requests.codes.too_many_requests or status >= 500
             if not retryable or attempt == ATTEMPTS:
                 raise
-            delay = _backoff(attempt) if wait is None else wait
+            delay = _backoff(attempt) if wait is None else max(wait, RETRY_AFTER_FLOOR_SECONDS)
             logger.warning(f'attempt {attempt}/{ATTEMPTS} failed for {url}: {e}; retrying in {delay:.1f}s')
             time.sleep(delay)
     raise AssertionError('unreachable')
@@ -159,7 +161,7 @@ class EmaProductInformation(Task):
         try:
             self._write(f'pdf/{row["pdfPath"]}', _get(row['documentUrl']))
             row['status'] = 'downloaded'
-        except (requests.RequestException, OSError) as e:
+        except Exception as e:
             logger.error(f'could not download {row["documentUrl"]}: {e}')
             row['status'] = 'failed'
 
@@ -180,11 +182,21 @@ class EmaProductInformation(Task):
 
         semaphore = asyncio.Semaphore(self.spec.max_concurrency)
 
+        consecutive_failures = 0
+
         async def fetch(row: dict[str, Any]) -> None:
+            nonlocal consecutive_failures
             async with semaphore:
+                if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                    return
                 await asyncio.to_thread(self._download_pdf, row)
+                consecutive_failures = consecutive_failures + 1 if row['status'] == 'failed' else 0
 
         await asyncio.gather(*(fetch(r) for r in pending))
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+            raise EmaProductInformationError(
+                f'{MAX_CONSECUTIVE_FAILURES} PDF downloads failed in a row, EMA may be blocking this host'
+            )
 
         for row in rows:
             row['pdfPath'] = f'{self.spec.destination}/pdf/{row["pdfPath"]}'

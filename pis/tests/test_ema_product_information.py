@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from datetime import UTC, date, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 import requests
 import yaml
 from otter.config.model import Config
+from otter.manifest.model import Result
 from otter.scratchpad.model import Scratchpad
 from otter.task.model import Spec
 from otter.task.task_registry import TaskRegistry
@@ -235,3 +237,100 @@ def test_get_raises_after_exhausting_attempts_on_500(monkeypatch: pytest.MonkeyP
         ema_product_information._get('https://example.org/a_en.pdf')
     assert len(sleeps) == ema_product_information.ATTEMPTS - 1
     assert max(sleeps) <= ema_product_information.BACKOFF_CAP_SECONDS
+
+
+def test_get_floors_a_zero_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(429, {'Retry-After': '0'}), _Response(200, content=b'ok')])
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'ok'
+    assert sleeps == [ema_product_information.RETRY_AFTER_FLOOR_SECONDS]
+
+
+def test_get_caps_a_long_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(503, {'Retry-After': '86400'}), _Response(200, content=b'ok')])
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'ok'
+    assert sleeps == [ema_product_information.RETRY_AFTER_CAP_SECONDS]
+
+
+def test_get_retries_a_connection_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = iter([requests.ConnectionError('reset'), _Response(200, content=b'ok')])
+    sleeps: list[float] = []
+
+    def fake_get(*_a: Any, **_k: Any) -> _Response:
+        item = next(calls)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr(ema_product_information.requests, 'get', fake_get)
+    monkeypatch.setattr(ema_product_information.time, 'sleep', sleeps.append)
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'ok'
+    assert len(sleeps) == 1
+
+
+async def _run(task: ema_product_information.EmaProductInformation) -> None:
+    await task.run()
+
+
+def test_a_failing_write_marks_the_product_failed_and_the_manifest_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdf = b'%PDF'
+    numbers = ['EMEA/H/C/000001', 'EMEA/H/C/000002']
+    reports = {
+        'm': {'data': [_medicine(n) for n in numbers]},
+        'd': {'data': [_document(n, PI_URL.format(i)) for i, n in enumerate(numbers)]},
+    }
+    task_spec = yaml.safe_load(CONFIG_PATH.read_text())['steps']['side_effects_ema'][0]
+    by_url = {task_spec['medicines_url']: reports['m'], task_spec['documents_url']: reports['d']}
+    monkeypatch.setattr(
+        ema_product_information, '_get', lambda url: json.dumps(by_url[url]).encode() if url in by_url else pdf
+    )
+    config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=tmp_path)
+    registry = TaskRegistry(config, Scratchpad())
+    registry.register('pis.tasks')
+    task = registry.build(Spec(**task_spec))
+    assert isinstance(task, ema_product_information.EmaProductInformation)
+    real_write = task._write
+
+    def write(name: str, content: bytes) -> None:
+        if name.startswith('pdf/') and name.endswith('000001.pdf'):
+            raise RuntimeError('storage client error')
+        real_write(name, content)
+
+    monkeypatch.setattr(task, '_write', write)
+    asyncio.run(_run(task))
+    manifest = [json.loads(line) for line in (tmp_path / 'input/ema/manifest.jsonl').read_text().splitlines()]
+    assert [r['status'] for r in manifest] == ['failed', 'downloaded']
+
+
+def test_the_step_aborts_after_consecutive_failures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    count = ema_product_information.MAX_CONSECUTIVE_FAILURES + 5
+    attempted: list[str] = []
+    numbers = [f'EMEA/H/C/{i:06d}' for i in range(1, count + 1)]
+    task_spec: dict[str, Any] = yaml.safe_load(CONFIG_PATH.read_text())['steps']['side_effects_ema'][0]
+    by_url = {
+        task_spec['medicines_url']: json.dumps({'data': [_medicine(n) for n in numbers]}).encode(),
+        task_spec['documents_url']: json.dumps({
+            'data': [_document(n, PI_URL.format(n[-6:])) for n in numbers]
+        }).encode(),
+    }
+
+    def fake_get(url: str) -> bytes:
+        if url in by_url:
+            return by_url[url]
+        attempted.append(url)
+        raise requests.ConnectionError('blocked')
+
+    monkeypatch.setattr(ema_product_information, '_get', fake_get)
+    config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=tmp_path)
+    registry = TaskRegistry(config, Scratchpad())
+    registry.register('pis.tasks')
+    task = registry.build(Spec(**task_spec, max_concurrency=1))  # type: ignore[call-arg]
+    assert isinstance(task, ema_product_information.EmaProductInformation)
+    task.context.abort = threading.Event()
+    asyncio.run(_run(task))
+    assert task.context.abort.is_set(), 'the reporter marks a raised task as failed'
+    assert task.manifest.result == Result.FAILURE
+    assert 'in a row' in (task.manifest.failure_reason or '')
+    assert not (tmp_path / 'input/ema/manifest.jsonl').exists()
+    assert len(attempted) == ema_product_information.MAX_CONSECUTIVE_FAILURES
