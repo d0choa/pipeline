@@ -1,0 +1,155 @@
+import itertools
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import polars as pl
+import pytest
+from otter.config.model import Config
+
+from pts.transformers.clinical_mira.record_store import ComputeAborted, read_records
+from pts.transformers.clinical_mira.side_effects import extract
+from pts.transformers.clinical_mira.side_effects.extract import extract_units, side_effects_revision
+from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
+
+
+class FakeBatches:
+    """Message Batches stand-in answering every request with no adverse events, except the first batch's ``expire``."""
+
+    def __init__(self, expire_first_batch: bool = False) -> None:
+        self.expire_first_batch = expire_first_batch
+        self.created: list[list[dict]] = []
+
+    def create(self, *, requests: list[dict]) -> SimpleNamespace:
+        self.created.append(requests)
+        return SimpleNamespace(id=f'batch_{len(self.created)}', processing_status='ended')
+
+    def retrieve(self, batch_id: str) -> SimpleNamespace:
+        return SimpleNamespace(id=batch_id, processing_status='ended', request_counts=SimpleNamespace(processing=0))
+
+    def results(self, batch_id: str):
+        requests = self.created[int(batch_id.split('_')[1]) - 1]
+        for request in requests:
+            if self.expire_first_batch and batch_id == 'batch_1':
+                yield SimpleNamespace(custom_id=request['custom_id'], result=SimpleNamespace(type='expired'))
+                continue
+            message = SimpleNamespace(
+                stop_reason='end_turn',
+                content=[SimpleNamespace(type='text', text=json.dumps({'adverse_events': []}))],
+                usage=SimpleNamespace(
+                    input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
+                ),
+            )
+            yield SimpleNamespace(
+                custom_id=request['custom_id'], result=SimpleNamespace(type='succeeded', message=message)
+            )
+
+
+def _client(batches: FakeBatches) -> Any:
+    return SimpleNamespace(messages=SimpleNamespace(batches=batches))
+
+
+def _config(tmp_path: Path) -> Config:
+    return Config(step='test', steps=['test'], work_path=tmp_path / 'work')
+
+
+def _unit(key: str) -> Unit:
+    return Unit(
+        unit_key=key,
+        ema_product_number='EMEA/H/C/000001',
+        smpc_id='smpc-1',
+        page=4,
+        pdf=b'%PDF-1.7 fake',
+        page_text='rash',
+        has_context=False,
+    )
+
+
+UNITS = [_unit('u1'), _unit('u2')]
+
+
+@pytest.fixture(autouse=True)
+def _distinct_run_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each run a distinct id, as the second-resolution clock does between real runs."""
+    counter = itertools.count()
+    monkeypatch.setattr(extract, 'new_run_id', lambda snapshot: f'{snapshot}-{next(counter)}')
+
+
+def _extract(tmp_path: Path, batches: FakeBatches, run: int) -> pl.DataFrame:
+    return extract_units(
+        UNITS,
+        run=run,
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(batches),
+    )
+
+
+def test_extract_three_runs_are_separate_records(tmp_path: Path) -> None:
+    batches = FakeBatches()
+
+    frames = [_extract(tmp_path, batches, run) for run in range(3)]
+
+    assert len(batches.created) == 3
+    for run, frame in enumerate(frames):
+        assert frame['unit_key'].to_list() == ['u1', 'u2']
+        assert frame['run'].to_list() == [run, run]
+        assert frame['output'].null_count() == 0
+        assert frame['error'].null_count() == 2
+
+    again = _extract(tmp_path, batches, 0)
+
+    assert len(batches.created) == 3
+    assert again['output'].null_count() == 0
+
+
+def test_extract_sends_the_pdf_as_a_document_block(tmp_path: Path) -> None:
+    batches = FakeBatches()
+
+    _extract(tmp_path, batches, 0)
+
+    content = batches.created[0][0]['params']['messages'][0]['content']
+    assert [block['type'] for block in content] == ['document', 'text']
+    assert content[0]['source']['media_type'] == 'application/pdf'
+    assert content[1]['text'] == extract.PDF_TASK
+
+
+def test_extract_systemic_failure_retried(tmp_path: Path) -> None:
+    batches = FakeBatches(expire_first_batch=True)
+
+    first = _extract(tmp_path, batches, 0)
+
+    assert first['output'].null_count() == 2
+    assert first['error'].to_list() == ['expired', 'expired']
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert records.is_empty()
+
+    second = _extract(tmp_path, batches, 0)
+
+    assert len(batches.created) == 2
+    assert second['output'].null_count() == 0
+    assert second['error'].null_count() == 2
+
+
+def test_extract_without_client_or_workspace_aborts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv(extract.WORKSPACE_ID_ENV, raising=False)
+
+    with pytest.raises(ComputeAborted, match=extract.WORKSPACE_ID_ENV):
+        extract_units(UNITS, run=0, store_uri=str(tmp_path / 'store'), snapshot='v1', config=_config(tmp_path))
+
+
+def test_revision_follows_everything_that_shapes_an_answer() -> None:
+    base = ('m', 'prompt', UNIT_RENDER_VERSION, 'medium', 32000)
+
+    revisions = {
+        side_effects_revision(*base),
+        side_effects_revision('other', *base[1:]),
+        side_effects_revision(base[0], 'other', *base[2:]),
+        side_effects_revision(*base[:2], UNIT_RENDER_VERSION + 1, *base[3:]),
+        side_effects_revision(*base[:3], 'high', base[4]),
+        side_effects_revision(*base[:4], 1),
+    }
+
+    assert len(revisions) == 6
