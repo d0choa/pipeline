@@ -24,9 +24,16 @@ END = re.compile(r'^\s*4\.9\.?\s+Overdos', re.I | re.M)
 
 
 def _heading_y(page: pymupdf.Page, pattern: re.Pattern) -> float | None:
-    for x0, y0, x1, y1, text, *_ in page.get_text('blocks'):
-        if pattern.search(text):
-            return y0
+    """Top of the first text line that matches, not of the block that holds it."""
+    lines = [
+        (''.join(span['text'] for span in line['spans']).strip(), line['bbox'][1])
+        for block in page.get_text('dict')['blocks']
+        for line in block.get('lines', [])
+    ]
+    # A heading's number and title can be separate lines ("4.9" then "Overdose")
+    for (text, top), (following, _) in zip(lines, lines[1:] + [('', 0.0)]):
+        if pattern.search(text) or (re.fullmatch(r'4\.[89]\.?', text) and pattern.search(f'{text} {following}')):
+            return top
     return None
 
 
@@ -74,13 +81,23 @@ def render_text(page: pymupdf.Page, clip: pymupdf.Rect) -> str:
             cells = [_cell(c) for c in row] + [''] * (width - len(row))
             lines.append(f'| {r_index} | ' + ' | '.join(cells) + ' |')
         items.append((table.bbox[1], '\n'.join(lines)))
-    for x0, y0, x1, y1, text, *_ in page.get_text('blocks', clip=clip):
-        block = pymupdf.Rect(x0, y0, x1, y1)
-        if any(block.intersects(b) for b in boxes):
-            continue
-        text = ' '.join(text.split())
-        if text:
-            items.append((y0, text))
+    # Line by line: one text block can span a table and the paragraphs below it
+    for block in page.get_text('dict', clip=clip)['blocks']:
+        run: list[str] = []
+        top = None
+        for line in block.get('lines', []):
+            rect = pymupdf.Rect(line['bbox'])
+            inside = any(b.contains(pymupdf.Point((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2)) for b in boxes)
+            text = ' '.join(''.join(span['text'] for span in line['spans']).split())
+            if inside or not text or not clip.intersects(rect):
+                if run:
+                    items.append((top, ' '.join(run)))
+                    run, top = [], None
+                continue
+            top = rect.y0 if top is None else top
+            run.append(text)
+        if run:
+            items.append((top, ' '.join(run)))
     return '\n\n'.join(text for _, text in sorted(items, key=lambda item: item[0]))
 
 
