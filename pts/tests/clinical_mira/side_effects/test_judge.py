@@ -9,7 +9,7 @@ import pytest
 from otter.config.model import Config
 
 from pts.transformers.clinical_mira.side_effects import extract
-from pts.transformers.clinical_mira.side_effects.judge import judge, judge_revision, select_for_judging
+from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, judge_revision, select_for_judging
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 
@@ -178,3 +178,55 @@ def test_judge_failed_request_has_the_error(tmp_path: Path) -> None:
 
     assert judged['judgeVerdict'].to_list() == [None]
     assert judged['judgeError'].to_list() == ['expired']
+
+
+def _capped(tmp_path: Path, selected: pl.DataFrame, cap: int | None, seed: int = 0) -> pl.DataFrame:
+    return cap_judging(
+        selected,
+        [_unit('smpc-1', 4), _unit('smpc-1', 5)],
+        max_requests=cap,
+        seed=seed,
+        store_uri=str(tmp_path / 'store'),
+        config=_config(tmp_path),
+    )
+
+
+def _five(reasons: list[str]) -> pl.DataFrame:
+    return _summary([0.5] * 5).with_columns(pl.Series('judgeReason', reasons))
+
+
+def test_cap_judging_prefers_disagreements_and_is_seeded(tmp_path: Path) -> None:
+    selected = _five(['sample', 'disagreement', 'sample', 'disagreement', 'sample'])
+
+    kept = _capped(tmp_path, selected, 3)
+
+    assert kept.height == 3
+    assert kept['judgeReason'].to_list().count('disagreement') == 2
+    assert kept['adverseEvent'].to_list() == sorted(kept['adverseEvent'].to_list()), 'original order kept'
+    assert _capped(tmp_path, selected, 3).equals(kept)
+    other = {tuple(_capped(tmp_path, selected, 1, seed=s)['adverseEvent'].to_list()) for s in range(8)}
+    assert len(other) > 1, 'the seed picks among equals'
+
+
+def test_cap_judging_keeps_everything_without_a_cap_or_under_it(tmp_path: Path) -> None:
+    selected = _five(['sample'] * 5)
+
+    assert _capped(tmp_path, selected, None).equals(selected)
+    assert _capped(tmp_path, selected, 5).equals(selected)
+
+
+def test_cap_judging_keeps_rows_already_judged(tmp_path: Path) -> None:
+    selected = _five(['sample'] * 5)
+    judge(
+        selected.head(2),
+        [_unit('smpc-1', 4), _unit('smpc-1', 5)],
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(FakeBatches()),
+    )
+
+    kept = _capped(tmp_path, selected, 1)
+
+    assert kept.height == 3
+    assert {'event 0', 'event 1'} <= set(kept['adverseEvent'])

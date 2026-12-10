@@ -1444,6 +1444,7 @@ steps:
       settings:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
+        max_compute: 38000
         max_judge: 2000
   ##################################################################################################
 

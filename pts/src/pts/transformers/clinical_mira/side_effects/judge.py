@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import random
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
@@ -99,6 +100,46 @@ def pending_judgements(
     records = read_records(f'{store_uri.rstrip("/")}/{JUDGE_MODEL}', config, pl.String())
     done = set(records.filter((pl.col('status') == 'ok') & (pl.col('model_revision') == revision))['text'].to_list())
     return len(texts - done)
+
+
+def cap_judging(
+    selected: pl.DataFrame,
+    units: list[Unit],
+    *,
+    max_requests: int | None,
+    seed: int,
+    store_uri: str,
+    config: Config,
+    model: str = 'claude-sonnet-5-5',
+) -> pl.DataFrame:
+    """Keep rows of ``selected`` so that at most ``max_requests`` judge requests are sent.
+
+    Rows with a stored ``ok`` judgement (or no units) cost no request and are all kept. Of the rest, a seeded random
+    order of the ``disagreement`` rows comes first, then of the ``sample`` rows, truncated to the cap.
+
+    Returns:
+        pl.DataFrame: The kept rows in the order of ``selected``; ``selected`` itself when ``max_requests`` is None
+        or not exceeded.
+    """
+    if max_requests is None:
+        return selected
+    revision = judge_revision(model, load_prompt('judge'))
+    rows = selected.to_dicts()
+    records = read_records(f'{store_uri.rstrip("/")}/{JUDGE_MODEL}', config, pl.String())
+    done = set(records.filter((pl.col('status') == 'ok') & (pl.col('model_revision') == revision))['text'].to_list())
+    costly = [
+        i for i, (text, _) in enumerate(_requests(rows, units, revision)) if text is not None and text not in done
+    ]
+    if len(costly) <= max_requests:
+        return selected
+    rng = random.Random(seed)
+    ordered: list[int] = []
+    for reason in ('disagreement', 'sample'):
+        group = [i for i in costly if rows[i]['judgeReason'] == reason]
+        rng.shuffle(group)
+        ordered += group
+    dropped = set(ordered[max_requests:])
+    return selected.with_row_index('_row').filter(~pl.col('_row').is_in(dropped)).drop('_row')
 
 
 def _content(row: dict, pages: list[Unit]) -> list[dict]:

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from pts.transformers.clinical_mira.record_store import ComputeAborted, publish_snapshot, read_records
 from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_MODEL, extract_units, record_text
-from pts.transformers.clinical_mira.side_effects.judge import judge, pending_judgements, select_for_judging
+from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
@@ -54,8 +54,8 @@ class SideEffectsEmaSettings(BaseModel):
     max_compute: int | None = None
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
     max_judge: int | None = None
-    """The most judge requests the run may compute, or None for no limit. More aborts the run before the judge's
-        batch, once the extractions are stored."""
+    """The most judge requests the run may send, or None for no limit. Beyond it a seeded subset is judged,
+        disagreements first, and the other selected rows keep a null verdict."""
     workspace_id_env: str = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
     """Name of the environment variable holding the Claude workspace id."""
 
@@ -178,8 +178,7 @@ def stage_side_effects(
 
     Raises:
         ValueError: If a product appears on more than one manifest row.
-        ComputeTooLarge: If more unit extractions than ``max_compute``, or judge requests than ``max_judge``, have no
-            ``ok`` record at the current revision.
+        ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision.
         ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
             is unset.
     """
@@ -227,13 +226,20 @@ def stage_side_effects(
     summary = summary_frame(contexts)
 
     selected = select_for_judging(summary, settings.judge_sample_share, seed=JUDGE_SEED)
-    if settings.max_judge is not None:
-        to_judge = pending_judgements(
-            selected, units, store_uri=settings.store_uri, config=config, model=params['judge_model']
-        )
-        if to_judge > settings.max_judge:
-            msg = f'{to_judge} judge requests to compute, more than max_judge {settings.max_judge}'
-            raise ComputeTooLarge(msg)
+    selected_count = selected.height
+    selected = cap_judging(
+        selected,
+        units,
+        max_requests=settings.max_judge,
+        seed=JUDGE_SEED,
+        store_uri=settings.store_uri,
+        config=config,
+        model=params['judge_model'],
+    )
+    logger.info(
+        f'judging {selected.height} of {selected_count} selected rows '
+        f'({selected_count - selected.height} left unjudged by max_judge {settings.max_judge})'
+    )
     judged = judge(
         selected,
         units,
@@ -262,7 +268,13 @@ def stage_side_effects(
         'summary': summary.height,
         'judged': judged.height,
     }
-    metadata = {**metadata, 'counts': counts}
+    judge_counts = {
+        'max_judge': settings.max_judge,
+        'selected': selected_count,
+        'judged': judged.height,
+        'dropped_by_cap': selected_count - judged.height,
+    }
+    metadata = {**metadata, 'counts': counts, 'judge': judge_counts}
     uri = f'{destination.rstrip("/")}/{tag}'
     published = False
     for table, frame in (('products', products), ('dropped', dropped), ('contexts', contexts), ('summary', summary)):

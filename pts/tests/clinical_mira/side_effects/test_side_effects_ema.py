@@ -263,18 +263,27 @@ def test_max_compute_aborts_before_any_batch(tmp_path: Path) -> None:
     assert batches.created == []
 
 
-def test_max_judge_aborts_before_the_judge_batch(tmp_path: Path) -> None:
+def test_max_judge_caps_the_judge_batch_and_records_it(tmp_path: Path) -> None:
     batches = FakeBatches()
 
-    with pytest.raises(ComputeTooLarge, match='2 judge requests'):
-        _stage(tmp_path, batches, max_judge=1)
-    assert len(batches.created) == 3
-    assert not any('Does this page' in str(batch) for batch in batches.created)
+    stats = _stage(tmp_path, batches, max_judge=1)
 
-    _stage(tmp_path, FakeBatches())
-    rerun = FakeBatches()
-    assert _stage(tmp_path, rerun, max_judge=0)['published'] is False
-    assert rerun.created == []
+    judge_requests = [r for batch in batches.created for r in batch if 'Does this page' in str(r)]
+    assert len(judge_requests) == 1
+    root = tmp_path / 'side_effects' / stats['tag']
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    assert summary['judgeVerdict'].to_list().count('yes') == 1
+    assert summary['judgeVerdict'].null_count() == summary.height - 1
+    judge_meta = json.loads((root / 'summary' / 'metadata.json').read_text())['judge']
+    assert judge_meta == {'max_judge': 1, 'selected': 2, 'judged': 1, 'dropped_by_cap': 1}
+    assert stats['judged'] == 1
+
+
+def test_max_judge_zero_judges_nothing(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(), max_judge=0)
+
+    summary = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'summary' / 'data.parquet')
+    assert summary['judgeVerdict'].null_count() == summary.height
 
 
 def test_unset_workspace_aborts_before_any_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
