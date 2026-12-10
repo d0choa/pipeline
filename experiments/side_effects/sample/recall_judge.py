@@ -166,7 +166,8 @@ def missed_events(
 ) -> pl.DataFrame:
     """Events stated on a sample of units that the extraction did not list.
 
-    Writes ``units_checked.parquet`` (the sampled ``unitKey``) and ``missed.parquet`` under ``out_dir``.
+    Writes ``units_checked.parquet`` (the sampled ``unitKey`` with its ``emaProductNumber``, ``smpcId`` and ``page``)
+    and ``missed.parquet`` under ``out_dir``.
 
     Args:
         snapshot_dir: A published snapshot (``products``, ``contexts`` tables), a path or URI.
@@ -195,7 +196,13 @@ def missed_events(
     units = _units(_read(snapshot_dir, 'products', config), pdf_dir, config)
     chosen = set(sample_unit_keys([u.unit_key for u in units], n_units, seed))
     sampled = [u for u in units if u.unit_key in chosen]
-    checked = pl.DataFrame({'unitKey': sorted(chosen)}, schema={'unitKey': pl.String})
+    checked = pl.DataFrame(
+        [
+            {'unitKey': u.unit_key, 'emaProductNumber': u.ema_product_number, 'smpcId': u.smpc_id, 'page': u.page}
+            for u in sorted(sampled, key=lambda u: u.unit_key)
+        ],
+        schema={'unitKey': pl.String, 'emaProductNumber': pl.String, 'smpcId': pl.String, 'page': pl.Int64},
+    )
     _write(checked, f'{out}/units_checked.parquet', config)
     system_prompt = load_prompt()
     revision = recall_revision(system_prompt)

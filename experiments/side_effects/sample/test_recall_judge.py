@@ -96,7 +96,9 @@ def test_missed_events_end_to_end_with_fake_runner(tmp_path: Path, monkeypatch: 
     assert len(seen) == 5
     assert frame.columns == ['emaProductNumber', 'smpcId', 'page', 'unitKey', 'adverseEvent', 'evidenceQuote']
     assert frame.height == 5
-    assert pl.read_parquet(tmp_path / 'units_checked.parquet').height == 5
+    checked = pl.read_parquet(tmp_path / 'units_checked.parquet')
+    assert checked.columns == ['unitKey', 'emaProductNumber', 'smpcId', 'page']
+    assert checked.height == 5
     assert pl.read_parquet(tmp_path / 'missed.parquet').equals(frame)
 
 
@@ -168,4 +170,8 @@ def test_missed_events_reads_and_writes_gs_uris(tmp_path: Path, monkeypatch: pyt
         ('k2', 'rash'),
     ]
     assert pl.read_parquet(_FakeHandle.root / 'b/out/missed.parquet').equals(frame)
-    assert pl.read_parquet(_FakeHandle.root / 'b/out/units_checked.parquet').height == 2
+    checked = pl.read_parquet(_FakeHandle.root / 'b/out/units_checked.parquet')
+    assert checked.rows() == [
+        ('k1', 'EMEA/H/C/1', 'EMEA/H/C/1#1', 3),
+        ('k2', 'EMEA/H/C/1', 'EMEA/H/C/1#1', 4),
+    ]
