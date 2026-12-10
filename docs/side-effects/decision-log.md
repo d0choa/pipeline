@@ -103,3 +103,13 @@ the rest is built, a bake-off on the 12 gold labels compares (A) a table-aware p
 rendering 4.8 as structured Markdown chunks with (B) the 4.8 PDF pages sent to Claude
 directly, same prompt and schema, Haiku 5.5 and Sonnet 5.5. Rules for the standard
 SOC × frequency table (C) stay a fallback.
+
+## D15 — Extract from the 4.8 PDF pages with Haiku 5.5
+
+2026-12-10 · bake-off outcome under D14 (David chose "settle it by bake-off") · Over three
+runs on the 12 gold labels, Haiku 5.5 reading the cropped 4.8 PDF pages scores events
+0.85 / 0.91, frequency categories 0.89 / 0.89 and percentages 0.79 / 0.86 (recall /
+precision), ahead of parsed text and level with or ahead of Sonnet at a fourteenth of the
+cost (about $0.01 per label). No table parser is built; a light text-layer reader finds
+4.8 and checks quotes. Provenance is page + verbatim quote. Sonnet or Opus only as a
+judge. See `research/2026-12-10-input-bakeoff.md`.

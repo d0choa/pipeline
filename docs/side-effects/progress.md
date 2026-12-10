@@ -40,3 +40,14 @@ Notes: `research/prior-art-and-benchmarks.md`, `research/label-sources.md`,
 - Read the prototype and the proposal: `research/prior-prototype-and-proposal.md`.
   Baseline on the 12 EMA gold labels (gpt-5.6-luna, pooled): AE R 0.86 / P 0.79,
   frequency R 0.55 / P 0.60. The gold has frequencies, severity, dose and treatment.
+
+## 2026-12-10 — Design session and bake-off
+
+- Decided: EMA first (D7), two-layer output (D8), PRs to fork `main` (D9), shipping bar
+  0.85 / 0.85 (D10), MedDRA in evaluation only (D11), mapping coverage not a gate (D12),
+  gold expansion by Ines (D13), build in pts after a bake-off (D14).
+- Bake-off (about $6.40): PDF pages + Haiku 5.5 wins (D15). Events 0.85 / 0.91,
+  categories 0.89 / 0.89, percentages 0.79 / 0.86, against the prototype's 0.86 / 0.79,
+  0.59 / 0.64 and 0.82 / 0.80. Two spike parser bugs found and fixed on the way.
+  `research/2026-12-10-input-bakeoff.md`.
+- Next: the written design, a builder check, then the implementation plan.
