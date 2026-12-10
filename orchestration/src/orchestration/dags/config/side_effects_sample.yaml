@@ -1,0 +1,27 @@
+---
+# The date of the EMA download this sample is drawn from. It names the snapshot. Snapshots
+# are write-once: a rerun after a partial failure needs a new staging_version (the record store
+# is reused, so nothing is paid twice).
+staging_version: '2026-12-10'
+
+# Where the snapshots and the record store live
+bucket: 'gs://side_effects_staging'
+
+# Pipeline package versions
+pis_version: '27.3.0rc7.dev1.se-plan-1.abca955'
+pts_version: '27.3.0rc10.dev1.se-plan-1.abca955'
+
+machine_type: 'n1-standard-8'
+boot_disk_size: 50
+disk_size: 150
+
+steps:
+  # Extracts the side effects of the sampled products with Claude.
+  pts_side_effects_ema_sample:
+    source: ema
+    machine_type: 'n1-highmem-8'
+    execution_timeout_hours: 30
+    service_account: clinical-staging-llm@open-targets-eu-dev.iam.gserviceaccount.com
+    container_env:
+      ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID: wrkspc_01PEuYsbEifFUZBttcpwP49Q
+      ANTHROPIC_GOOGLE_CLOUD_PROJECT: open-targets-eu-dev
