@@ -13,12 +13,17 @@ def normalise(text: str) -> str:
     return ' '.join(re.sub(r'-\s*\n\s*', '', text).split()).lower()
 
 
+def _squash(text: str) -> str:
+    """Normalise and drop hyphens and whitespace, so line-break hyphenation compares equal."""
+    return re.sub(r'[\s-]+', '', normalise(text))
+
+
 def ground(event: str, quote: str | None, page_text: str) -> str | None:
     """Return None when the quote is on the page and names the event, else the drop reason."""
     if not quote or not quote.strip():
         return 'no_quote'
     norm_quote = normalise(quote)
-    if norm_quote not in normalise(page_text):
+    if _squash(quote) not in _squash(page_text):
         return 'quote_not_on_page'
     norm_event = normalise(event)
     words = [w for w in re.findall(r'\w+', norm_event) if len(w) >= MIN_WORD]

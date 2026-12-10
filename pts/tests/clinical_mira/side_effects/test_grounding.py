@@ -21,8 +21,14 @@ def test_ground_event_not_in_quote():
 
 
 def test_ground_normalises_typography():
-    page = 'Patient\u2019s \ufb02ushing and hyper-\ntension'
+    page = 'Patient\u2019s \ufb02ushing and hyper- tension'
     assert ground('flushing', "Patient's flushing and hypertension", page) is None
+
+
+def test_ground_hyphen_and_space_variants():
+    page = 'an anti- inflammatory effect'
+    assert ground('inflammatory', 'anti-inflammatory effect', page) is None
+    assert ground('inflammatory', 'anti-inflammation effect', page) == 'quote_not_on_page'
 
 
 def test_ground_event_words_in_quote():
