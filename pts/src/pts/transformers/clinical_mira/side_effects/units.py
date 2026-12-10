@@ -1,0 +1,196 @@
+"""Cut an EMA product-information PDF into page units around section 4.8 (Undesirable effects).
+
+Each SmPC in the PDF that has a 4.8 yields one `Section`; each page of it becomes a `Unit`:
+the cropped page as a PDF, preceded by the previous page of the section as context.
+"""
+
+import hashlib
+import io
+import re
+import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import pdfplumber
+import pypdfium2 as pdfium
+from loguru import logger
+
+UNIT_RENDER_VERSION = 1
+# a section longer than this lost its 4.9 heading; it would cost more than it is worth
+MAX_SECTION_PAGES = 40
+
+SMPC_START = re.compile(r'^1\.\s+NAME OF THE MEDICINAL PRODUCT', re.IGNORECASE)
+SECTION_START = re.compile(r'^4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
+SECTION_END = re.compile(r'^4\.9\.?\s+Overdos', re.IGNORECASE)
+
+type Line = tuple[int, float, str]  # page index, top in points from the page top, text
+type Box = tuple[float, float, float, float]  # left, bottom, right, top in PDF points
+
+
+@dataclass(frozen=True)
+class Located:
+    """Where a 4.8 sits: per page index, the top and bottom of the section (None = page edge)."""
+
+    smpc_index: int
+    smpc_name: str
+    pages: list[tuple[int, float | None, float | None]]
+
+
+@dataclass(frozen=True)
+class Section:
+    smpc_index: int
+    smpc_name: str
+    pages: list[tuple[int, Box]]  # page index, crop box
+    text: str  # normalised 4.8 text
+
+
+@dataclass(frozen=True)
+class Unit:
+    unit_key: str
+    ema_product_number: str
+    smpc_id: str
+    page: int  # 1-based page number in the PDF
+    pdf: bytes  # the cropped page, preceded by the cropped previous page when `has_context`
+    page_text: str
+    has_context: bool
+
+
+def normalise(text: str) -> str:
+    return ' '.join(unicodedata.normalize('NFKC', text).replace('­', '').split())
+
+
+def locate_sections(lines: Sequence[Line]) -> list[Located]:
+    """Find each SmPC's 4.8 in text lines ordered by page and top.
+
+    A heading's number and title can be separate lines, so each line is also tried joined to
+    the next one on its page. A section ends at 4.9 or where the next SmPC starts.
+    """
+
+    def heading(pattern: re.Pattern[str], i: int) -> bool:
+        page, _, text = lines[i]
+        following = lines[i + 1] if i + 1 < len(lines) and lines[i + 1][0] == page else None
+        return bool(pattern.match(text)) or bool(following and pattern.match(f'{text} {following[2]}'))
+
+    found: list[Located] = []
+    smpc_index, smpc_name, name_pending = 0, '', False
+    seen: set[int] = set()
+    current: Located | None = None
+
+    def close(page: int, bottom: float | None) -> None:
+        nonlocal current
+        assert current is not None
+        if bottom is not None:
+            if current.pages[-1][0] == page:
+                _, top, _ = current.pages[-1]
+                current.pages[-1] = (page, top, bottom)
+            elif any(p == page and t < bottom for p, t, _ in lines):  # something above the next SmPC
+                current.pages.append((page, None, bottom))
+        if len(current.pages) <= MAX_SECTION_PAGES:
+            found.append(current)
+        else:
+            logger.warning(f'SmPC {smpc_index} has no 4.9 within {MAX_SECTION_PAGES} pages of its 4.8; skipped')
+        current = None
+
+    for i, (page, top, text) in enumerate(lines):
+        if name_pending and text.strip():
+            smpc_name, name_pending = normalise(text), False
+        elif SMPC_START.match(text):
+            if current:
+                close(page, top)
+            smpc_index, smpc_name, name_pending = smpc_index + 1, '', True
+        elif (
+            current
+            and heading(SECTION_END, i)
+            and not (page == current.pages[-1][0] and top <= (current.pages[-1][1] or 0))
+        ):
+            if current.pages[-1][0] != page:
+                current.pages.append((page, None, None))
+            close(page, top)
+        elif current:
+            if current.pages[-1][0] != page:
+                current.pages.append((page, None, None))
+        elif smpc_index not in seen and heading(SECTION_START, i):
+            seen.add(smpc_index)
+            current = Located(smpc_index, smpc_name, [(page, top, None)])
+    if current:
+        close(current.pages[-1][0], None)
+    return found
+
+
+def find_sections(pdf: bytes) -> list[Section]:
+    sections = []
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        lines = [
+            (index, float(line['top']), line['text'].strip())
+            for index, page in enumerate(doc.pages)
+            for line in page.extract_text_lines()
+        ]
+        for located in locate_sections(lines):
+            pages, texts = [], []
+            for index, top, bottom in located.pages:
+                page = doc.pages[index]
+                x0, y0, x1, y1 = page.bbox  # y0 is the top of the page
+                top, bottom = (y0 if top is None else top), (y1 if bottom is None else bottom)
+                texts.append(normalise(page.within_bbox((x0, top, x1, bottom)).extract_text() or ''))
+                _, _, _, edge = page.cropbox
+                pages.append((index, (round(x0, 2), round(edge - bottom, 2), round(x1, 2), round(edge - top, 2))))
+            sections.append(Section(located.smpc_index, located.smpc_name, pages, ' '.join(texts)))
+    return sections
+
+
+def distinct_sections(sections: list[Section]) -> list[Section]:
+    """Drop sections whose text equals an earlier one's (SmPCs repeated in one PDF)."""
+    seen: set[str] = set()
+    distinct = []
+    for section in sections:
+        if section.text not in seen:
+            seen.add(section.text)
+            distinct.append(section)
+    return distinct
+
+
+def _cropped_pdf(source: pdfium.PdfDocument, pages: list[tuple[int, Box]]) -> bytes:
+    out = pdfium.PdfDocument.new()
+    out.import_pages(source, [index for index, _ in pages])
+    for position, (_, box) in enumerate(pages):
+        out[position].set_cropbox(*box)
+    buffer = io.BytesIO()
+    out.save(buffer)
+    return buffer.getvalue()
+
+
+def _page_texts(pdf: bytes, section: Section) -> list[str]:
+    """Normalised text of each page of the section, cropped to it."""
+    texts = []
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        for index, (left, bottom, right, top) in section.pages:
+            page = doc.pages[index]
+            edge = page.cropbox[3]
+            texts.append(normalise(page.within_bbox((left, edge - top, right, edge - bottom)).extract_text() or ''))
+    return texts
+
+
+def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
+    units = []
+    source = pdfium.PdfDocument(pdf)
+    try:
+        for section in distinct_sections(find_sections(pdf)):
+            texts = _page_texts(pdf, section)
+            for n, (index, box) in enumerate(section.pages):
+                context = section.pages[n - 1] if n else None
+                context_text = texts[n - 1] if n else ''
+                key = f'{UNIT_RENDER_VERSION}|{texts[n]}|{box}|{context_text}'
+                units.append(
+                    Unit(
+                        unit_key=hashlib.sha256(key.encode()).hexdigest(),
+                        ema_product_number=ema_product_number,
+                        smpc_id=f'{ema_product_number}#{section.smpc_index}',
+                        page=index + 1,
+                        pdf=_cropped_pdf(source, [context, (index, box)] if context else [(index, box)]),
+                        page_text=texts[n],
+                        has_context=context is not None,
+                    )
+                )
+    finally:
+        source.close()
+    return units
