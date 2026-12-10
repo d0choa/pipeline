@@ -113,7 +113,14 @@ def test_ungrounded_context_dropped_with_reason():
     assert contexts['adverseEvent'].to_list() == ['Nausea']
     reasons = dict(zip(dropped['adverseEvent'], dropped['dropReason'], strict=True))
     assert reasons == {'Fever': 'quote_not_on_page', 'Headache': 'no_quote', 'Dizziness': 'event_not_in_quote'}
-    assert dropped.columns == ['emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason']
+    assert dropped.columns == [
+        *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
+        *('documentUrl', 'documentDate'),
+    ]
+    quotes = dict(zip(dropped['adverseEvent'], dropped['evidenceQuote'], strict=True))
+    assert quotes == {'Fever': 'Fever was very common', 'Headache': None, 'Dizziness': QUOTE_HEADACHE}
+    assert dropped['documentUrl'].to_list() == ['https://ema.example/a.pdf'] * 3
+    assert dropped['documentDate'].to_list() == ['2026-01-02'] * 3
 
 
 def test_event_without_contexts_is_dropped_for_no_quote():

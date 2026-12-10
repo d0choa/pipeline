@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from pts.transformers.clinical_mira.record_store import ComputeAborted, publish_snapshot, read_records
 from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_MODEL, extract_units, record_text
-from pts.transformers.clinical_mira.side_effects.judge import judge, select_for_judging
+from pts.transformers.clinical_mira.side_effects.judge import judge, pending_judgements, select_for_judging
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
@@ -47,11 +47,15 @@ class SideEffectsEmaSettings(BaseModel):
     runs: int = SIDE_EFFECTS_EMA.params['runs']
     """Independent extractions of each unit."""
     max_products: int | None = None
-    """The most products to process, the first by EMA product number among the downloaded ones, or None for all."""
+    """The most products to process, the first by EMA product number among the downloaded ones, or None for all.
+        When set, ``products`` lists only those; otherwise it lists every manifest row."""
     judge_sample_share: float = SIDE_EFFECTS_EMA.params['judge_sample_share']
     """Share of the summary rows all runs agree on that is judged too."""
     max_compute: int | None = None
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
+    max_judge: int | None = None
+    """The most judge requests the run may compute, or None for no limit. More aborts the run before the judge's
+        batch, once the extractions are stored."""
     workspace_id_env: str = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
     """Name of the environment variable holding the Claude workspace id."""
 
@@ -65,7 +69,7 @@ class SideEffectsEmaSettings(BaseModel):
 
 
 def read_manifest(uri: str, config: Config) -> pl.DataFrame:
-    """The products of the pis manifest ``uri`` (jsonl) whose PDF was downloaded, ordered by product number.
+    """The products of the pis manifest ``uri`` (jsonl), ordered by product number.
 
     Raises:
         ValueError: If a product number appears on more than one row.
@@ -76,11 +80,8 @@ def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     if duplicated.len():
         msg = f'{duplicated.len()} products on more than one manifest row, e.g. {duplicated.head(5).to_list()}'
         raise ValueError(msg)
-    return (
-        manifest
-        .filter(pl.col('status') == 'downloaded')
-        .with_columns(pl.col('documentDate').cast(pl.String).str.to_date(strict=False))
-        .sort('emaProductNumber')
+    return manifest.with_columns(pl.col('documentDate').cast(pl.String).str.to_date(strict=False)).sort(
+        'emaProductNumber'
     )
 
 
@@ -111,7 +112,8 @@ def _products(
 ) -> pl.DataFrame:
     """The manifest rows with their number of units, ``status`` and the error of a failed product.
 
-    ``failed``: the PDF could not be cut, or a unit has no output in some run; ``no_section``: no 4.8 was found.
+    ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
+    has no output in some run; ``no_section``: no 4.8 was found.
     """
     unit_products = pl.DataFrame(
         {'unit_key': [u.unit_key for u in units], 'emaProductNumber': [u.ema_product_number for u in units]},
@@ -136,7 +138,11 @@ def _products(
         .join(pdf, on='emaProductNumber', how='left', maintain_order='left')
         .with_columns(
             pl.col('units').fill_null(0),
-            error=pl.coalesce('pdfError', 'extractionError'),
+            error=pl.coalesce(
+                pl.when(pl.col('status') != 'downloaded').then(pl.lit('download: ') + pl.col('status')),
+                'pdfError',
+                'extractionError',
+            ),
         )
         .with_columns(
             status=pl
@@ -172,7 +178,8 @@ def stage_side_effects(
 
     Raises:
         ValueError: If a product appears on more than one manifest row.
-        ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision.
+        ComputeTooLarge: If more unit extractions than ``max_compute``, or judge requests than ``max_judge``, have no
+            ``ok`` record at the current revision.
         ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
             is unset.
     """
@@ -182,10 +189,15 @@ def stage_side_effects(
     revision = metadata['model_revisions'][SIDE_EFFECTS_EMA.model]
 
     manifest = read_manifest(source['manifest'], config)
+    downloaded = manifest.filter(pl.col('status') == 'downloaded')
     if settings.max_products is not None:
-        manifest = manifest.head(settings.max_products)
-    units, pdf_errors = _product_units(manifest, source['pdf_dir'], config)
-    logger.info(f'{manifest.height} products, {len(units)} units, {len(pdf_errors)} PDFs unreadable')
+        downloaded = downloaded.head(settings.max_products)
+        manifest = downloaded
+    units, pdf_errors = _product_units(downloaded, source['pdf_dir'], config)
+    logger.info(
+        f'{manifest.height} products, {downloaded.height} downloaded, {len(units)} units, '
+        f'{len(pdf_errors)} PDFs unreadable'
+    )
 
     pending = _pending(units, settings.runs, settings.store_uri, revision, config)
     if settings.max_compute is not None and pending > settings.max_compute:
@@ -214,8 +226,16 @@ def stage_side_effects(
     dropped = dropped_frame(extractions, unit_rows, manifest)
     summary = summary_frame(contexts)
 
+    selected = select_for_judging(summary, settings.judge_sample_share, seed=JUDGE_SEED)
+    if settings.max_judge is not None:
+        to_judge = pending_judgements(
+            selected, units, store_uri=settings.store_uri, config=config, model=params['judge_model']
+        )
+        if to_judge > settings.max_judge:
+            msg = f'{to_judge} judge requests to compute, more than max_judge {settings.max_judge}'
+            raise ComputeTooLarge(msg)
     judged = judge(
-        select_for_judging(summary, settings.judge_sample_share, seed=JUDGE_SEED),
+        selected,
         units,
         store_uri=settings.store_uri,
         snapshot=settings.snapshot,

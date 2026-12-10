@@ -151,7 +151,7 @@ def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
     assert shared['kind'] == 'side_effects_ema'
     assert shared['attribution'] == SIDE_EFFECTS_EMA_ATTRIBUTION
     assert shared['tag'] == stats['tag'] == SIDE_EFFECTS_EMA.tag(TEST_PARAMS, None)
-    assert shared['counts']['products'] == {'extracted': 2, 'no_section': 1, 'failed': 0}
+    assert shared['counts']['products'] == {'extracted': 2, 'no_section': 1, 'failed': 1}
 
     frames = {table: pl.read_parquet(root / table / 'data.parquet') for table in TABLES}
     summary = frames['summary']
@@ -166,9 +166,15 @@ def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
     assert frames['dropped'].height > 0
 
     products = frames['products'].sort('emaProductNumber')
-    assert products['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000002', 'EMEA/H/C/000003']
-    assert products['status'].to_list() == ['extracted', 'extracted', 'no_section']
-    assert products['units'].to_list() == [2, 10, 0]
+    assert products['emaProductNumber'].to_list() == [
+        'EMEA/H/C/000001',
+        'EMEA/H/C/000002',
+        'EMEA/H/C/000003',
+        'EMEA/H/C/000004',
+    ]
+    assert products['status'].to_list() == ['extracted', 'extracted', 'no_section', 'failed']
+    assert products['units'].to_list() == [2, 10, 0, 0]
+    assert products['error'].to_list() == [None, None, None, 'download: failed']
 
     for table, frame in frames.items():
         assert not any('meddra' in c.lower() for c in frame.columns), table
@@ -255,6 +261,20 @@ def test_max_compute_aborts_before_any_batch(tmp_path: Path) -> None:
     with pytest.raises(ComputeTooLarge, match='36'):
         _stage(tmp_path, batches, max_compute=10)
     assert batches.created == []
+
+
+def test_max_judge_aborts_before_the_judge_batch(tmp_path: Path) -> None:
+    batches = FakeBatches()
+
+    with pytest.raises(ComputeTooLarge, match='2 judge requests'):
+        _stage(tmp_path, batches, max_judge=1)
+    assert len(batches.created) == 3
+    assert not any('Does this page' in str(batch) for batch in batches.created)
+
+    _stage(tmp_path, FakeBatches())
+    rerun = FakeBatches()
+    assert _stage(tmp_path, rerun, max_judge=0)['published'] is False
+    assert rerun.created == []
 
 
 def test_unset_workspace_aborts_before_any_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
+from pts.transformers.clinical_mira.record_store import read_records
 from pts.transformers.clinical_mira.side_effects.extract import run_records
 from pts.transformers.clinical_mira.side_effects.schemas import JudgeVerdict, load_prompt
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
@@ -74,6 +75,32 @@ def _record_text(row: dict, pages: list[Unit], revision: str) -> str:
     return f'{row["emaProductNumber"]}|{row["adverseEvent"]}|{where}|judge={revision[:16]}'
 
 
+def _requests(rows: list[dict], units: list[Unit], revision: str) -> list[tuple[str | None, list[Unit]]]:
+    """Per row, its record text and the units of its ``unitKeys`` among ``units``; no text when there are none."""
+    by_key = {unit.unit_key: unit for unit in units}
+    requests: list[tuple[str | None, list[Unit]]] = []
+    for row in rows:
+        pages = [by_key[key] for key in row['unitKeys'] if key in by_key]
+        requests.append((_record_text(row, pages, revision) if pages else None, pages))
+    return requests
+
+
+def pending_judgements(
+    selected: pl.DataFrame,
+    units: list[Unit],
+    *,
+    store_uri: str,
+    config: Config,
+    model: str = 'claude-sonnet-5-5',
+) -> int:
+    """The judge requests of ``selected`` (see :py:func:`judge`) without an ``ok`` record at the judge revision."""
+    revision = judge_revision(model, load_prompt('judge'))
+    texts = {text for text, _ in _requests(selected.to_dicts(), units, revision) if text is not None}
+    records = read_records(f'{store_uri.rstrip("/")}/{JUDGE_MODEL}', config, pl.String())
+    done = set(records.filter((pl.col('status') == 'ok') & (pl.col('model_revision') == revision))['text'].to_list())
+    return len(texts - done)
+
+
 def _content(row: dict, pages: list[Unit]) -> list[dict]:
     documents = [
         {
@@ -123,18 +150,12 @@ def judge(
     """
     system_prompt = load_prompt('judge')
     revision = judge_revision(model, system_prompt)
-    by_key = {unit.unit_key: unit for unit in units}
     rows = selected.to_dicts()
-    texts: list[str | None] = []
-    contents: dict[str, list[dict]] = {}
-    for row in rows:
-        pages = [by_key[key] for key in row['unitKeys'] if key in by_key]
-        if not pages:
-            texts.append(None)
-            continue
-        text = _record_text(row, pages, revision)
-        texts.append(text)
-        contents[text] = _content(row, pages)
+    requests = _requests(rows, units, revision)
+    texts = [text for text, _ in requests]
+    contents = {
+        text: _content(row, pages) for row, (text, pages) in zip(rows, requests, strict=True) if text is not None
+    }
     outputs, errors = (
         run_records(
             contents,

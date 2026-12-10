@@ -54,7 +54,10 @@ _CONTEXT_COLUMNS = [
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
     *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys'),
 ]
-_DROPPED_COLUMNS = ['emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason']
+_DROPPED_COLUMNS = [
+    *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
+    *('documentUrl', 'documentDate'),
+]
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
 
 
@@ -119,12 +122,12 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
 
 
 def dropped_frame(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
-    """The contexts whose quote did not ground their event, one row per run, with the reason."""
+    """The contexts whose quote did not ground their event, one row per run, with the failed quote and the reason."""
     return (
         _grounded(extractions, units, manifest)
         .filter(pl.col('dropReason').is_not_null())
         .select(_DROPPED_COLUMNS)
-        .sort('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason')
+        .sort('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'dropReason', 'evidenceQuote')
     )
 
 
