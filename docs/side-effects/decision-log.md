@@ -149,3 +149,9 @@ agreed (datamodels publishes every model it discovers).
 2026-12-10 · David · The pre-fill proposes `assertion` (observed, negated, hypothetical, class
 effect, animal, placebo only) and Ines confirms it while validating. `source` and
 `patient_population` stay optional in the gold.
+
+## D21 — Design approved; first full staging run authorised
+
+2026-12-10 · David · The MVP design (`design/2026-12-10-side-effects-mvp-design.md`) is
+approved. The first full EMA staging run (about $50: three Haiku runs over every distinct
+4.8, plus the judge) is authorised in advance. Other runs over $20 still need approval.
