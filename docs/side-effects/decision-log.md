@@ -155,3 +155,17 @@ effect, animal, placebo only) and Ines confirms it while validating. `source` an
 2026-12-10 · David · The MVP design (`design/2026-12-10-side-effects-mvp-design.md`) is
 approved. The first full EMA staging run (about $50: three Haiku runs over every distinct
 4.8, plus the judge) is authorised in advance. Other runs over $20 still need approval.
+
+## D22 — Full staging run budget raised to $120
+
+2026-12-10 · David · The parity run measured about $0.007 per unit for extraction (three runs)
+and $0.014 per judged row. A sample of EMA products gives about 7 units per product, about
+10,800 units over the ~1,540 authorised human products: about $77 extraction plus the judge
+capped at 2,000 rows (about $27). The first full run may spend up to $120 (replaces D21's $50).
+
+## D23 — Dev images are built from the opentargets repo
+
+2026-12-10 · David · The fork cannot publish images: the tag workflow authenticates to GCP
+through the `opentargets` workload identity provider, and the devbox account cannot write to
+Artifact Registry or use Cloud Build. The plan-1 branch is pushed to `opentargets/pipeline`
+and `make build` there produces the pis and pts dev images, as for any staging run.
