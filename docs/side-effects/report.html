@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Side effects from drug labels</title>
-<meta name="claude:search" content="A running findings report for a project that extracts drug side effects from FDA and EMA drug labels with an LLM and maps them to the EFO ontology. It shows benchmark scores of earlier systems, ontology mapping coverage, label source sizes, a draft extraction design and open questions. Reads like a research status memo with bar charts and tables.">
+<meta name="claude:search" content="A running findings report for a project that extracts drug side effects from FDA and EMA drug labels with an LLM and maps them to the EFO ontology. It shows a bake-off of extraction inputs and models, a decision list, benchmark scores of earlier systems, ontology mapping coverage, label source sizes, a draft extraction design and open questions. Reads like a research status memo with bar charts and tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -63,9 +63,9 @@ footer{color:var(--mute);font-size:14px}
 </head>
 <body>
 <header class="band"><div class="wrap">
-<h1>LLM extraction of side effects looks within reach; frequencies and EFO mapping are the hard parts</h1>
-<p class="lede">Findings from the research phase of the drug-label side-effects project (OTAR3098 Safety 2.0, WP1). Earlier systems leave room to improve on effect detection. No public benchmark scores frequencies. Exact lookup maps only about four in ten distinct side-effect terms to EFO.</p>
-<div class="status"><span><b>Phase</b> research done; design session under way</span><span><b>Updated</b> 10 Dec 2026</span><span><b>LLM spend so far</b> $0</span></div>
+<h1>Haiku reading the label’s PDF pages beats the prototype on precision and frequencies, for a cent a label</h1>
+<p class="lede">Running report of the drug-label side-effects project (OTAR3098 Safety 2.0, WP1). A bake-off on the 12 curated EMA labels picked the extraction input: section 4.8 sent as PDF pages to Claude Haiku 5.5. It meets the 0.85 recall and precision bar on effects. Mapping to EFO remains the weakest step.</p>
+<div class="status"><span><b>Phase</b> design: bake-off done, written design next</span><span><b>Updated</b> 10 Dec 2026</span><span><b>LLM spend so far</b> about $6.40</span></div>
 <div class="figs">
   <div class="chart">
     <h3>Earlier systems on TAC 2017, unique positive ADR strings per label</h3>
@@ -81,8 +81,43 @@ footer{color:var(--mute);font-size:14px}
 </div></header>
 
 <div class="band" style="padding-block:0"><div class="wrap">
-<nav class="scroll"><a href="#findings">Findings</a><a href="#sources">Label sources</a><a href="#benchmarks">Benchmarks</a><a href="#design">Draft design</a><a href="#cost">Cost</a><a href="#questions">Questions</a><a href="#status">Status</a></nav>
+<nav class="scroll"><a href="#bakeoff">Bake-off</a><a href="#decisions">Decisions</a><a href="#findings">Findings</a><a href="#sources">Label sources</a><a href="#benchmarks">Benchmarks</a><a href="#design">Draft design</a><a href="#cost">Cost</a><a href="#questions">Questions</a><a href="#status">Status</a></nav>
 </div></div>
+
+<section class="band" id="bakeoff"><div class="wrap">
+<h2>PDF pages and Haiku win the bake-off; Sonnet adds nothing for 14 times the cost</h2>
+<p>Section 4.8 of the 12 gold labels, page by page, same prompt and schema as the prototype, scored with its scorer. Recall / precision pooled over the labels; Haiku is the mean of three runs.</p>
+<div class="scroll"><table>
+<thead><tr><th>Arm</th><th class="n">Effects</th><th class="n">Frequency category</th><th class="n">Frequency %</th><th class="n">Cost, 12 labels</th></tr></thead>
+<tbody>
+<tr><td>Prototype, gpt-5.6-luna, text chunks</td><td class="n">0.86 / 0.79</td><td class="n">0.59 / 0.64</td><td class="n">0.82 / 0.80</td><td class="n">n/a</td></tr>
+<tr><td><b>Haiku 5.5, PDF pages</b></td><td class="n"><b>0.85 / 0.91</b></td><td class="n"><b>0.89 / 0.89</b></td><td class="n"><b>0.79 / 0.86</b></td><td class="n">$0.12</td></tr>
+<tr><td>Haiku 5.5, parsed text</td><td class="n">0.83 / 0.91</td><td class="n">0.87 / 0.90</td><td class="n">0.73 / 0.87</td><td class="n">$0.10</td></tr>
+<tr><td>Sonnet 5.5, PDF pages</td><td class="n">0.86 / 0.90</td><td class="n">0.86 / 0.86</td><td class="n">0.74 / 0.85</td><td class="n">$1.57</td></tr>
+<tr><td>Sonnet 5.5, parsed text</td><td class="n">0.84 / 0.91</td><td class="n">0.83 / 0.87</td><td class="n">0.80 / 0.89</td><td class="n">$1.37</td></tr>
+</tbody></table></div>
+<ul>
+<li>Category and percentage are scored separately, as the two output layers hold them. The prototype's combined tuple counted a correct % and a correct category as two errors when the gold kept them on separate rows.</li>
+<li>A lenient name match (parentheses, quotes and plurals unified) lifts Haiku's effects to 0.88 / 0.93. The rest is naming the adjudication step will settle.</li>
+<li>Runs vary by about a point on effects and categories, and by five on percentages in big multi-arm tables. Docetaxel's percentages stay near 0.3 in every arm.</li>
+<li>Caveat: the same 12 labels chose the design. The 30 labels Ines will validate are the real test.</li>
+</ul>
+</div></section>
+
+<section class="band" id="decisions" style="background:var(--panel)"><div class="wrap">
+<h2>Decisions so far</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Id</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>D7</td><td>EMA labels first, FDA second; TAC 2017 text as an extra effects benchmark.</td></tr>
+<tr><td>D8</td><td>Two layers: a summary row per drug and effect with its category, and a contexts layer with each reported figure. Contexts ship once their scores pass an agreed threshold.</td></tr>
+<tr><td>D10</td><td>Shipping bar for the summary layer: recall and precision at least 0.85, against adjudicated gold.</td></tr>
+<tr><td>D11</td><td>Report string-level and MedDRA concept-level scores; MedDRA never in the output.</td></tr>
+<tr><td>D12</td><td>EFO mapping coverage is tracked, not a gate; unmapped effects ship flagged, with a ranked list of missing terms for EFO.</td></tr>
+<tr><td>D13</td><td>About 30 more gold labels, pre-filled by a model and validated by Ines. OnSIDES is agreement only.</td></tr>
+<tr><td>D15</td><td>Extract from the 4.8 PDF pages with Haiku 5.5; no table parser.</td></tr>
+</tbody></table></div>
+</div></section>
 
 <section class="band" id="findings"><div class="wrap">
 <h2>Six findings shape the design</h2>
@@ -122,8 +157,8 @@ footer{color:var(--mute);font-size:14px}
 </tbody></table></div>
 </div></section>
 
-<section class="band" id="design" style="background:var(--panel)"><div class="wrap">
-<h2>Draft design, to be tested in the design session</h2>
+<section class="band" id="design"><div class="wrap">
+<h2>Draft design from the research phase, now being written up</h2>
 <div class="two">
 <div><h3>Extraction</h3><ul>
 <li>One request per chunk: a subsection or a table of one section of one label version. Tables are rendered as Markdown with row and column ids.</li>
@@ -163,7 +198,7 @@ footer{color:var(--mute);font-size:14px}
 </div></section>
 
 <section class="band" id="status"><div class="wrap">
-<h2>Access is in place; the design session is choosing the MVP's label source</h2>
+<h2>Next: the written design, a builder check, then the plan</h2>
 <ul>
 <li>Bucket <code>gs://side_effects_staging</code> holds the proposal, the earlier prototype with its 12 gold labels, and the SIDER code.</li>
 <li>The devbox can run Claude batches as <code>clinical-staging-llm</code> and read <code>gs://clinical_staging</code>.</li>

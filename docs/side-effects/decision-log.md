@@ -70,3 +70,46 @@ for shipping). Every benchmark is imperfect (no true gold), so the bar is measur
 against adjudicated gold: extractions the gold lacks go to a judge, and a human checks
 a sample of the judge's calls (proposal, `moa/judge.py` pattern; to confirm in design).
 Prototype today: recall 0.86, precision 0.79 on the 12 EMA labels.
+
+## D11 — MedDRA allowed inside evaluation only
+
+2026-12-10 · David · Evaluation reports both: string-level scores (MedDRA-free:
+normalised strings, as TAC task 3) and concept-level scores that use MedDRA ids (TAC,
+SIDER, OnSIDES) as a join key. MedDRA never reaches staged or released data (D3 holds
+for outputs).
+
+## D12 — EFO mapping coverage is reported, not a gate
+
+2026-12-10 · David · Unmapped side effects ship in the summary layer as free text with
+their confidence, flagged as unmapped. Each release produces a ranked list of missing
+terms (by number of drugs) for the EFO team. MVP mapping: the existing exact lookup
+(OnToma lookup tables) plus the extractor's canonical phrasing; embedding suggestions
+come later. The 70% target stays a tracked metric.
+
+## D13 — Gold: the 12 labels all usable, about 30 more pre-filled and validated by Ines; OnSIDES is agreement only
+
+2026-12-10 · David · The prototype's dev/test split has no special status: all 12 gold
+labels can be used. About 30 more EMA labels are added: the extractor pre-fills them and
+Ines validates. Pre-filled gold is trusted from the start; Ines's later amendments
+create a new gold version. OnSIDES (release and EU annotations) is an automated method
+with its own errors: we report agreement with it, never evaluation against it, and do
+not tune towards it.
+
+## D14 — Build in pts; settle the input form with a bake-off
+
+2026-12-10 · David · Extraction is built in `pts` on the `clinical_mira` plumbing
+(batch runner, record store, snapshot tags) inside a `side_effects_staging` DAG. Before
+the rest is built, a bake-off on the 12 gold labels compares (A) a table-aware parser
+rendering 4.8 as structured Markdown chunks with (B) the 4.8 PDF pages sent to Claude
+directly, same prompt and schema, Haiku 5.5 and Sonnet 5.5. Rules for the standard
+SOC × frequency table (C) stay a fallback.
+
+## D15 — Extract from the 4.8 PDF pages with Haiku 5.5
+
+2026-12-10 · bake-off outcome under D14 (David chose "settle it by bake-off") · Over three
+runs on the 12 gold labels, Haiku 5.5 reading the cropped 4.8 PDF pages scores events
+0.85 / 0.91, frequency categories 0.89 / 0.89 and percentages 0.79 / 0.86 (recall /
+precision), ahead of parsed text and level with or ahead of Sonnet at a fourteenth of the
+cost (about $0.01 per label). No table parser is built; a light text-layer reader finds
+4.8 and checks quotes. Provenance is page + verbatim quote. Sonnet or Opus only as a
+judge. See `research/2026-12-10-input-bakeoff.md`.

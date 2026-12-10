@@ -1,0 +1,3 @@
+anthropic[google-cloud]==2.19.0
+pymupdf==1.26.5
+pydantic>=2
