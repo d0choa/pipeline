@@ -16,10 +16,11 @@ Run every `pps` command from this folder, as `uv run --frozen pps …`.
 
 ## Ingestion process
 
-Each step ends on its stop condition. A PR that completes a step appends one entry to
-`history` in the status file (the phase in the table, the PR number and the merge date),
-sets `phase` to it, and is labelled with the datasource name. Merging it is the approval;
-`uv run --frozen pps status check --base origin/main` fails on a skipped step.
+A step that says **Stop** ends the work until a person merges its PR. Each step's PR
+appends one entry to `history` in the status file (the phase in the table, the PR number
+and the date), sets `phase` to it, and carries the datasource name as its label. Merging
+the PR is the approval. `uv run --frozen pps status check --base origin/main` fails on a
+skipped or backward phase.
 
 | Step | Phase while working | Phase the PR appends |
 | ---- | ------------------- | -------------------- |
@@ -35,13 +36,13 @@ A one-time source moves from `integrated` to `frozen` when a person asks for it.
 1. **Verify.** Create the member and the docs folder with
    `uv run --frozen pps scaffold <name> --kind one-time|incremental`. Fetch the publication
    and the source tables with code in the member. Write a summary and a metadata JSON
-   (tables, row counts, columns, versions) in the docs folder. Open a PR. Stop.
+   (tables, row counts, columns, versions) in the docs folder. Open a PR. **Stop.**
 2. **Approval.** A person reviews and merges the verify PR.
 3. **Develop on test.** Write the member steps and the DAG folder that produce the
-   unified-pipeline inputs, running on the `test` environment. Open a PR. Merging it
-   releases the member version that the next steps pin.
+   unified-pipeline inputs, running on the `test` environment at a dev build of the
+   member. Open a PR. Merging it releases the member version that the next steps pin.
 4. **Test run.** Pin that version in the `test` environment and run the DAG on test.
-   Report the results against the step-1 metadata in a PR. Stop until it is merged.
+   Report the results against the step-1 metadata in a PR. **Stop.**
 5. **Production run.** Pin the merged version in the `prod` environment and in `pin` of
    the status file, in a PR. Once it is merged, run the DAG on prod and report the
    results and the cost in the datasource's issue.

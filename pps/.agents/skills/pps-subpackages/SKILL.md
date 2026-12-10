@@ -32,7 +32,9 @@ type that runs the step, so the member depends on the member of that task:
   `pps_polars.session.Session`;
 - `pps-spark` for a `pyspark` task, run on Dataproc, with `pps_spark.session.Session`.
 
-The example step of the scaffold takes `session: Any`; give it the session type of its task.
+The example step of the scaffold takes `session: Any` and writes with `pathlib`, to local
+paths only: a `gs://` destination becomes a local `gs:/` folder. Give the step the session
+type of its task, and write through polars or fsspec, which accept `gs://` paths.
 
 ## Dependencies
 
@@ -43,8 +45,8 @@ The example step of the scaffold takes `session: Any`; give it the session type 
   import checks reject any other step.
 - Core imports no pyspark, delta-spark, hail or pandas. Spark code lives in `pps-spark` or
   in a member that depends on it.
-- A member run on Google Batch needs a stage in `Dockerfile` named after its folder, after
-  the existing member stages:
+- A member run on Google Batch needs a stage in `Dockerfile` named after its folder,
+  before the last, unnamed `FROM base`:
 
   ```dockerfile
   FROM base AS <name>

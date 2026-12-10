@@ -50,9 +50,10 @@ A step of `config.yaml` whose name is a step of `pps.yaml` runs that pps step. I
 `definition` holds only where it runs:
 
 - `kind: dataproc`: `cluster`;
-- `kind: batch`: any of `instance`, `service_account_email`, `service_account_scopes`,
-  `instance_resource_spec`, `max_run_duration`, `max_retry_count`, `exit_codes`. The
-  member needs its `Dockerfile` stage (`pps-subpackages`).
+- `kind: batch`: `instance_resource_spec` (required), and any of `instance`,
+  `service_account_email`, `service_account_scopes`, `max_run_duration`,
+  `max_retry_count`, `exit_codes`. The member needs its `Dockerfile` stage
+  (`pps-subpackages`).
 
 Every other step of `config.yaml` has its own definition (`main`/`args`, `index`/`job`,
 `image`/`command`).
@@ -87,7 +88,8 @@ Parsing the DAG fails, naming the DAG, the step and the rule, when:
 - `pps.yaml` contains `{{`, or `config.yaml` contains `${`;
 - a `batch` pps step runs a member with no `Dockerfile` stage.
 
-Run the checks from `orchestration/`:
+Run the checks from `orchestration/`, after `make dev-orchestration` from the repository
+root (pytest is in the `test` group):
 
 ```sh
 uv run --frozen python -c "from orchestration.dags.<dag> import dag; print(dag.dag_id, sorted(dag.task_ids))"

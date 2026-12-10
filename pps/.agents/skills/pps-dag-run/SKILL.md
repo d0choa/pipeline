@@ -35,12 +35,12 @@ pps -c ../orchestration/src/orchestration/dags/<dag>/pps.yaml -s <step> --env te
 ## Dev build
 
 A **dev version** is `<version>.dev<N>` in the member's `pyproject.toml`; its tag is
-`pps-<name>@v<version>.dev<N>.<branch>.<sha>`. From the repository root, on a pushed
-feature branch:
+`pps-<name>@v<version>.dev<N>.<branch>.<sha>`. On a feature branch:
 
-1. `cd pps && uvx uv@0.13.13 version --package pps-<name> 0.0.0.dev<N>`; commit
-   `pyproject.toml` and `uv.lock`, and push the branch.
-2. Run `make -C pps build MEMBER=<name>` and answer `y`. It pushes the tag, and the tag
+1. From `pps/`, run `uvx uv@0.13.13 version --no-sync --package pps-<name> 0.0.0.dev<N>`.
+   Commit `pyproject.toml` and `uv.lock`, and push the branch: the build refuses an
+   unpushed commit.
+2. From the repository root, run `make -C pps build MEMBER=<name>` and answer `y`. It pushes the tag, and the tag
    workflow checks the member and, for a member with a `Dockerfile` stage, publishes its
    image.
 3. Set `pps_version` of the `test` environment to `0.0.0.dev<N>.<branch>.<sha>`, as the
