@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
@@ -114,7 +115,7 @@ def test_side_effects_ema_step_parses() -> None:
     assert task['name'].split()[0] == 'ema_product_information'
     spec = EmaProductInformationSpec(**task)
     assert spec.destination == 'input/ema'
-    assert spec.max_concurrency == 8
+    assert spec.max_concurrency == 2
     assert spec.medicines_url.endswith('medicines_json-report_en.json')
     assert spec.documents_url.endswith('epar_documents_json-report_en.json')
 
@@ -170,3 +171,67 @@ def test_side_effects_ema_step_runs_and_writes_manifest(tmp_path: Path, monkeypa
     assert (tmp_path / manifest[1]['pdfPath']).read_bytes() == b'%PDF-two'
     assert not (tmp_path / manifest[2]['pdfPath']).exists()
     assert not (tmp_path / manifest[3]['pdfPath']).exists()
+
+
+class _Response:
+    def __init__(self, status: int, headers: dict[str, str] | None = None, content: bytes = b'') -> None:
+        self.status_code = status
+        self.headers = headers or {}
+        self.content = content
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise requests.HTTPError(f'{self.status_code}', response=self)  # type: ignore[arg-type]
+
+
+def _fake_requests(monkeypatch: pytest.MonkeyPatch, responses: list[_Response]) -> list[float]:
+    """Serve `responses` in order; return the list the sleeps are appended to."""
+    queue = iter(responses)
+    sleeps: list[float] = []
+    monkeypatch.setattr(ema_product_information.requests, 'get', lambda *_a, **_k: next(queue))
+    monkeypatch.setattr(ema_product_information.time, 'sleep', sleeps.append)
+    return sleeps
+
+
+def test_get_waits_the_retry_after_seconds_on_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(429, {'Retry-After': '7'}), _Response(200, content=b'%PDF')])
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'%PDF'
+    assert sleeps == [7.0]
+
+
+def test_get_waits_a_fractional_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(429, {'Retry-After': '3.035'}), _Response(200, content=b'ok')])
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'ok'
+    assert sleeps == [3.035]
+
+
+def test_get_waits_until_a_retry_after_http_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    when = datetime.now(UTC) + timedelta(seconds=30)
+    sleeps = _fake_requests(
+        monkeypatch,
+        [_Response(429, {'Retry-After': format_datetime(when, usegmt=True)}), _Response(200, content=b'ok')],
+    )
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'ok'
+    assert 25 <= sleeps[0] <= 30
+
+
+def test_get_backs_off_exponentially_without_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(503), _Response(429), _Response(200, content=b'ok')])
+    assert ema_product_information._get('https://example.org/a_en.pdf') == b'ok'
+    assert 1 <= sleeps[0] <= 2
+    assert 2 <= sleeps[1] <= 4
+
+
+def test_get_fails_at_once_on_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(404)])
+    with pytest.raises(requests.HTTPError):
+        ema_product_information._get('https://example.org/a_en.pdf')
+    assert sleeps == []
+
+
+def test_get_raises_after_exhausting_attempts_on_500(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _fake_requests(monkeypatch, [_Response(500)] * ema_product_information.ATTEMPTS)
+    with pytest.raises(requests.HTTPError):
+        ema_product_information._get('https://example.org/a_en.pdf')
+    assert len(sleeps) == ema_product_information.ATTEMPTS - 1
+    assert max(sleeps) <= ema_product_information.BACKOFF_CAP_SECONDS

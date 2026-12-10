@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import random
 import re
 import time
-from datetime import date
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any, Self
 
 import requests
@@ -14,7 +16,9 @@ from otter.task.model import Spec, Task, TaskContext
 from otter.task.task_reporter import report
 from otter.util.errors import OtterError
 
-ATTEMPTS = 3
+ATTEMPTS = 8
+BACKOFF_CAP_SECONDS = 60
+RETRY_AFTER_CAP_SECONDS = 300
 TIMEOUT_SECONDS = 120
 ENGLISH_PDF = re.compile(r'[_-]en\.pdf$')
 """EMA's English PDFs end in `_en.pdf`; some carry a `-en.pdf` variant."""
@@ -32,13 +36,13 @@ class EmaProductInformationSpec(Spec):
         - documents_url (str): The EMA EPAR documents JSON report.
         - destination (str): The folder, relative to `release_uri`, to write
             `medicines.json`, `documents.json`, `manifest.jsonl` and `pdf/` to.
-        - max_concurrency (int): Simultaneous PDF downloads.
+        - max_concurrency (int): Simultaneous PDF downloads. EMA answers 429 to bursts, so keep it low.
     """
 
     medicines_url: str
     documents_url: str
     destination: str
-    max_concurrency: int = 8
+    max_concurrency: int = 2
 
 
 def _pdf_name(ema_product_number: str) -> str:
@@ -92,18 +96,47 @@ def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, A
     return rows
 
 
+def _retry_after(value: str | None) -> float | None:
+    """Seconds to wait from a `Retry-After` header, given as seconds (EMA sends fractions) or an HTTP date."""
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        return min(max(float(value), 0.0), RETRY_AFTER_CAP_SECONDS)
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), RETRY_AFTER_CAP_SECONDS)
+
+
+def _backoff(attempt: int) -> float:
+    """Exponential delay with jitter, capped."""
+    return min(2**attempt, BACKOFF_CAP_SECONDS) * random.uniform(0.5, 1.0)
+
+
 def _get(url: str) -> bytes:
-    """GET with retries; raises the last error."""
+    """GET, retrying connection errors, 429 and 5xx with backoff; other 4xx fail at once. Raises the last error."""
     for attempt in range(1, ATTEMPTS + 1):
+        wait = None
         try:
             response = requests.get(url, timeout=TIMEOUT_SECONDS)
+            if response.status_code == requests.codes.too_many_requests or response.status_code >= 500:
+                wait = _retry_after(response.headers.get('Retry-After'))
             response.raise_for_status()
             return response.content
         except requests.RequestException as e:
-            logger.warning(f'attempt {attempt}/{ATTEMPTS} failed for {url}: {e}')
-            if attempt == ATTEMPTS:
+            status = e.response.status_code if e.response is not None else None
+            retryable = status is None or status == requests.codes.too_many_requests or status >= 500
+            if not retryable or attempt == ATTEMPTS:
                 raise
-            time.sleep(2**attempt)
+            delay = _backoff(attempt) if wait is None else wait
+            logger.warning(f'attempt {attempt}/{ATTEMPTS} failed for {url}: {e}; retrying in {delay:.1f}s')
+            time.sleep(delay)
     raise AssertionError('unreachable')
 
 
