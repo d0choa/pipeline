@@ -22,10 +22,17 @@ from google.auth import impersonated_credentials
 from otter.config.model import Config
 from pts.transformers.clinical_mira.moa.claude import read_usage
 from pts.transformers.clinical_mira.side_effects.extract import extract_units
-from pts.transformers.clinical_mira.side_effects.layers import _grounded, contexts_frame, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.layers import (
+    _grounded,
+    contexts_frame,
+    dropped_frame,
+    summary_frame,
+    units_frame,
+)
 from pts.transformers.clinical_mira.side_effects_ema import (
     SideEffectsEmaSettings,
     _product_units,
+    _products,
     read_manifest,
     stage_side_effects,
 )
@@ -83,7 +90,7 @@ def predictions(
         grouped: dict[str, list[dict]] = {}
         for row in first_contexts.filter(pl.col('emaProductNumber') == number).iter_rows(named=True):
             grouped.setdefault(row['adverseEvent'], []).append({
-                'frequency_percent': None if row['frequencyPercent'] is None else f"{row['frequencyPercent']:g}",
+                'frequency_percent': None if row['frequencyPercent'] is None else f'{row["frequencyPercent"]:g}',
                 'frequency_prefix': row['frequencyPrefix'],
                 'frequency_word': row['frequencyWord'] if category == 'contexts' else None,
             })
@@ -182,6 +189,27 @@ def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[s
     }
 
 
+def unjudged_tables(args: argparse.Namespace, config: Config, out: Path, settings) -> dict[str, pl.DataFrame]:
+    """The products, dropped, contexts and summary tables from the stored extractions, without the judge."""
+    manifest = read_manifest(str(out / 'manifest.jsonl'), config)
+    units, errors = _product_units(manifest, str(args.pdf_dir.resolve()), config)
+    distinct = list({u.unit_key: u for u in units}.values())
+    extractions = pl.concat([
+        extract_units(
+            distinct, run=run, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=None
+        )
+        for run in range(1, settings.runs + 1)
+    ])
+    frame = units_frame(units)
+    contexts = contexts_frame(extractions, frame, manifest, runs=settings.runs)
+    return {
+        'products': _products(manifest, units, extractions, errors),
+        'dropped': dropped_frame(extractions, frame, manifest),
+        'contexts': contexts,
+        'summary': summary_frame(contexts),
+    }
+
+
 def cost(work: Path) -> dict[str, dict[str, float]]:
     """Tokens and USD per record model from the batch caches in ``work``."""
     totals: dict[str, dict[str, float]] = {}
@@ -212,6 +240,9 @@ def main() -> None:
     parser.add_argument('--max-judge', type=int, default=300)
     parser.add_argument('--snapshot', default='parity', help='the staging version')
     parser.add_argument('--score-only', action='store_true')
+    parser.add_argument(
+        '--unjudged', action='store_true', help='score the stored extractions without staging or judging (no spend)'
+    )
     args = parser.parse_args()
 
     out = args.out_dir.resolve()
@@ -222,7 +253,10 @@ def main() -> None:
         store_uri=args.store_uri, snapshot=args.snapshot, max_compute=args.max_compute, max_judge=args.max_judge
     )
     published = sorted((out / 'side_effects').glob('*/summary/data.parquet'))
-    if args.score_only and published:  # the snapshot is write-once: score the one already published
+    tables = unjudged_tables(args, config, out, settings) if args.unjudged else None
+    if tables is not None:
+        stats = {k: v.height for k, v in tables.items()} | {'tag': None, 'judged': 0}
+    elif args.score_only and published:  # the snapshot is write-once: score the one already published
         stats = json.loads((published[-1].parent / 'metadata.json').read_text())['counts']
         stats['tag'] = published[-1].parents[1].name
     else:
@@ -235,11 +269,12 @@ def main() -> None:
         )
     print(json.dumps(stats, indent=1), flush=True)  # noqa: T201
 
-    snapshot = out / 'side_effects' / stats['tag']
-    summary = pl.read_parquet(snapshot / 'summary' / 'data.parquet')
-    contexts = pl.read_parquet(snapshot / 'contexts' / 'data.parquet')
-    dropped = pl.read_parquet(snapshot / 'dropped' / 'data.parquet')
-    products = pl.read_parquet(snapshot / 'products' / 'data.parquet')
+    if tables is None:
+        snapshot = out / 'side_effects' / stats['tag']
+        tables = {
+            t: pl.read_parquet(snapshot / t / 'data.parquet') for t in ('summary', 'contexts', 'dropped', 'products')
+        }
+    summary, contexts, dropped, products = (tables[t] for t in ('summary', 'contexts', 'dropped', 'products'))
     report = {'stats': stats, 'ids': ids, 'cost': cost(config.work_path), 'scores': {}, 'per_document': {}}
     for category in ('contexts', 'summary'):
         run = out / f'predictions_{category}'
@@ -261,11 +296,15 @@ def main() -> None:
     report['arms']['per_run'] = per_run_arm(args, config, out, ids, settings)
     print(json.dumps(report['arms'], indent=1))  # noqa: T201
     report['dropped_by_reason'] = dict(dropped['dropReason'].value_counts().iter_rows())
-    report['judge'] = {
-        'reason': dict(summary['judgeReason'].value_counts().iter_rows()),
-        'verdict': dict(summary['judgeVerdict'].value_counts().iter_rows()),
-        'error': summary['judgeError'].drop_nulls().to_list(),
-    }
+    report['judge'] = (
+        {
+            'reason': dict(summary['judgeReason'].value_counts().iter_rows()),
+            'verdict': dict(summary['judgeVerdict'].value_counts().iter_rows()),
+            'error': summary['judgeError'].drop_nulls().to_list(),
+        }
+        if 'judgeVerdict' in summary.columns
+        else 'not run'
+    )
     report['products'] = {
         'status': dict(products['status'].value_counts().iter_rows()),
         'units': products.select(['emaProductNumber', 'units', 'status']).rows(),
