@@ -22,7 +22,7 @@ product from about 5% to about 3%. Judge precision and page recall hold. Spend $
 | Judge weighted precision | 0.978 | 0.976 |
 | … agreed sample (n) | 0.987 (616, separate run) | 0.989 (90) |
 | … prose-only agreed rows (n) | not measured | **0.900 (90)** |
-| … disagreements (n) | 0.938 (600) | 0.920 (523) |
+| … disagreements (n) | 0.938 (600) | 0.917 (471 rows, 422 requests) |
 | Page recall, micro / macro (300 units) | 0.971 / 0.961 | 0.971 / 0.962 |
 | Summary frequencyCategory filled | 0.846 | **0.888** |
 | Contexts frequencyPercent filled | 0.291 | 0.305 |
@@ -33,6 +33,11 @@ product from about 5% to about 3%. Judge precision and page recall hold. Spend $
 | … ADRs missed | few | ~18 (plus ~160 footnote-listed manifestations, 150 in Yescarta) |
 | Claude spend, run (Haiku / Sonnet) | $7.10 (3.66 / 3.44) | $6.80 (3.15 / 3.65) |
 | Cost per extracted product | $0.072 | $0.069 |
+
+The summary of this snapshot carries 52 duplicate rows (7,309 distinct): the judge result was joined back on the
+event label, and 90 events were split into two keys when one run gave a canonical term and another did not. The
+disagreement row above counts each event once; with the duplicates it read 0.920 (523). Fixed in code after the rerun
+(fill a missing canonical term within the event, join on the event key).
 
 The judge's agreed-sample precision in plan 2a came from a separate run of 616 rows (ruling R3 of plan 2a); in plan 2b
 the judge reserved 30% of its 600-row cap for it (90 sample, 90 prose-only), so the agreed rows are judged inside the
@@ -58,18 +63,23 @@ Recall judge: 216 missed events in 55 of 300 units (plan 2a 185 in 64); $1.22.
 
 Manifestations and grouping phrases are extracted and tagged. Readers: all 37 manifestation and 6 grouping rows in
 batch B are genuine. Two faults:
-- the summary takes `eventRole` and `parentEvent` from different contexts, so ~40 rows read `reaction` with a parent;
+- the summary takes `eventRole` and `parentEvent` from different contexts, so rows read `reaction` with a parent:
+  ~40 in the 20 read products, 221 across the snapshot. Fixed in code after the rerun (the parent is kept only on
+  `manifestation` rows, and a context takes role and parent from one run);
 - footnote lists ("X includes A, B, C") are not read as manifestations (Yescarta ~150 terms, Filgrastim, Pavblu).
 
 ## What to fix before the full run
 
-1. Summary: set `parentEvent` only when `manifestation` wins; key duplicates on a casefolded, footnote- and
-   parenthetical-stripped term; split frequencies by population or regimen instead of picking one.
-2. Grounding: remove soft hyphens (U+00AD, U+FFFE) and join `-\n` before matching; accept an abbreviation defined on the
-   page.
+1. Summary: ~~set `parentEvent` only when `manifestation` wins~~ (done after the rerun); key duplicates on a
+   casefolded, footnote- and parenthetical-stripped term; split frequencies by population or regimen instead of
+   picking one.
+2. Grounding: soft hyphens (U+00AD) and `-\n` are already removed before matching, and abbreviations defined on the
+   page are already accepted (Task 3); only U+FFFE is new (stripped from pdfium's text, not in `normalise`). Pin each
+   remaining drop (Filgrastim, Capecitabine, CRS, ONJ) to a failing `ground()` call before planning work on it.
 3. Prompt: read "X includes A, B, C" footnotes as manifestations; drop class-effect blocks the label attributes to the
    class (Afstyla, 18 rows); parse "<1" as an upper bound, not 1%.
-4. PDFs pdfminer cannot open (2 of 137 in the OnSIDES set): fall back to pypdfium2 text.
+4. ~~PDFs pdfminer cannot open (2 of 137 in the OnSIDES set): fall back to pypdfium2 text.~~ Done after the rerun:
+   such a PDF is read through pdfium's rewrite of it.
 
 ## Full-run projection
 
