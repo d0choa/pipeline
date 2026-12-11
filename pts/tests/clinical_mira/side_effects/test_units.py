@@ -11,6 +11,7 @@ from pts.transformers.clinical_mira.side_effects.units import (
     distinct_sections,
     find_sections,
     locate_sections,
+    near_duplicate,
     normalise,
 )
 
@@ -79,7 +80,9 @@ def test_units_pdf_without_section():
 def test_distinct_sections_two_smpcs():
     sections = find_sections(read('two_smpcs.pdf'))
     assert [s.smpc_index for s in sections] == [1, 2]
-    assert len(distinct_sections(sections + sections)) == 2
+    # the Xarelto strengths share one 4.8 text (Jaccard 0.96), so they merge; different products do not
+    assert distinct_sections(sections + sections) == sections[:1]
+    assert len(distinct_sections(sections[:1] + find_sections(read('vaxchora_4_8.pdf')))) == 2
 
 
 def test_distinct_sections_drops_repeats():
@@ -112,13 +115,56 @@ def test_section_without_end_is_truncated():
         (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
         (0, 60.0, 'Drug A'),
         (0, 300.0, '4.8 Undesirable effects'),
-        *[(page, 100.0, 'text') for page in range(1, 20)],
+        *[(page, 100.0, 'text') for page in range(1, 50)],
     ]
     [located] = locate_sections(lines)
-    assert len(located.pages) == MAX_SECTION_PAGES == 15
+    assert len(located.pages) == MAX_SECTION_PAGES == 40
     assert located.truncated
     assert located.pages[0] == (0, 300.0, None)
-    assert located.pages[-1] == (14, None, None)
+    assert located.pages[-1] == (39, None, None)
+
+
+def test_section_ends_at_section_5():
+    # 4.9 missing: section 5 closes the section, also when its heading is split over two lines
+    headings = [
+        [(1, 200.0, '5. PHARMACOLOGICAL PROPERTIES')],
+        [(1, 200.0, '5.'), (1, 210.0, 'Pharmacological properties')],
+    ]
+    for heading in headings:
+        lines = [
+            (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+            (0, 60.0, 'Drug A'),
+            (0, 300.0, '4.8 Undesirable effects'),
+            (1, 100.0, 'rash'),
+            *heading,
+            (1, 300.0, '5.1 Pharmacodynamic properties'),
+        ]
+        assert locate_sections(lines) == [Located(1, 'Drug A', [(0, 300.0, None), (1, None, 200.0)])]
+
+
+def test_find_sections_ends_at_section_5():
+    [section] = find_sections(read('no_4_9.pdf'))
+    assert not section.truncated
+    assert [page for page, _ in section.pages] == [0, 1]
+    assert 'Common: rash' in section.text
+    assert 'PHARMACOLOGICAL' not in section.text
+
+
+def test_near_duplicate():
+    words = [f'w{i % 97}x{i}' for i in range(300)]
+    text = ' '.join(words)
+    assert near_duplicate(text, text)
+    assert near_duplicate(text, ' '.join(['Olanzapine Glenmark 5 mg tablets', *words[5:]]))  # one header line differs
+    assert not near_duplicate(text, ' '.join(f'v{i}y{i * 7}' for i in range(300)))
+    assert not near_duplicate('', text)
+
+
+def test_distinct_sections_drops_near_duplicates():
+    sections = find_sections(read('near_duplicate_smpcs.pdf'))
+    assert len(sections) == 2
+    assert sections[0].text != sections[1].text
+    assert distinct_sections(sections) == [sections[0]]
+    assert len(build_units(read('near_duplicate_smpcs.pdf'), 'EMEA/H/C/001086')) == len(sections[0].pages)
 
 
 def test_section_with_end_is_not_truncated():

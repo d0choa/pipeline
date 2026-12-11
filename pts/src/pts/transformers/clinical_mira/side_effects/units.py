@@ -16,13 +16,15 @@ import pypdfium2 as pdfium
 from loguru import logger
 
 UNIT_RENDER_VERSION = 1
-# a section longer than this lost its 4.9 heading: keep its first pages only
-MAX_SECTION_PAGES = 15
+# a section longer than this lost its end heading: keep its first pages only
+MAX_SECTION_PAGES = 40
+NEAR_DUPLICATE_THRESHOLD = 0.90  # word 5-gram Jaccard; one changed header line in 300 words gives ~0.92
+SHINGLE_WORDS = 5
 MIN_BOX_HEIGHT = 1.0  # points
 
 SMPC_START = re.compile(r'^1\.\s+NAME OF THE MEDICINAL PRODUCT', re.IGNORECASE)
 SECTION_START = re.compile(r'^4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
-SECTION_END = re.compile(r'^4\.9\.?\s+Overdos', re.IGNORECASE)
+SECTION_END = re.compile(r'^(4\.9\.?\s+Overdos|5\.?\s+PHARMACOLOGICAL\s+PROPERTIES)', re.IGNORECASE)
 
 type Line = tuple[int, float, str]  # page index, top in points from the page top, text
 type Box = tuple[float, float, float, float]  # left, bottom, right, top in PDF points
@@ -69,7 +71,7 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
     """Find each SmPC's 4.8 in text lines ordered by page and top.
 
     A heading's number and title can be separate lines, so each line is also tried joined to
-    the next one on its page. A section ends at 4.9 or where the next SmPC starts.
+    the next one on its page. A section ends at 4.9, at section 5 or where the next SmPC starts.
     """
 
     def heading(pattern: re.Pattern[str], i: int) -> bool:
@@ -93,7 +95,7 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
                 current.pages.append((page, None, bottom))
         if len(current.pages) > MAX_SECTION_PAGES:
             logger.warning(
-                f'SmPC {smpc_index} ({smpc_name}): no 4.9 within {MAX_SECTION_PAGES} pages of its 4.8; truncated'
+                f'SmPC {smpc_index} ({smpc_name}): no 4.9 or 5. within {MAX_SECTION_PAGES} pages of its 4.8; truncated'
             )
             kept = current.pages[:MAX_SECTION_PAGES]
             kept[-1] = (kept[-1][0], kept[-1][1], None)
@@ -162,13 +164,23 @@ def find_sections(pdf: bytes) -> list[Section]:
     return sections
 
 
+def _shingles(text: str) -> set[tuple[str, ...]]:
+    words = text.split()
+    return {tuple(words[i : i + SHINGLE_WORDS]) for i in range(len(words) - SHINGLE_WORDS + 1)}
+
+
+def near_duplicate(a: str, b: str, threshold: float = NEAR_DUPLICATE_THRESHOLD) -> bool:
+    """Whether the word 5-gram Jaccard similarity of two texts reaches ``threshold``."""
+    first, second = _shingles(a), _shingles(b)
+    union = first | second
+    return bool(union) and len(first & second) / len(union) >= threshold
+
+
 def distinct_sections(sections: list[Section]) -> list[Section]:
-    """Drop sections whose text equals an earlier one's (SmPCs repeated in one PDF)."""
-    seen: set[str] = set()
-    distinct = []
+    """Drop sections that duplicate an earlier kept one: equal text, or near-equal (formulations of one SmPC)."""
+    distinct: list[Section] = []
     for section in sections:
-        if section.text not in seen:
-            seen.add(section.text)
+        if not any(section.text == kept.text or near_duplicate(section.text, kept.text) for kept in distinct):
             distinct.append(section)
     return distinct
 

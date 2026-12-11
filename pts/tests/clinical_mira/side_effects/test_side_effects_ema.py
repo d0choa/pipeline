@@ -99,7 +99,7 @@ def _manifest_row(number: str, pdf: str, status: str = 'downloaded') -> dict:
 
 
 ROWS = [
-    _manifest_row('EMEA/H/C/000002', 'two_smpcs.pdf'),
+    _manifest_row('EMEA/H/C/000002', 'two_smpcs.pdf'),  # two Xarelto strengths with one 4.8 text: 5 units
     _manifest_row('EMEA/H/C/000001', 'vaxchora_4_8.pdf'),
     _manifest_row('EMEA/H/C/000003', 'no_section.pdf'),
     _manifest_row('EMEA/H/C/000004', 'missing.pdf', status='failed'),
@@ -183,7 +183,7 @@ def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
         'EMEA/H/C/000004',
     ]
     assert products['status'].to_list() == ['extracted', 'extracted', 'no_section', 'failed']
-    assert products['units'].to_list() == [2, 10, 0, 0]
+    assert products['units'].to_list() == [2, 5, 0, 0]
     assert products['error'].to_list() == [None, None, None, 'download: failed']
 
     for table, frame in frames.items():
@@ -276,7 +276,7 @@ def test_duplicate_product_in_the_manifest_fails(tmp_path: Path) -> None:
 def test_max_compute_aborts_before_any_batch(tmp_path: Path) -> None:
     batches = FakeBatches()
 
-    with pytest.raises(ComputeTooLarge, match='36'):
+    with pytest.raises(ComputeTooLarge, match='21'):
         _stage(tmp_path, batches, max_compute=10)
     assert batches.created == []
 
@@ -339,14 +339,14 @@ def test_retry_is_one_shot_and_cached(tmp_path: Path) -> None:
 
     stats = _stage(tmp_path, batches)
 
-    assert stats['retried'] == 12
+    assert stats['retried'] == 7
     extraction_batches = [batches.created[n - 1] for n in batches.extraction_batches]
     assert len(extraction_batches) == 4
-    assert len(extraction_batches[3]) == 12
+    assert len(extraction_batches[3]) == 7
     assert all(r['custom_id'] != extraction_batches[0][0]['custom_id'] for r in extraction_batches[3])
     root = tmp_path / 'side_effects' / stats['tag']
     metadata = json.loads((root / 'summary' / 'metadata.json').read_text())
-    assert metadata['counts']['retried'] == 12
+    assert metadata['counts']['retried'] == 7
     contexts = pl.read_parquet(root / 'contexts' / 'data.parquet')
     assert contexts.height > 0
     assert (contexts['agreement'] == 1.0).all()
@@ -355,7 +355,7 @@ def test_retry_is_one_shot_and_cached(tmp_path: Path) -> None:
     again = _stage(tmp_path, batches)
 
     assert len(batches.created) == created
-    assert again['retried'] == 12
+    assert again['retried'] == 7
     assert again['published'] is False
 
 
@@ -365,7 +365,7 @@ def test_retry_that_is_still_unquoted_is_kept_without_a_third_attempt(tmp_path: 
 
     stats = _stage(tmp_path, batches)
 
-    assert stats['retried'] == 12
+    assert stats['retried'] == 7
     assert len(batches.extraction_batches) == 4
     created = len(batches.created)
     _stage(tmp_path, batches)
@@ -378,7 +378,7 @@ def test_retry_over_max_compute_is_skipped_with_a_warning(tmp_path: Path) -> Non
     sink = module.logger.add(messages.append, level='WARNING')
 
     try:
-        stats = _stage(tmp_path, batches, max_compute=36)
+        stats = _stage(tmp_path, batches, max_compute=21)
     finally:
         module.logger.remove(sink)
 
