@@ -227,20 +227,56 @@ def contexts_frame(
     )
 
 
+_NOT_KNOWN = _BAND_RANK['not known']
+_PERCENT_BANDS = ((10.0, 'very common'), (1.0, 'common'), (0.1, 'uncommon'), (0.01, 'rare'))
+
+
+def _word_rank() -> pl.Expr:
+    """Rank of the band a frequency word states; the unknown spellings are ``not known``."""
+    word = pl.col('frequencyWord').str.strip_chars().str.to_lowercase()
+    return (
+        pl
+        .when(word.is_in(['unknown', 'not known']) | word.str.contains('cannot be estimated'))
+        .then(pl.lit(_NOT_KNOWN))
+        .otherwise(word.replace_strict(_BAND_RANK, default=None, return_dtype=pl.Int64))
+    )
+
+
+def _percent_rank(percent: pl.Expr) -> pl.Expr:
+    """Rank of the band a percentage falls in."""
+    chain = (
+        pl
+        .when(percent.is_null())
+        .then(pl.lit(None, dtype=pl.Int64))
+        .when(percent >= _PERCENT_BANDS[0][0])
+        .then(pl.lit(_BAND_RANK[_PERCENT_BANDS[0][1]]))
+    )
+    for threshold, band in _PERCENT_BANDS[1:]:
+        chain = chain.when(percent >= threshold).then(pl.lit(_BAND_RANK[band]))
+    return chain.otherwise(pl.lit(_BAND_RANK['very rare'])).cast(pl.Int64)
+
+
 def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     """One row per product and event stated as observed in at least one context.
 
-    ``frequencyCategory`` is the highest band among the stated frequency words (never derived from a percentage);
-    ``categoryVariesBySmpc`` flags SmPCs of the product stating different bands. ``agreement`` is the contexts'
-    ``eventAgreement``; ``unitKeys`` are the sorted keys of the units the observed contexts come from; ``evidenceQuote``
-    comes from the context with the highest ``agreement``.
+    ``frequencyCategory`` is the highest band among the stated frequency words of the main contexts (no population
+    and no comparator), else among all contexts' words; ``not known`` when every context is post-marketing without a
+    percentage; else derived from the highest percentage of the contexts without a comparator.
+    ``frequencyCategorySource`` is ``stated`` or ``derived``. ``categoryVariesBySmpc`` flags SmPCs of the product
+    stating different bands, ``categoryVariesByPopulation`` more than one stated band overall. ``tableContext`` flags
+    a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are the sorted keys of
+    the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement`` context with the
+    category (or its percentage), else the highest-``agreement`` context.
     """
+    no_comparator = pl.col('treatmentDescription').is_null()
     observed = (
         contexts
         .filter(pl.col('assertion') == 'observed')
         .with_columns(
             eventKey=_event_key(),
-            rank=pl.col('frequencyWord').str.strip_chars().str.to_lowercase().replace_strict(_BAND_RANK, default=None),
+            rank=_word_rank(),
+            derivable=pl.when(no_comparator).then(pl.col('frequencyPercent')),
+            main=no_comparator & pl.col('patientPopulation').is_null(),
         )
         .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
         .sort('agreement', descending=True, maintain_order=True)
@@ -249,27 +285,46 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     varies = per_smpc.group_by('emaProductNumber', 'eventKey').agg(
         (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesBySmpc')
     )
+    stated = pl.coalesce(pl.col('rank').filter(pl.col('main')).min(), pl.col('rank').min())
+    postmarketing = (pl.col('source') == 'postmarketing').all() & pl.col('frequencyPercent').is_null().all()
+    top_percent = pl.col('derivable').max()
     return (
         observed
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
             pl.col('adverseEvent').map_elements(display_term, return_dtype=pl.String).mode().sort().first(),
             pl.col('termCanonical').drop_nulls().first(),
-            pl.col('rank').min().alias('rank'),
+            stated.alias('statedRank'),
+            pl.when(postmarketing).then(pl.lit(_NOT_KNOWN)).alias('postmarketingRank'),
+            _percent_rank(top_percent).alias('derivedRank'),
+            (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesByPopulation'),
+            pl.col('tableLocation').is_not_null().any().alias('tableContext'),
             pl.col('eventAgreement').max().alias('agreement'),
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
             pl.col('unitKeys').explode().unique().sort().alias('unitKeys'),
-            pl.col('evidenceQuote').first(),
+            pl.coalesce(
+                pl.col('evidenceQuote').filter(pl.col('rank') == stated).first(),
+                pl.col('evidenceQuote').filter(pl.col('derivable') == top_percent).first(),
+                pl.col('evidenceQuote').first(),
+            ).alias('evidenceQuote'),
             pl.col('documentUrl').first(),
             pl.col('documentDate').first(),
         )
         .join(varies, on=['emaProductNumber', 'eventKey'], how='left')
         .with_columns(
+            rank=pl.coalesce('statedRank', 'postmarketingRank', 'derivedRank'),
+            frequencyCategorySource=pl
+            .when(pl.col('statedRank').is_not_null() | pl.col('postmarketingRank').is_not_null())
+            .then(pl.lit('stated'))
+            .when(pl.col('derivedRank').is_not_null())
+            .then(pl.lit('derived')),
+            confidence=pl.lit(None, dtype=pl.Float64),
+        )
+        .with_columns(
             frequencyCategory=pl.col('rank').replace_strict(
                 dict(enumerate(BANDS)), default=None, return_dtype=pl.String
             ),
-            confidence=pl.lit(None, dtype=pl.Float64),
         )
         .sort('emaProductNumber', 'adverseEvent', 'eventKey')
         .select(
@@ -286,5 +341,8 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             'documentUrl',
             'documentDate',
             'confidence',
+            'frequencyCategorySource',
+            'categoryVariesByPopulation',
+            'tableContext',
         )
     )

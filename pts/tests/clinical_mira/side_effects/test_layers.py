@@ -152,6 +152,10 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'assertion': 'observed',
         'frequencyWord': None,
         'frequencyPercent': None,
+        'patientPopulation': None,
+        'treatmentDescription': None,
+        'tableLocation': None,
+        'source': 'unspecified',
         'evidenceQuote': f'quote {smpc}',
         'agreement': 1.0,
         'eventAgreement': 1.0,
@@ -165,7 +169,14 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
 def frame(rows: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(
         rows,
-        schema_overrides={'frequencyWord': pl.String, 'frequencyPercent': pl.Float64, 'termCanonical': pl.String},
+        schema_overrides={
+            'frequencyWord': pl.String,
+            'frequencyPercent': pl.Float64,
+            'termCanonical': pl.String,
+            'patientPopulation': pl.String,
+            'treatmentDescription': pl.String,
+            'tableLocation': pl.String,
+        },
     )
 
 
@@ -184,9 +195,56 @@ def test_summary_same_band_in_every_smpc_does_not_vary():
     assert row['categoryVariesBySmpc'] is False
 
 
-def test_summary_no_category_from_percent():
-    summary = summary_frame(frame([ctx('1', frequencyPercent=12.0)]))
-    assert summary['frequencyCategory'][0] is None and summary['categoryVariesBySmpc'][0] is False
+def test_summary_category_from_main_population():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', patientPopulation='paediatric patients'),
+            ctx('2', frequencyWord='uncommon'),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'uncommon' and row['frequencyCategorySource'] == 'stated'
+    assert row['categoryVariesByPopulation'] is True
+
+
+@pytest.mark.parametrize(
+    ('percent', 'band'),
+    [(12.0, 'very common'), (4.2, 'common'), (0.5, 'uncommon'), (0.05, 'rare'), (0.005, 'very rare')],
+)
+def test_summary_derived_category_from_percent(percent, band):
+    row = summary_frame(frame([ctx('1', frequencyPercent=percent)])).row(0, named=True)
+    assert row['frequencyCategory'] == band and row['frequencyCategorySource'] == 'derived'
+    assert row['categoryVariesBySmpc'] is False and row['categoryVariesByPopulation'] is False
+
+
+def test_summary_derived_category_ignores_comparator():
+    row = summary_frame(frame([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')])).row(0, named=True)
+    assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
+
+
+@pytest.mark.parametrize('word', ['Unknown', 'Not known', 'frequency cannot be estimated from the available data'])
+def test_summary_unknown_word_is_not_known(word):
+    row = summary_frame(frame([ctx('1', frequencyWord=word)])).row(0, named=True)
+    assert row['frequencyCategory'] == 'not known' and row['frequencyCategorySource'] == 'stated'
+
+
+def test_summary_postmarketing_without_frequency_is_not_known():
+    row = summary_frame(frame([ctx('1', source='postmarketing')])).row(0, named=True)
+    assert row['frequencyCategory'] == 'not known' and row['frequencyCategorySource'] == 'stated'
+
+
+def test_summary_quote_from_the_category_context():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', evidenceQuote='grade 3 or fatal', agreement=1.0),
+            ctx('2', frequencyWord='very common', evidenceQuote='the main quote', agreement=0.5),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'very common' and row['evidenceQuote'] == 'the main quote'
+
+
+def test_summary_table_context_flag():
+    assert summary_frame(frame([ctx('1', tableLocation='Table 2')]))['tableContext'][0] is True
+    assert summary_frame(frame([ctx('1')]))['tableContext'][0] is False
 
 
 def test_summary_excludes_non_observed():
