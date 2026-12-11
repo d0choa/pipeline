@@ -345,12 +345,13 @@ def stage_side_effects(
         client=client,
         model=params['judge_model'],
     )
+    # keyed on the merge key: two keys of a product can share a display label
     summary = summary.join(
-        judged.select('emaProductNumber', 'adverseEvent', *JUDGE_COLUMNS),
-        on=['emaProductNumber', 'adverseEvent'],
+        judged.select('emaProductNumber', 'eventKey', *JUDGE_COLUMNS),
+        on=['emaProductNumber', 'eventKey'],
         how='left',
         maintain_order='left',
-    )
+    ).drop('eventKey')
     products = _products(manifest, units, extractions, pdf_errors)
 
     statuses = products['status'].value_counts()

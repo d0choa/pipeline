@@ -385,3 +385,34 @@ def test_retry_over_max_compute_is_skipped_with_a_warning(tmp_path: Path) -> Non
     assert stats['retried'] == 0
     assert len(batches.extraction_batches) == 3
     assert any('max_compute' in m for m in messages)
+
+
+def _canonical(term: str | None) -> dict:
+    return {'adverse_events': [{**EXTRACTION['adverse_events'][0], 'term_canonical': term}]}
+
+
+def _published_summary(tmp_path: Path, stats: dict[str, Any]) -> tuple[pl.DataFrame, dict]:
+    root = tmp_path / 'side_effects' / stats['tag'] / 'summary'
+    return pl.read_parquet(root / 'data.parquet'), json.loads((root / 'metadata.json').read_text())
+
+
+def test_canonical_term_in_one_run_keeps_one_summary_row_per_event(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(by_extraction_batch={1: _canonical('Headache')}))
+
+    summary, metadata = _published_summary(tmp_path, stats)
+    assert summary.height == summary.select('emaProductNumber', 'adverseEvent').n_unique()
+    assert (summary['agreement'] == 1.0).all()
+    assert metadata['counts']['summary'] == summary.height
+
+
+def test_judge_join_is_one_to_one_when_runs_name_different_canonical_terms(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _canonical('Cephalalgia'), 2: _canonical('Head pain')})
+
+    stats = _stage(tmp_path, batches)
+
+    summary, metadata = _published_summary(tmp_path, stats)
+    assert 'eventKey' not in summary.columns
+    assert not summary.is_duplicated().any()
+    assert summary.height == 2 * 2  # two products, two canonical keys each (run 3 takes the first of the modes)
+    assert metadata['counts']['summary'] == summary.height
+    assert summary['judgeVerdict'].drop_nulls().len() == metadata['counts']['judged']
