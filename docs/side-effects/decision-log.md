@@ -178,3 +178,14 @@ precision, a recall check, EFO exact match), so prompt and system changes are ma
 before the full run. The full download already in `gs://side_effects_staging/ema/2026-12-10`
 is reused; the full run's extraction was stopped before any spend. Budget for the sample and
 its evaluation: $20. Plan: `plans/2026-12-10-plan-2a-ema-sample-evaluation.md`.
+
+## D25 — Fix the sample's failure patterns before the full run
+
+2026-12-11 · David · The sample (D24) measured recall at about 0.97 per page and 0.99 per
+product, but only about 0.81 of rows correct and unique when read against the PDFs (13%
+duplicate labels, 5% non-ADR rows the runs agree on), and the judge cap left agreed rows
+unjudged. Plan 2b makes nine changes (term normalisation, prompt v3, grounding, frequency
+rules, page retry, judge reserve and `prose_only`, section-5 end, effort setting), checks
+prompt v3 on the 12 gold labels, and reruns the same 100 products to compare. Budget $20.
+Plan: `plans/2026-12-11-plan-2b-sample-fixes.md`; findings:
+`research/2026-12-10-sample-evaluation.md`.
