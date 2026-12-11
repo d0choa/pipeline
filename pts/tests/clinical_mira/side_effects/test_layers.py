@@ -223,6 +223,28 @@ def test_summary_groups_spellings_and_picks_most_common():
     assert summary['pages'][0].to_list() == [1, 2, 3]
 
 
+def test_summary_merges_marker_variants_and_agreement_after_merge():
+    quote = 'Abdominal pain was reported as common'
+    page = f'{quote}. Headache was uncommon.'
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [event('Abdominal pain*', quote, 'common')]),
+            row('key-1-3', 2, [event('Abdominal pain', quote, 'common')]),
+            row('key-1-3', 3, [event('Abdominal pain', quote, 'common')]),
+        ],
+        [unit(text=page)],
+    )
+    summary = summary_frame(contexts)
+    assert summary.height == 1
+    assert summary['adverseEvent'][0] == 'Abdominal pain'
+    assert summary['agreement'][0] == 1.0
+
+
+def test_summary_keys_on_term_canonical():
+    contexts = frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Fever', termCanonical='Pyrexia')])
+    assert summary_frame(contexts).height == 1
+
+
 def test_summary_term_canonical_first_stated():
     contexts = frame([ctx('1'), ctx('2', termCanonical='Nausea')])
     assert summary_frame(contexts)['termCanonical'][0] == 'Nausea'

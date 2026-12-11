@@ -2,7 +2,8 @@
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise
+from pts.transformers.clinical_mira.side_effects.grounding import ground
+from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 BANDS = ('very common', 'common', 'uncommon', 'rare', 'very rare', 'not known')
@@ -83,8 +84,9 @@ def units_frame(units: list[Unit]) -> pl.DataFrame:
     )
 
 
-def _event_key(column: str) -> pl.Expr:
-    return pl.col(column).map_elements(normalise, return_dtype=pl.String, skip_nulls=True)
+def _event_key() -> pl.Expr:
+    """The merge key of the canonical term, or of the stated one when there is none."""
+    return pl.coalesce('termCanonical', 'adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
 
 
 def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
@@ -146,7 +148,7 @@ def contexts_frame(
     grounded = (
         grounded_all
         .filter(pl.col('dropReason').is_null())
-        .with_columns(eventKey=_event_key('adverseEvent'))
+        .with_columns(eventKey=_event_key())
         .with_columns(
             pl.col(c).str.strip_chars().str.to_lowercase().fill_null('').alias(f'{c}Key')
             for c in (
@@ -214,7 +216,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
         contexts
         .filter(pl.col('assertion') == 'observed')
         .with_columns(
-            eventKey=_event_key('adverseEvent'),
+            eventKey=_event_key(),
             rank=pl.col('frequencyWord').str.strip_chars().str.to_lowercase().replace_strict(_BAND_RANK, default=None),
         )
         .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
@@ -228,7 +230,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
         observed
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
-            pl.col('adverseEvent').mode().sort().first(),
+            pl.col('adverseEvent').map_elements(display_term, return_dtype=pl.String).mode().sort().first(),
             pl.col('termCanonical').drop_nulls().first(),
             pl.col('rank').min().alias('rank'),
             pl.col('eventAgreement').max().alias('agreement'),
