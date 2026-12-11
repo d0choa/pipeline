@@ -34,6 +34,8 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'parity'))
 from run_parity import GOLD_SMPC, client, cost, unjudged_tables  # noqa: E402
 from score_onsides import (  # noqa: E402
+    RULES,
+    SHIFTED,
     annotated_events,
     clean_annotations,
     load_vocabulary,
@@ -92,7 +94,7 @@ def roles_by_product(contexts: pl.DataFrame) -> dict[str, dict[str, set[str]]]:
 
 
 def clean_rows(rows: list[dict]) -> tuple[list[dict], Counter]:
-    """The rows with cleaned annotations, and how many annotations each rule dropped over all rows."""
+    """The rows with cleaned annotations, and how many annotations each rule dropped (or read shifted) over all rows."""
     cleaned, dropped = [], Counter()
     for row in rows:
         kept, counts = clean_annotations(row['adverse_events'], row.get('section_text'))
@@ -243,7 +245,8 @@ def main() -> None:
     report['annotations'] = {
         'raw': sum(len(r['adverse_events']) for r in rows),
         'clean': sum(len(r['adverse_events']) for r in cleaned),
-        'dropped_by_rule': dict(dropped),
+        'dropped_by_rule': {rule: dropped[rule] for rule in RULES if dropped[rule]},
+        'shifted_mention': dropped[SHIFTED],
     }
     print(json.dumps(report['annotations']), flush=True)  # noqa: T201
     per_run = per_run_contexts(args, config, out, settings)

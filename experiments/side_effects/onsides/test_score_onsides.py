@@ -146,3 +146,53 @@ def test_clean_keeps_a_mention_that_is_its_name_without_nos() -> None:
     kept, dropped = clean_annotations([_ann('abdominal pain', 'Abdominal pain NOS', 0)], 'abdominal pain')
     assert len(kept) == 1
     assert not dropped
+
+
+def _at(text: str, mention: str, name: str, anchor: str) -> list:
+    return [mention, name, 1.0, NAN, NAN, text.index(anchor), len(mention)]
+
+
+def test_whole_word_keeps_plurals_verb_endings_and_footnote_markers() -> None:
+    # section texts from Afinitor and Actraphane
+    text = (
+        'pneumonia, alanine aminotransferase (alt) increased, aspartate\n'
+        'haemorrhage b, hypertension , lymphoedemag \n'
+        'common  dry skin, nail disorders, mild alopecia\n'
+        'generalised hypersensitivity reactions (including\n'
+        'reporting of suspected adverse reactions'
+    )
+    annotations = [
+        _at(text, 'alanine aminotransferase (alt) increase', 'alanine aminotransferase increased', 'alanine'),
+        _at(text, 'lymphoedema', 'lymphoedema', 'lymphoedema'),
+        _at(text, 'nail disorder', 'Nail disorder', 'nail'),
+        _at(text, 'hypersensitivity reaction', 'Hypersensitivity reaction', 'hypersensitivity'),
+        _at(text, 'spect', 'SPECT', 'spect'),  # inside "suspected"
+    ]
+    kept, dropped = clean_annotations(annotations, text)
+    assert [k[0] for k in kept] == [
+        'alanine aminotransferase (alt) increase',
+        'lymphoedema',
+        'nail disorder',
+        'hypersensitivity reaction',
+    ]
+    assert dict(dropped) == {'not_whole_word': 1}
+
+
+def test_whole_word_drops_a_longer_word_on_the_right() -> None:
+    text = 'rashes, rashness, rashing'
+    kept, dropped = clean_annotations([_at(text, 'rash', 'rash', 'rashn'), _at(text, 'rash', 'rash', 'rashi')], text)
+    assert not kept
+    assert dict(dropped) == {'not_whole_word': 2}
+    assert clean_annotations([_at(text, 'rash', 'rash', 'rashes')], text)[0]
+
+
+def test_shifted_mentions_are_read_as_their_name() -> None:
+    # Zirabev: OnSIDES stores slices shifted left of the word
+    text = 'table 2 also includes adverse reactions which are\nproteinuria (see section 4.4)'
+    offset = text.index('proteinuria') + 2
+    shifted = ['oteinuria (', 'proteinuria', 1.0, NAN, NAN, offset, 11]
+    no_name = ['verse reactions ', NAN, NAN, NAN, NAN, text.index('verse'), 16]
+    kept, counts = clean_annotations([shifted, no_name], text)
+    assert [k[0] for k in kept] == ['proteinuria']
+    assert dict(counts) == {'shifted_mention': 1, 'generic_or_heading': 1}  # "adverse reactions" once widened
+    assert [e.key for e in annotated_events(kept)] == ['proteinuria']

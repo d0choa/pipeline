@@ -118,6 +118,10 @@ def _canonical(text: object) -> frozenset[str]:
 
 _GENERIC = frozenset(_canonical(t) for t in GENERIC_TERMS)
 RULES = ('not_whole_word', 'part_of_longer_name', 'generic_or_heading')
+SHIFTED = 'shifted_mention'
+# After a mention: nothing, a plural or verb ending, or one letter (a footnote marker as in "lymphoedemag").
+_WORD_END = re.compile(r'(?:es|ed|[^\W\d_])?(?![^\W\d_])')
+_WORD_EDGES = re.compile(r'^\w(?:.*\w)?$', re.DOTALL)
 
 
 def _rule(annotation: list, section_text: str | None) -> str | None:
@@ -126,9 +130,7 @@ def _rule(annotation: list, section_text: str | None) -> str | None:
     offset, length = annotation[5], annotation[6]
     if section_text is not None:
         start, end = int(offset), int(offset) + int(length)
-        before = section_text[start - 1] if start > 0 else ' '
-        after = section_text[end] if end < len(section_text) else ' '
-        if before.isalnum() or after.isalnum():
+        if (start > 0 and section_text[start - 1].isalpha()) or not _WORD_END.match(section_text, end):
             return 'not_whole_word'
     name = ' '.join(w for w in (normalise(llt_name) or normalise(pt_name)).split() if w != 'nos')  # "x NOS" is x
     short = normalise(mention)
@@ -139,16 +141,48 @@ def _rule(annotation: list, section_text: str | None) -> str | None:
     return None
 
 
+def _unshift(annotation: list, section_text: str | None) -> list:
+    """``annotation`` with its mention read as its MedDRA name (LLT, else PT).
+
+    With no name, the mention is widened to whole words in ``section_text`` ("verse reactions " to "adverse reactions").
+    """
+    mention, llt_name, _llt_id, pt_name, *_ = annotation
+    name = next((n.strip() for n in (llt_name, pt_name) if isinstance(n, str) and n.strip()), None)
+    if name is None and section_text is not None:
+        start, end = int(annotation[5]), int(annotation[5]) + int(annotation[6])
+        while start < end and not section_text[start].isalnum():
+            start += 1
+        while end > start and not section_text[end - 1].isalnum():
+            end -= 1
+        while start > 0 and section_text[start - 1].isalnum():
+            start -= 1
+        while end < len(section_text) and section_text[end].isalnum():
+            end += 1
+        name = section_text[start:end]
+    return [name or mention, *annotation[1:]]
+
+
 def clean_annotations(adverse_events: list[list], section_text: str | None = None) -> tuple[list[list], Counter]:
-    """The annotations that survive the cleaning rules, and how many each rule dropped."""
-    kept, dropped = [], Counter()
+    """The annotations that survive the cleaning rules, and how many each rule dropped.
+
+    A mention that does not start and end on a word character ("oteinuria (") is a slice OnSIDES stored shifted: it is
+    kept, read as its MedDRA name (``_unshift``), checked by the name rules only, and counted as ``shifted_mention``.
+    """
+    kept, counts = [], Counter()
     for annotation in adverse_events:
-        rule = _rule(annotation, section_text)
+        mention = annotation[0] if isinstance(annotation[0], str) else ''
+        if _WORD_EDGES.match(mention):
+            rule = _rule(annotation, section_text)
+        else:
+            annotation = _unshift(annotation, section_text)
+            rule = _rule(annotation, None)
+            if rule is None:
+                counts[SHIFTED] += 1
         if rule is None:
             kept.append(annotation)
         else:
-            dropped[rule] += 1
-    return kept, dropped
+            counts[rule] += 1
+    return kept, counts
 
 
 @dataclass(frozen=True)
