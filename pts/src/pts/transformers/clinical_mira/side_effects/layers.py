@@ -306,12 +306,12 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     and no comparator), else among all contexts' words; ``not known`` when every context is post-marketing without a
     percentage; else derived from the highest percentage of the contexts without a comparator.
     ``frequencyCategorySource`` is ``stated`` or ``derived``. ``categoryVariesBySmpc`` flags SmPCs of the product
-    stating different bands, ``categoryVariesByPopulation`` more than one stated band overall. ``tableContext`` flags
-    a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are the sorted keys of
-    the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement`` context with the
-    category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the most specific role of
-    the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is
-    ``manifestation``. ``eventKey`` is the merge key, unique per product.
+    stating different bands, ``categoryVariesByPopulation`` more than one stated band overall, ``not known`` aside.
+    ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
+    the sorted keys of the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement``
+    context with the category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the most
+    specific role of the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the
+    role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
     no_comparator = pl.col('treatmentDescription').is_null()
     observed = (
@@ -346,7 +346,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             stated.alias('statedRank'),
             pl.when(postmarketing).then(pl.lit(_NOT_KNOWN)).alias('postmarketingRank'),
             _percent_rank(top_percent).alias('derivedRank'),
-            (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesByPopulation'),
+            (pl.col('rank').filter(pl.col('rank') != _NOT_KNOWN).n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
             _role_rank().min().alias('roleRank'),
             pl

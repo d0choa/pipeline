@@ -209,6 +209,13 @@ def test_summary_category_from_main_population():
     assert row['categoryVariesByPopulation'] is True
 
 
+def test_summary_not_known_is_not_a_population_band():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common'), ctx('1', frequencyWord='Not known', source='postmarketing')])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'common' and row['categoryVariesByPopulation'] is False
+
+
 @pytest.mark.parametrize(
     ('percent', 'band'),
     [(12.0, 'very common'), (4.2, 'common'), (0.5, 'uncommon'), (0.05, 'rare'), (0.005, 'very rare')],
