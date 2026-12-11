@@ -34,9 +34,11 @@ EXTRACTION = {
 class FakeBatches:
     """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``."""
 
-    def __init__(self, extraction: dict = EXTRACTION) -> None:
+    def __init__(self, extraction: dict = EXTRACTION, by_extraction_batch: dict[int, dict] | None = None) -> None:
         self.created: list[list[dict]] = []
         self.extraction = extraction
+        self.by_extraction_batch = by_extraction_batch or {}
+        self.extraction_batches: list[int] = []
 
     def create(self, *, requests: list[dict]) -> SimpleNamespace:
         self.created.append(requests)
@@ -46,11 +48,16 @@ class FakeBatches:
         return SimpleNamespace(id=batch_id, processing_status='ended', request_counts=SimpleNamespace(processing=0))
 
     def results(self, batch_id: str):
-        for request in self.created[int(batch_id.split('_')[1]) - 1]:
-            question = request['params']['messages'][0]['content'][-1]['text']
-            answer = (
-                {'verdict': 'yes', 'reason': 'Stated.'} if question.startswith('Does this page') else self.extraction
-            )
+        number = int(batch_id.split('_')[1])
+        requests = self.created[number - 1]
+        judging = requests[0]['params']['messages'][0]['content'][-1]['text'].startswith('Does this page')
+        if not judging and number not in self.extraction_batches:
+            self.extraction_batches.append(number)
+        extraction = self.extraction
+        if not judging:
+            extraction = self.by_extraction_batch.get(self.extraction_batches.index(number) + 1, extraction)
+        for request in requests:
+            answer = {'verdict': 'yes', 'reason': 'Stated.'} if judging else extraction
             message = SimpleNamespace(
                 stop_reason='end_turn',
                 content=[SimpleNamespace(type='text', text=json.dumps(answer))],
@@ -313,3 +320,68 @@ def test_config_step_names_the_transformer_and_its_paths() -> None:
     assert task['destination'] == {'side_effects': 'side_effects'}
     SideEffectsEmaSettings.model_validate(task['settings'])
     assert callable(module.side_effects_ema)
+
+
+def _unquoted(n: int, total: int) -> dict:
+    contexts = [
+        {'frequency_word': 'common', 'evidence_quote': None if i < n else 'headache', 'source': 'clinical_trial'}
+        for i in range(total)
+    ]
+    return {
+        'adverse_events': [
+            {'adverse_event': 'headache', 'term_canonical': None, 'assertion': 'observed', 'contexts': contexts}
+        ]
+    }
+
+
+def test_retry_is_one_shot_and_cached(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)})
+
+    stats = _stage(tmp_path, batches)
+
+    assert stats['retried'] == 12
+    extraction_batches = [batches.created[n - 1] for n in batches.extraction_batches]
+    assert len(extraction_batches) == 4
+    assert len(extraction_batches[3]) == 12
+    assert all(r['custom_id'] != extraction_batches[0][0]['custom_id'] for r in extraction_batches[3])
+    root = tmp_path / 'side_effects' / stats['tag']
+    metadata = json.loads((root / 'summary' / 'metadata.json').read_text())
+    assert metadata['counts']['retried'] == 12
+    contexts = pl.read_parquet(root / 'contexts' / 'data.parquet')
+    assert contexts.height > 0
+    assert (contexts['agreement'] == 1.0).all()
+    created = len(batches.created)
+
+    again = _stage(tmp_path, batches)
+
+    assert len(batches.created) == created
+    assert again['retried'] == 12
+    assert again['published'] is False
+
+
+def test_retry_that_is_still_unquoted_is_kept_without_a_third_attempt(tmp_path: Path) -> None:
+    bad = _unquoted(6, 10)
+    batches = FakeBatches(by_extraction_batch={1: bad, 4: bad})
+
+    stats = _stage(tmp_path, batches)
+
+    assert stats['retried'] == 12
+    assert len(batches.extraction_batches) == 4
+    created = len(batches.created)
+    _stage(tmp_path, batches)
+    assert len(batches.created) == created
+
+
+def test_retry_over_max_compute_is_skipped_with_a_warning(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)})
+    messages: list[str] = []
+    sink = module.logger.add(messages.append, level='WARNING')
+
+    try:
+        stats = _stage(tmp_path, batches, max_compute=36)
+    finally:
+        module.logger.remove(sink)
+
+    assert stats['retried'] == 0
+    assert len(batches.extraction_batches) == 3
+    assert any('max_compute' in m for m in messages)

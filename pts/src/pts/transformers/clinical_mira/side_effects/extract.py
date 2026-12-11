@@ -61,9 +61,21 @@ def side_effects_revision(model: str, system_prompt: str, render_version: int, e
     return hashlib.sha256(document.encode('utf-8')).hexdigest()
 
 
-def record_text(unit: Unit, run: int) -> str:
-    """The record store's text of ``unit`` in ``run``."""
-    return f'{unit.unit_key}|run={run}'
+def record_text(unit: Unit, run: int, attempt: int = 1) -> str:
+    """The record store's text of ``unit`` in ``run``; attempt 1 carries no suffix, so earlier records stay valid."""
+    text = f'{unit.unit_key}|run={run}'
+    return text if attempt == 1 else f'{text}|attempt={attempt}'
+
+
+def needs_retry(output: str | None, *, min_contexts: int = 4, max_unquoted: float = 0.5) -> bool:
+    """Whether an extraction output has at least ``min_contexts`` contexts and more than ``max_unquoted`` unquoted."""
+    if output is None:
+        return False
+    contexts = [c for event in json.loads(output)['adverse_events'] for c in event['contexts']]
+    if len(contexts) < min_contexts:
+        return False
+    unquoted = sum(not (c.get('evidence_quote') or '').strip() for c in contexts)
+    return unquoted / len(contexts) > max_unquoted
 
 
 def _content(unit: Unit) -> list[dict]:
@@ -166,6 +178,7 @@ def extract_units(
     client: Any = None,
     model: str = 'claude-haiku-5-5',
     max_systemic_rounds: int = 3,
+    attempt: int = 1,
 ) -> pl.DataFrame:
     """Extract the side effects of ``units`` in run number ``run``.
 
@@ -183,6 +196,7 @@ def extract_units(
         client: The Anthropic client, ``AnthropicGoogleCloud()`` when ``None``.
         model: The Claude model, part of the records' revision.
         max_systemic_rounds: Rounds of submissions, the first included, a unit may take for systemic failures.
+        attempt: The attempt number; a retry (2) has its own records, batch and run tag.
 
     Returns:
         pl.DataFrame: ``unit_key``, ``run``, ``output`` (the JSON of a :py:class:`SideEffectExtraction`, or null)
@@ -193,7 +207,8 @@ def extract_units(
     """
     system_prompt = load_prompt(EXTRACT_PROMPT)
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS)
-    by_text = {record_text(unit, run): unit for unit in units}
+    by_text = {record_text(unit, run, attempt): unit for unit in units}
+    suffix = '' if attempt == 1 else '-retry'
     outputs, errors = run_records(
         {text: _content(unit) for text, unit in by_text.items()},
         response_model=SideEffectExtraction,
@@ -203,8 +218,8 @@ def extract_units(
         effort=EXTRACT_EFFORT,
         max_tokens=EXTRACT_MAX_TOKENS,
         record_model=EXTRACT_MODEL,
-        batch_name=f'side_effects-{snapshot}-{revision[:16]}-run{run}',
-        run_tag=f'{snapshot}-run{run}',
+        batch_name=f'side_effects-{snapshot}-{revision[:16]}-run{run}{suffix}',
+        run_tag=f'{snapshot}-run{run}{suffix}',
         store_uri=store_uri,
         config=config,
         client=client,
@@ -212,7 +227,7 @@ def extract_units(
     )
     rows = []
     for unit in units:
-        text = record_text(unit, run)
+        text = record_text(unit, run, attempt)
         output = outputs.get(text)
         rows.append({
             'unit_key': unit.unit_key,

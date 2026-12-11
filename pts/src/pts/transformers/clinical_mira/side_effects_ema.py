@@ -19,7 +19,7 @@ from otter.storage.synchronous.handle import StorageHandle
 from pydantic import BaseModel, ConfigDict
 
 from pts.transformers.clinical_mira.record_store import ComputeAborted, publish_snapshot, read_records
-from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_MODEL, extract_units, record_text
+from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_MODEL, extract_units, needs_retry, record_text
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
@@ -100,11 +100,80 @@ def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tupl
     return units, errors
 
 
-def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
-    """The unit extractions without an ``ok`` record at ``revision``."""
+def _missing(texts: set[str], store_uri: str, revision: str, config: Config) -> int:
+    """The record ``texts`` without an ``ok`` record at ``revision``."""
     records = read_records(f'{store_uri.rstrip("/")}/{EXTRACT_MODEL}', config, pl.String())
     done = set(records.filter((pl.col('status') == 'ok') & (pl.col('model_revision') == revision))['text'].to_list())
-    return len({record_text(unit, run) for unit in units for run in range(1, runs + 1)} - done)
+    return len(texts - done)
+
+
+def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
+    """The first-attempt unit extractions without an ``ok`` record at ``revision``."""
+    texts = {record_text(unit, run) for unit in units for run in range(1, runs + 1)}
+    return _missing(texts, store_uri, revision, config)
+
+
+def _retry_flagged(
+    extractions: pl.DataFrame,
+    units: list[Unit],
+    settings: SideEffectsEmaSettings,
+    revision: str,
+    pending: int,
+    config: Config,
+    client: Any,
+) -> tuple[pl.DataFrame, int]:
+    """Extract once more each unit-run whose output is mostly unquoted, and replace its row where there is output.
+
+    Skipped, with a warning, when the first pass and the retries still to compute would pass ``max_compute``.
+
+    Returns:
+        The extractions and the number of unit-runs retried.
+    """
+    by_key = {unit.unit_key: unit for unit in units}
+    flagged = {
+        run: [by_key[key] for key, output in rows if needs_retry(output)]
+        for run, rows in (
+            (run, extractions.filter(pl.col('run') == run).select('unit_key', 'output').iter_rows())
+            for run in range(1, settings.runs + 1)
+        )
+    }
+    total = sum(len(flagged_units) for flagged_units in flagged.values())
+    if not total:
+        return extractions, 0
+    texts = {record_text(unit, run, 2) for run, flagged_units in flagged.items() for unit in flagged_units}
+    to_compute = _missing(texts, settings.store_uri, revision, config)
+    if settings.max_compute is not None and pending + to_compute > settings.max_compute:
+        logger.warning(
+            f'{total} unit runs returned most contexts without a quote; {to_compute} retries and {pending} '
+            f'extractions would pass max_compute {settings.max_compute}, so none is retried'
+        )
+        return extractions, 0
+    logger.info(f'retrying {total} unit runs that returned most contexts without a quote')
+    retried = pl.concat([
+        extract_units(
+            flagged_units,
+            run=run,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=client,
+            model=SIDE_EFFECTS_EMA.model,
+            attempt=2,
+        )
+        for run, flagged_units in flagged.items()
+        if flagged_units
+    ]).filter(pl.col('output').is_not_null())
+    replaced = extractions.join(retried, on=['unit_key', 'run'], how='left', suffix='_retry', maintain_order='left')
+    return (
+        replaced.with_columns(
+            output=pl.coalesce('output_retry', 'output'),
+            error=pl
+            .when(pl.col('output_retry').is_not_null())
+            .then(pl.lit(None, pl.String))
+            .otherwise(pl.col('error')),
+        ).select(extractions.columns),
+        total,
+    )
 
 
 def _products(
@@ -208,7 +277,7 @@ def stage_side_effects(
 
     # a unit key is the page's content: products sharing a PDF share their units, extracted once
     distinct = list({unit.unit_key: unit for unit in units}.values())
-    extractions = pl.concat([
+    first_pass = pl.concat([
         extract_units(
             distinct,
             run=run,
@@ -220,6 +289,7 @@ def stage_side_effects(
         )
         for run in range(1, settings.runs + 1)
     ])
+    extractions, retried = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
     unit_rows = units_frame(units)
     contexts = contexts_frame(extractions, unit_rows, manifest, runs=settings.runs)
     dropped = dropped_frame(extractions, unit_rows, manifest)
@@ -267,6 +337,7 @@ def stage_side_effects(
         'dropped': dropped.height,
         'summary': summary.height,
         'judged': judged.height,
+        'retried': retried,
     }
     judge_counts = {
         'max_judge': settings.max_judge,

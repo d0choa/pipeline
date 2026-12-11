@@ -14,6 +14,8 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_EFFORT,
     EXTRACT_MAX_TOKENS,
     extract_units,
+    needs_retry,
+    record_text,
     side_effects_revision,
 )
 from pts.transformers.clinical_mira.side_effects.schemas import load_prompt
@@ -177,3 +179,22 @@ def test_revision_follows_everything_that_shapes_an_answer() -> None:
     }
 
     assert len(revisions) == 6
+
+
+def _output(quotes: list[str | None]) -> str:
+    contexts = [{'frequency_word': 'common', 'evidence_quote': q, 'source': 'clinical_trial'} for q in quotes]
+    return json.dumps({'adverse_events': [{'adverse_event': 'x', 'assertion': 'observed', 'contexts': contexts}]})
+
+
+def test_needs_retry() -> None:
+    assert needs_retry(_output([None] * 6 + ['q'] * 4))
+    assert needs_retry(_output([''] * 6 + ['q'] * 4))
+    assert not needs_retry(_output([None] * 5 + ['q'] * 5))
+    assert not needs_retry(_output([None] * 3))
+    assert not needs_retry(None)
+
+
+def test_record_text_attempt_one_unchanged() -> None:
+    assert record_text(UNITS[0], 2) == 'u1|run=2'
+    assert record_text(UNITS[0], 2, 1) == 'u1|run=2'
+    assert record_text(UNITS[0], 2, 2) == 'u1|run=2|attempt=2'
