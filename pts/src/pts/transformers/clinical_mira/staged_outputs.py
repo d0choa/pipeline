@@ -485,7 +485,7 @@ class SideEffectsEmaOutput:
 
         extraction = extract.side_effects_revision(
             self.model,
-            schemas.load_prompt('extract_v2'),
+            schemas.load_prompt(extract.EXTRACT_PROMPT),
             units.UNIT_RENDER_VERSION,
             extract.EXTRACT_EFFORT,
             extract.EXTRACT_MAX_TOKENS,

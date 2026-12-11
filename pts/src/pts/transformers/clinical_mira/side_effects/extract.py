@@ -31,6 +31,7 @@ EXTRACT_MODEL = 'side_effects_extract'
 """Name of the model in the record store."""
 EXTRACT_EFFORT = 'medium'
 EXTRACT_MAX_TOKENS = 32000
+EXTRACT_PROMPT = 'extract_v3'
 PDF_TASK = (
     'The attached PDF holds part of section 4.8 "Undesirable effects" of an EU summary of product '
     'characteristics, cropped to the section. Extract the adverse events from the last page only. When the '
@@ -190,7 +191,7 @@ def extract_units(
     Raises:
         ComputeAborted: If there is something to extract, no client is given and the workspace id variable is unset.
     """
-    system_prompt = load_prompt('extract_v3')
+    system_prompt = load_prompt(EXTRACT_PROMPT)
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS)
     by_text = {record_text(unit, run): unit for unit in units}
     outputs, errors = run_records(
