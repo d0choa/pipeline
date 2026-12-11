@@ -3,8 +3,9 @@
 An annotation is ``[mention, llt_name, llt_id, pt_name, pt_id, offset, length]``; either id pair may be missing. A
 distinct annotated event is the normalised ``llt_name`` (the mention when absent). String match: our normalised event
 equals any of its normalised names. Concept match: the ids our normalised event has in the vocabulary (LLT or PT)
-meet the ids the annotation carries, looking each name up under its variants (``variants``). A concept match
-includes a string match. There is no LLT to PT table, so this is an approximation.
+meet the ids the annotation carries, looking each name up under its variants (``variants``), read from the raw
+text (``forms`` maps our normalised events to their raw texts). A concept match includes a string match. There is
+no LLT to PT table, so this is an approximation.
 
 ``clean_annotations`` drops the annotation noise of an unbounded string matcher (OnSIDES annotates "spect" inside
 "suspected", "fatal" for "Fatal familial insomnia", and headings such as "adverse reaction" or "eye disorders").
@@ -42,27 +43,40 @@ def _singular(word: str, suffix: str) -> str:
     return word
 
 
-def variants(text: object, vocabulary: dict[str, set[int]]) -> set[str]:
-    """The names to look ``text`` up under.
+# A trailing parenthetical, or a trailing all-capitals abbreviation of 2-6 letters.
+_TRAILING_ABBREVIATION = re.compile(r'\s*(?:\([^()]*\)|(?<=\s)[A-Z]{2,6})\s*$')
 
-    As is, words singularised (final "s" or "es" of words over 3 letters), and without a trailing abbreviation such
-    as "(dress)" (a last word that, dropped, leaves a vocabulary name).
-    """
-    base = normalise(text)
+Forms = dict[str, set[str]]
+
+
+def _singular_variants(base: str) -> set[str]:
     words = base.split()
     result = {base}
     for suffix in ('s', 'es'):
         result.add(' '.join(_singular(w, suffix) for w in words))
     if words:
         result.add(' '.join([*words[:-1], _singular(words[-1], 's')]))
-    heads = {name.rpartition(' ')[0] for name in result}
-    result |= {head for head in heads if head in vocabulary}
+    return result
+
+
+def variants(text: object, vocabulary: dict[str, set[int]]) -> set[str]:
+    """The names to look the raw ``text`` up under.
+
+    As is, words singularised (final "s" or "es" of words over 3 letters), and, when that leaves a vocabulary name,
+    without a trailing parenthetical ("... symptoms (DRESS)") or all-capitals abbreviation of 2-6 letters
+    ("... symptoms DRESS", not in an all-capitals text). An ordinary last word is never dropped.
+    """
+    result = _singular_variants(normalise(text))
+    head = _TRAILING_ABBREVIATION.sub('', text, count=1) if isinstance(text, str) else ''
+    if head and head != text and (text.rstrip().endswith(')') or any(c.islower() for c in head)):
+        result |= {name for name in _singular_variants(normalise(head)) if name in vocabulary}
     return {r for r in result if r}
 
 
-def term_ids(text: object, vocabulary: dict[str, set[int]]) -> set[int]:
-    """The vocabulary ids (LLT or PT) of ``text`` under any of its variants."""
-    return set().union(*(vocabulary.get(v, set()) for v in variants(text, vocabulary)))
+def term_ids(text: object, vocabulary: dict[str, set[int]], forms: Forms | None = None) -> set[int]:
+    """The vocabulary ids (LLT or PT) of ``text``, and of its raw ``forms``, under any of their variants."""
+    texts = {text, *(forms or {}).get(text, ())} if isinstance(text, str) else {text}
+    return set().union(*(vocabulary.get(v, set()) for t in texts for v in variants(t, vocabulary)))
 
 
 # Generic terms and MedDRA system organ class (SOC) headings, with the short forms the annotations carry.
@@ -203,19 +217,20 @@ def annotated_events(adverse_events: list[list], vocabulary: dict[str, set[int]]
 
     With a ``vocabulary``, an event's ids also include those its names have there (under their variants).
     """
-    merged: dict[str, tuple[set[str], set[int]]] = {}
+    merged: dict[str, tuple[set[str], set[int], set[str]]] = {}
     for mention, llt_name, llt_id, pt_name, pt_id, *_ in adverse_events:
         key = normalise(llt_name) or normalise(mention)
         if not key:
             continue
-        names, ids = merged.setdefault(key, (set(), set()))
+        names, ids, raw = merged.setdefault(key, (set(), set(), set()))
         names.update(n for n in (normalise(mention), key, normalise(pt_name)) if n)
         ids.update(i for i in (_id(llt_id), _id(pt_id)) if i is not None)
+        raw.update(t for t in (mention, llt_name, pt_name) if isinstance(t, str))
     if vocabulary is not None:
-        for names, ids in merged.values():
-            for name in list(names):
-                ids |= term_ids(name, vocabulary)
-    return [Event(k, frozenset(n), frozenset(i)) for k, (n, i) in merged.items()]
+        for _names, ids, raw in merged.values():
+            for text in raw:
+                ids |= term_ids(text, vocabulary)
+    return [Event(k, frozenset(n), frozenset(i)) for k, (n, i, _) in merged.items()]
 
 
 def matches(event: Event, ours: set[str], ours_ids: set[int], *, concept: bool) -> bool:
@@ -223,38 +238,41 @@ def matches(event: Event, ours: set[str], ours_ids: set[int], *, concept: bool) 
     return bool(event.names & ours) or (concept and bool(event.ids & ours_ids))
 
 
-def terms_ids(terms: set[str], vocabulary: dict[str, set[int]]) -> set[int]:
-    return set().union(*(term_ids(t, vocabulary) for t in terms)) if terms else set()
+def terms_ids(terms: set[str], vocabulary: dict[str, set[int]], forms: Forms | None = None) -> set[int]:
+    return set().union(*(term_ids(t, vocabulary, forms) for t in terms)) if terms else set()
 
 
 def score_label(
-    adverse_events: list[list], ours: set[str], vocabulary: dict[str, set[int]]
+    adverse_events: list[list], ours: set[str], vocabulary: dict[str, set[int]], forms: Forms | None = None
 ) -> dict[str, dict[str, int]] | None:
     """Counts per measure (``string``, ``concept``) for one label, or ``None`` when it has no annotated event.
 
-    ``ours`` are our distinct normalised events. ``ours_matched`` counts our events that match any annotation.
+    ``ours`` are our distinct normalised events, ``forms`` their raw texts. ``ours_matched`` counts our events that
+    match any annotation.
     """
     events = annotated_events(adverse_events, vocabulary)
     if not events:
         return None
     names = set().union(*(e.names for e in events))
     ids = set().union(*(e.ids for e in events))
-    ours_ids = terms_ids(ours, vocabulary)
+    ours_ids = terms_ids(ours, vocabulary, forms)
     result = {}
     for measure in ('string', 'concept'):
         concept = measure == 'concept'
         found = sum(matches(e, ours, ours_ids, concept=concept) for e in events)
         if concept:
-            ours_hit = sum(o in names or bool(term_ids(o, vocabulary) & ids) for o in ours)
+            ours_hit = sum(o in names or bool(term_ids(o, vocabulary, forms) & ids) for o in ours)
         else:
             ours_hit = len(ours & names)
         result[measure] = {'annotated': len(events), 'found': found, 'ours': len(ours), 'ours_matched': ours_hit}
     return result
 
 
-def missed_events(adverse_events: list[list], ours: set[str], vocabulary: dict[str, set[int]]) -> list[Event]:
+def missed_events(
+    adverse_events: list[list], ours: set[str], vocabulary: dict[str, set[int]], forms: Forms | None = None
+) -> list[Event]:
     """Annotated events with no concept match (which includes string matches) among ``ours``."""
-    ours_ids = terms_ids(ours, vocabulary)
+    ours_ids = terms_ids(ours, vocabulary, forms)
     return [e for e in annotated_events(adverse_events, vocabulary) if not matches(e, ours, ours_ids, concept=True)]
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parents[1] / 'parity'))
 
-from run_onsides import clean_rows, roles_by_product, score_arm
+from run_onsides import clean_rows, forms_by_product, roles_by_product, score_arm
 from score_onsides import annotated_events
 
 NAN = float('nan')
@@ -118,3 +118,21 @@ def test_clean_rows_counts_dropped_and_keeps_other_fields() -> None:
     assert [a[0] for a in cleaned[0]['adverse_events']] == ['rash']
     assert cleaned[0]['label'] == 'a'
     assert dict(dropped) == {'generic_or_heading': 1}
+
+
+def test_forms_by_product_keeps_raw_texts_for_the_concept_lookup() -> None:
+    import polars as pl
+
+    dress = 'Drug reaction with eosinophilia and systemic symptoms (DRESS)'
+    contexts = pl.DataFrame({
+        'emaProductNumber': ['A', 'A', 'A'],
+        'smpcId': ['A#1', 'A#1', 'A#2'],
+        'adverseEvent': [dress, 'DRESS', 'Rash'],
+    })
+    forms = forms_by_product(contexts)
+    assert forms == {'A': {'drug reaction with eosinophilia and systemic symptoms dress': {dress}, 'dress': {'DRESS'}}}
+    rows = [{'label': 'a', 'emaProductNumber': 'A', 'adverse_events': [['DRESS syndrome', 'x', 12.0, NAN, NAN, 0, 14]]}]
+    vocab = {'drug reaction with eosinophilia and systemic symptoms': {12}}
+    ours = {'A': {'drug reaction with eosinophilia and systemic symptoms dress'}}
+    assert score_arm(rows, ours, {}, vocab)['pooled']['concept']['recall'] == 0.0
+    assert score_arm(rows, ours, {}, vocab, forms=forms)['pooled']['concept']['recall'] == 1.0

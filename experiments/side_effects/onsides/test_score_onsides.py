@@ -135,6 +135,32 @@ def test_variants_singularise_and_drop_trailing_abbreviation() -> None:
     assert term_ids('status', VARIANT_VOCAB) == set()
 
 
+ABBREVIATION_VOCAB = {**VARIANT_VOCAB, 'blood pressure': {20}, 'blood pressure increased': {21}}
+
+
+def test_variants_drop_only_a_trailing_parenthetical_or_abbreviation() -> None:
+    assert term_ids('blood pressure increased', ABBREVIATION_VOCAB) == {21}
+    assert term_ids('Blood pressure increased', ABBREVIATION_VOCAB) == {21}
+    assert term_ids('BLOOD PRESSURE INCREASED', ABBREVIATION_VOCAB) == {21}
+    assert term_ids('BLOOD PRESSURE HIGH', ABBREVIATION_VOCAB) == set()  # all capitals: "HIGH" is a word
+    assert term_ids('drug reaction with eosinophilia and systemic symptoms DRESS', ABBREVIATION_VOCAB) == {12}
+    # normalised text has lost the parentheses: only its raw forms can drop them
+    dress = 'drug reaction with eosinophilia and systemic symptoms (DRESS)'
+    assert term_ids('drug reaction with eosinophilia and systemic symptoms dress', ABBREVIATION_VOCAB) == set()
+    assert term_ids(normalise(dress), ABBREVIATION_VOCAB, {normalise(dress): {dress}}) == {12}
+
+
+def test_concept_match_through_raw_forms_of_our_events() -> None:
+    dress = 'drug reaction with eosinophilia and systemic symptoms (DRESS)'
+    annotations = [[dress, 'Drug reaction with eosinophilia and systemic symptoms', 12.0, NAN, NAN, 0, len(dress)]]
+    ours = {normalise(dress)}
+    assert score_label(annotations, ours, ABBREVIATION_VOCAB)['string']['found'] == 1  # mention matches as string
+    other = [['DRESS syndrome', 'Drug reaction with eosinophilia and systemic symptoms', 12.0, NAN, NAN, 0, 14]]
+    assert score_label(other, ours, ABBREVIATION_VOCAB)['concept']['found'] == 0
+    score = score_label(other, ours, ABBREVIATION_VOCAB, {normalise(dress): {dress}})
+    assert score['concept'] == {'annotated': 1, 'found': 1, 'ours': 1, 'ours_matched': 1}
+
+
 def test_concept_match_through_variants_on_both_sides() -> None:
     annotations = [['infections', 'infections', NAN, NAN, NAN, 0, 10]]
     score = score_label(annotations, {'infection'}, VARIANT_VOCAB)
