@@ -141,10 +141,12 @@ def _retry_flagged(
 ) -> tuple[pl.DataFrame, int]:
     """Extract once more each unit-run whose output is mostly unquoted, and replace its row where there is output.
 
-    Skipped, with a warning, when the first pass and the retries still to compute would pass ``max_compute``.
-
     Returns:
-        The extractions and the number of unit-runs retried.
+        The extractions and the number of unit-runs whose row a retry replaced.
+
+    Raises:
+        ComputeTooLarge: If the first pass and the retries still to compute pass ``max_compute``: a snapshot published
+            without them could not take them later, so the operator raises the cap and reruns.
     """
     by_key = {unit.unit_key: unit for unit in units}
     flagged = {
@@ -160,11 +162,11 @@ def _retry_flagged(
     texts = {record_text(unit, run, 2) for run, flagged_units in flagged.items() for unit in flagged_units}
     to_compute = _missing(texts, settings.store_uri, revision, config)
     if settings.max_compute is not None and pending + to_compute > settings.max_compute:
-        logger.warning(
+        msg = (
             f'{total} unit runs returned most contexts without a quote; {to_compute} retries and {pending} '
-            f'extractions would pass max_compute {settings.max_compute}, so none is retried'
+            f'extractions to compute, more than max_compute {settings.max_compute}'
         )
-        return extractions, 0
+        raise ComputeTooLarge(msg)
     logger.info(f'retrying {total} unit runs that returned most contexts without a quote')
     retried = pl.concat([
         extract_units(
@@ -183,6 +185,7 @@ def _retry_flagged(
         if flagged_units
     ]).filter(pl.col('output').is_not_null())
     replaced = extractions.join(retried, on=['unit_key', 'run'], how='left', suffix='_retry', maintain_order='left')
+    logger.info(f'{retried.height} of {total} retried unit runs replaced')
     return (
         replaced.with_columns(
             output=pl.coalesce('output_retry', 'output'),
@@ -191,7 +194,7 @@ def _retry_flagged(
             .then(pl.lit(None, pl.String))
             .otherwise(pl.col('error')),
         ).select(extractions.columns),
-        total,
+        retried.height,
     )
 
 
@@ -266,7 +269,8 @@ def stage_side_effects(
 
     Raises:
         ValueError: If a product appears on more than one manifest row.
-        ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision.
+        ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision,
+            counting the retries of mostly unquoted unit runs (checked after the first pass, before publishing).
         ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
             is unset.
     """

@@ -32,12 +32,21 @@ EXTRACTION = {
 
 
 class FakeBatches:
-    """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``."""
+    """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``.
 
-    def __init__(self, extraction: dict = EXTRACTION, by_extraction_batch: dict[int, dict] | None = None) -> None:
+    Extraction batches from the ``errored_from``-th on fail with a transient error.
+    """
+
+    def __init__(
+        self,
+        extraction: dict = EXTRACTION,
+        by_extraction_batch: dict[int, dict] | None = None,
+        errored_from: int | None = None,
+    ) -> None:
         self.created: list[list[dict]] = []
         self.extraction = extraction
         self.by_extraction_batch = by_extraction_batch or {}
+        self.errored_from = errored_from
         self.extraction_batches: list[int] = []
 
     def create(self, *, requests: list[dict]) -> SimpleNamespace:
@@ -54,9 +63,17 @@ class FakeBatches:
         if not judging and number not in self.extraction_batches:
             self.extraction_batches.append(number)
         extraction = self.extraction
+        errored = False
         if not judging:
-            extraction = self.by_extraction_batch.get(self.extraction_batches.index(number) + 1, extraction)
+            order = self.extraction_batches.index(number) + 1
+            extraction = self.by_extraction_batch.get(order, extraction)
+            errored = self.errored_from is not None and order >= self.errored_from
         for request in requests:
+            if errored:
+                error = SimpleNamespace(type='error', error=SimpleNamespace(type='overloaded_error'))
+                result = SimpleNamespace(type='errored', error=error)
+                yield SimpleNamespace(custom_id=request['custom_id'], result=result)
+                continue
             answer = {'verdict': 'yes', 'reason': 'Stated.'} if judging else extraction
             message = SimpleNamespace(
                 stop_reason='end_turn',
@@ -372,19 +389,32 @@ def test_retry_that_is_still_unquoted_is_kept_without_a_third_attempt(tmp_path: 
     assert len(batches.created) == created
 
 
-def test_retry_over_max_compute_is_skipped_with_a_warning(tmp_path: Path) -> None:
+def test_retry_over_max_compute_aborts_before_publishing(tmp_path: Path) -> None:
     batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)})
-    messages: list[str] = []
-    sink = module.logger.add(messages.append, level='WARNING')
 
-    try:
-        stats = _stage(tmp_path, batches, max_compute=21)
-    finally:
-        module.logger.remove(sink)
-
-    assert stats['retried'] == 0
+    with pytest.raises(ComputeTooLarge, match='max_compute 21'):
+        _stage(tmp_path, batches, max_compute=21)
     assert len(batches.extraction_batches) == 3
-    assert any('max_compute' in m for m in messages)
+    assert not (tmp_path / 'side_effects').exists()
+
+    stats = _stage(tmp_path, batches, max_compute=28)
+
+    assert stats['retried'] == 7 and stats['published'] is True
+    assert len(batches.extraction_batches) == 4
+
+
+def test_retry_without_output_keeps_the_first_attempt(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)}, errored_from=4)
+
+    stats = _stage(tmp_path, batches)
+
+    assert len(batches.extraction_batches) > 3
+    assert stats['retried'] == 0
+    contexts = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'contexts' / 'data.parquet')
+    # the first attempt's quoted contexts of run 1 are kept, not lost to the failed retry
+    assert sorted(contexts['agreement'].unique().to_list()) == [1.0]
+    products = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'products' / 'data.parquet')
+    assert products.filter(pl.col('units') > 0)['status'].to_list() == ['extracted', 'extracted']
 
 
 def _canonical(term: str | None) -> dict:
