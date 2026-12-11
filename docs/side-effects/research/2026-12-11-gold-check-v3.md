@@ -34,3 +34,20 @@ medium.
 
 Decision needed (David): keep the manifestation and grouping rules (precision, the readers' view) or drop them (gold
 recall, the annotators' view), or extract manifestations tagged so the summary can keep or drop them.
+
+## Prompt v4: manifestations and grouping phrases extracted and tagged (D30)
+
+Same run on prompt v4 (effort medium, no judge, $0.61; `work/side-effects/parity/2026-12-11-v4/`):
+
+| Arm | Events | Category | Percent |
+| --- | --- | --- | --- |
+| Plan 1 union (v2) | 0.87 / 0.86 | 0.91 / 0.85 | 0.87 / 0.89 |
+| v3 union | 0.84 / 0.88 | 0.91 / 0.87 | 0.87 / 0.88 |
+| **v4 union** | **0.86 / 0.88** | **0.91 / 0.87** | **0.88 / 0.89** |
+| v4 union, reactions only | 0.83 / 0.89 | 0.90 / 0.88 | 0.87 / 0.89 |
+| v4 majority | 0.84 / 0.90 | 0.84 / 0.92 | 0.71 / 0.92 |
+
+v4 keeps v3's precision and recovers most of the recall: within 1 point of plan 1 on every number, and 2 points
+better on events and category precision. Leaving out the rows tagged manifestation or grouping gives v3's trade-off
+(recall 0.83, precision 0.89), so downstream users can pick either from one extraction. The v2 and v3 records cannot be
+replayed with today's code: the schema change gives them new revisions.
