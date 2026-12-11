@@ -218,3 +218,14 @@ do not ship HP ids instead. Plan 3 (mapping).
 2026-12-11 · David · Compare our output with SIDEKICK (LLM extraction over ~50k SPLs,
 HPO/MONDO-mapped, CC BY) on the drugs both cover, alongside OnSIDES (D13): agreement, not
 gold. FDA-side, so it comes with the FDA work.
+
+## D30 — Extract manifestations and grouping phrases, tagged; benchmark on OnSIDES-ANNOT EU
+
+2026-12-11 · David · Prompt v3 dropped symptoms listed as manifestations of another reaction and
+grouping phrases, which cost 3 points of events recall on the 12 gold labels
+(`research/2026-12-11-gold-check-v3.md`). Both the gold and OnSIDES-ANNOT EU annotate them as
+events (checked on six OnSIDES labels, e.g. Neulasta's hypersensitivity signs). So extraction
+keeps them and tags each event with a role (`reaction`, `manifestation` with its parent reaction,
+`grouping`); the summary carries the role and downstream users choose. OnSIDES-ANNOT EU (200
+EMA SmPCs, CC BY 4.0; 138 match our download by name) becomes the main events benchmark beside
+the 12 gold labels: events only, no frequencies. Plan 2b's budget rises from $20 to $30.

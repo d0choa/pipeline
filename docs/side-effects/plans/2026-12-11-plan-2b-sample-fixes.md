@@ -22,7 +22,7 @@ decisions D1–D24 in `docs/side-effects/decision-log.md`.
 ## Global Constraints
 
 - All of plan 1's Global Constraints hold (Haiku 5.5 extraction, Sonnet 5.5 judge, batches only through `AnthropicGoogleCloud` as `clinical-staging-llm`, no MedDRA in any output, `gs://side_effects_staging`, provenance columns, commit prefixes `pts:` / `orchestration:` / `docs:` / `chore:`, `--frozen` on every uv command).
-- Budget for the whole plan: $20 of Claude spend. Gold check (Task 8) at most $3; sample rerun (Task 9) at most $12; recall judge $5. Each script stops before a batch that would pass its share.
+- Budget for the whole plan: $30 of Claude spend (D30; was $20). Gold check (Task 8) at most $3; v4 gold check (Task 9) at most $1; OnSIDES benchmark (Task 10) at most $10; sample rerun (Task 11) at most $12; recall judge $3. Each script stops before a batch that would pass its share.
 - The rerun uses the same sample manifest (`input/ema/sample-100.jsonl`) and the same 20 read products, so the numbers compare like for like.
 - Pages and terms in tests are taken from the sample (the evaluation's appendices); no invented medical terms where a real one is quoted.
 - This VM does orchestration and light analysis only; extraction runs on the DAG's VM. The gold check (12 PDFs) runs locally as in plan 1's parity run.
@@ -243,7 +243,31 @@ def test_ground_marker_on_event_only():
 - [ ] **Step 5: Gold check (spend, ≤ $3).** `run_parity.py` on the 12 gold PDFs twice, `--snapshot parity-v3` (effort medium) and `--snapshot parity-v3-low --effort low`, `--max-judge 0`. Compare with plan 1's parity scores (union arm 0.87/0.86 effects, 0.91/0.85 category, 0.87/0.89 %). Write the doc: a table of the three arms × the two efforts against plan 1, cost per arm, and the call: keep medium unless low is within 1 point on effects and category recall and precision. Stop and report to David if v3 medium falls more than 2 points below plan 1 on any of the six numbers.
 - [ ] **Step 6: Commit** — `pts: side effects: extraction effort setting` and `docs: side-effects gold check of prompt v3 and effort`.
 
-### Task 9: Rerun the sample and compare
+### Task 9: Tagged event roles and prompt v4 (D30)
+
+The gold check of v3 (`research/2026-12-11-gold-check-v3.md`) lost 3 points of events recall: v3 drops manifestations and grouping phrases, which both the gold and OnSIDES count. Keep them, tagged.
+
+**Files:**
+- Modify: `side_effects/schemas.py` (`SideEffect.role: Literal['reaction', 'manifestation', 'grouping'] = 'reaction'`, `SideEffect.parent_event: str | None = None`; `load_prompt` accepts `extract_v4`), `side_effects/extract.py` (`EXTRACT_PROMPT = 'extract_v4'`; `extract_units(..., prompt: str = EXTRACT_PROMPT)`, in the revision like effort), `side_effects/layers.py` (context columns `eventRole`, `parentEvent`; summary `eventRole` = the most specific role any observed context gives, reaction > manifestation > grouping, and `parentEvent` = the mode among manifestation contexts), `side_effects_ema.py` (setting `extract_prompt: Literal['extract_v2', 'extract_v3', 'extract_v4'] = 'extract_v4'`, threaded like `extract_effort`), `staged_outputs.py` (revision follows the configured prompt), `prompts/judge.txt` (a manifestation or grouping phrase the page attributes to the medicine is "yes"; keep the other "no" cases), `experiments/side_effects/parity/run_parity.py` (`--prompt`; a `union_reactions` arm = union without manifestation and grouping rows)
+- Create: `side_effects/prompts/extract_v4.txt` (v3 with its two exclusion rules replaced: extract each listed manifestation with `role: manifestation` and `parent_event` the reaction it belongs to; extract a grouping phrase with `role: grouping`; everything else `reaction`)
+- Test: `test_schemas.py`, `test_extract.py` (`test_prompt_changes_revision`), `test_layers.py` (`test_summary_event_role_prefers_reaction`), `test_staged_outputs.py`
+
+- [ ] **Step 1:** Failing tests: role and parent_event parse with defaults (a v3 record without them loads as `reaction`); v2, v3 and v4 give three revisions; a term seen as manifestation in one context and reaction in another is `reaction` in the summary, the manifestation's parent kept on its context.
+- [ ] **Step 2:** Run them — fail. **Step 3:** implement. **Step 4:** side_effects and staged_outputs tests pass.
+- [ ] **Step 5: Commit** `pts: side effects: tag manifestations and grouping phrases (prompt v4)`.
+- [ ] **Step 6 (controller, spend at most $1):** `run_parity.py --snapshot parity-v4 --max-judge 0` on the 12 gold labels. Append to the gold-check doc the union and `union_reactions` arms against plan 1 and v3. Expected: union events recall back to at least 0.86 with precision at least 0.87; `union_reactions` close to v3. Commit `docs: side-effects gold check of prompt v4`.
+
+### Task 10: OnSIDES-ANNOT EU benchmark (D30)
+
+**Files:**
+- Create: `experiments/side_effects/onsides/build_manifest.py` (match the labels of `work/side-effects/raw/onsides/x/annotations/eu-annot.json` to downloaded products of the EMA manifest by normalised medicine name, then by EMA number where the name fails; drop products in the 12-label gold; write `onsides-manifest.jsonl` with the PDF path and the annotated events per product), `experiments/side_effects/onsides/score_onsides.py` (events recall and precision: normalised string match, and MedDRA PT concept match through the OnSIDES release's own vocabulary, evaluation only per D11), `experiments/side_effects/onsides/run_onsides.py` (runs `side_effects_ema` locally on the manifest like `run_parity.py`, with `--prompt`, `--effort`, `--max-judge 0`, `--max-compute`; writes the arms and `report.json`), `experiments/side_effects/onsides/test_score_onsides.py`, `docs/side-effects/research/2026-12-11-onsides-benchmark.md`
+- Test: `test_score_onsides.py` (string and concept matching on a hand-built fixture; a product with no 4.8 is left out of the denominators, not scored zero)
+
+- [ ] **Steps 1–4:** TDD the scorer and the manifest builder (no spend). Report how many labels match and why the rest do not.
+- [ ] **Step 5 (controller, spend at most $10 in all):** run v4 and v2 (`--prompt extract_v2`, today's code otherwise) on the matched products, effort medium, no judge. Each run stops before a batch that would pass its half.
+- [ ] **Step 6:** Write the doc: per arm and prompt, pooled and per-label events recall / precision (string and concept), the share of misses that are manifestations or grouping phrases, and the 10 most frequent missed and extra terms. Precision against OnSIDES is indicative only (reviewed string matches; generic terms such as "adverse reaction" are annotated). Commit `docs: side-effects OnSIDES-ANNOT EU benchmark`.
+
+### Task 11: Rerun the sample and compare
 
 **Files:**
 - Modify: `pts/pyproject.toml` (dev version `27.3.0rc10.dev2`), `orchestration/src/orchestration/dags/configs/side_effects_sample.yaml` (`pts_version` pin), the sample step's `extract_effort` if Task 8 chose low
@@ -253,4 +277,4 @@ def test_ground_marker_on_event_only():
 - [ ] **Step 2:** Run the `side_effects_sample` DAG (`run-se-sample.sh`, herdr tab `se-run`); check every task succeeded and no VM is left; record the tag, counts, retries and spend (batch usage) in the ledger. `max_compute 3000`, `max_judge 600`.
 - [ ] **Step 3:** `recall_judge.py` on the new snapshot into `side_effects_sample/recall-v3` (same seed, 300 units; the unit set differs where Task 7 changed units).
 - [ ] **Step 4:** `evaluate.py` on the new snapshot with `recall-v3`; and the same 20 products read by two Opus agents in herdr with plan 2a's prompts (scratchpad `sample-snap/read20/prompt-{A,B}.md`) pointed at the new snapshot.
-- [ ] **Step 5:** Write the comparison doc: plan 2a vs 2b for every headline measure of the evaluation (judge precision by group, readers' correct-unique share, duplicates, non-ADR rows, page and product recall, frequency fill, EFO exact match, drops by reason, cost per product), and per pattern whether it is fixed. Update the report artifact. Commit `docs: side-effects sample rerun after plan 2b`. Bring the result to David with a recommendation on the full run.
+- [ ] **Step 5:** Write the comparison doc: plan 2a vs 2b for every headline measure of the evaluation (judge precision by group, readers' correct-unique share, duplicates, non-ADR rows, page and product recall, frequency fill, EFO exact match, drops by reason, cost per product), and per pattern whether it is fixed. Report judge precision and the readers' non-ADR share for all rows and for `eventRole = reaction` rows only. Update the report artifact. Commit `docs: side-effects sample rerun after plan 2b`. Bring the result to David with a recommendation on the full run.
