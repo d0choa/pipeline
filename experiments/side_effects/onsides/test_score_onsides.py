@@ -7,7 +7,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from score_onsides import annotated_events, load_vocabulary, missed_events, normalise, pool, score_label
+from score_onsides import (
+    annotated_events,
+    clean_annotations,
+    load_vocabulary,
+    missed_events,
+    normalise,
+    pool,
+    score_label,
+    term_ids,
+    variants,
+)
 
 NAN = float('nan')
 VOCAB = {
@@ -43,11 +53,11 @@ def test_distinct_events_merge_mentions() -> None:
 
 
 def test_string_and_concept_matching() -> None:
-    # 'infection' has no string match for 'infection nos' / 'infections' but a different id: no concept match either
+    # 'infection' has no string match, but the mention 'infections' singularises to a vocabulary name sharing its id
     ours = {'stomatitis', 'rash', 'infection', 'nausea'}
     score = score_label(ANNOTATIONS, ours, VOCAB)
     assert score['string'] == {'annotated': 4, 'found': 2, 'ours': 4, 'ours_matched': 2}
-    assert score['concept'] == {'annotated': 4, 'found': 2, 'ours': 4, 'ours_matched': 2}
+    assert score['concept'] == {'annotated': 4, 'found': 3, 'ours': 4, 'ours_matched': 3}
 
 
 def test_concept_match_beats_string_synonym() -> None:
@@ -79,3 +89,60 @@ def test_concept_recall_is_a_superset_of_string_recall() -> None:
     score = score_label(ANNOTATIONS, ours, VOCAB)
     assert score['concept'] == {'annotated': 4, 'found': 4, 'ours': 4, 'ours_matched': 4}
     assert missed_events(ANNOTATIONS, ours, VOCAB) == []
+
+
+def _ann(mention: str, name: str, offset: int) -> list:
+    return [mention, name, 1.0, NAN, NAN, offset, len(mention)]
+
+
+def test_clean_drops_partial_words_partial_names_and_generic_terms() -> None:
+    text = 'suspected rash and fatal outcome; adverse reaction; Eye disorders: cough'
+    annotations = [
+        _ann('spect', 'Spect', text.index('spect')),  # inside "suspected"
+        _ann('rash', 'rash', text.index('rash')),
+        _ann('fatal', 'Fatal familial insomnia', text.index('fatal')),
+        _ann('adverse reaction', 'adverse reaction', text.index('adverse')),
+        _ann('Eye disorders', 'eye disorder', text.index('Eye')),
+        _ann('cough', 'cough', text.index('cough')),
+    ]
+    kept, dropped = clean_annotations(annotations, text)
+    assert [k[0] for k in kept] == ['rash', 'cough']
+    assert dict(dropped) == {'not_whole_word': 1, 'part_of_longer_name': 1, 'generic_or_heading': 2}
+
+
+def test_clean_generic_forms_with_nos_and_reordering() -> None:
+    kept, dropped = clean_annotations([
+        _ann('cardiac disorders', 'Disorder cardiac (NOS)', 0),
+        _ann('investigations', 'Investigation', 0),
+        _ann('nausea', 'nausea', 0),
+    ])
+    assert [k[0] for k in kept] == ['nausea']
+    assert dropped['generic_or_heading'] == 2
+
+
+VARIANT_VOCAB = {
+    'hypersensitivity reaction': {10},
+    'infection': {11},
+    'drug reaction with eosinophilia and systemic symptoms': {12},
+}
+
+
+def test_variants_singularise_and_drop_trailing_abbreviation() -> None:
+    assert term_ids('hypersensitivity reactions', VARIANT_VOCAB) == {10}
+    assert term_ids('infections', VARIANT_VOCAB) == {11}
+    assert term_ids('drug reaction with eosinophilia and systemic symptoms (DRESS)', VARIANT_VOCAB) == {12}
+    assert 'infection' in variants('Infections', VARIANT_VOCAB)
+    assert term_ids('status', VARIANT_VOCAB) == set()
+
+
+def test_concept_match_through_variants_on_both_sides() -> None:
+    annotations = [['infections', 'infections', NAN, NAN, NAN, 0, 10]]
+    score = score_label(annotations, {'infection'}, VARIANT_VOCAB)
+    assert score['string']['found'] == 0
+    assert score['concept'] == {'annotated': 1, 'found': 1, 'ours': 1, 'ours_matched': 1}
+
+
+def test_clean_keeps_a_mention_that_is_its_name_without_nos() -> None:
+    kept, dropped = clean_annotations([_ann('abdominal pain', 'Abdominal pain NOS', 0)], 'abdominal pain')
+    assert len(kept) == 1
+    assert not dropped

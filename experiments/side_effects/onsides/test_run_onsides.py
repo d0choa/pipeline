@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parents[1] / 'parity'))
 
-from run_onsides import score_arm
+from run_onsides import clean_rows, roles_by_product, score_arm
 from score_onsides import annotated_events
 
 NAN = float('nan')
@@ -83,3 +83,38 @@ def test_per_run_contexts_skips_products_that_could_not_be_cut(monkeypatch, caps
     assert result == [1, 2]
     assert seen['distinct'] == 1  # the two units share a key
     assert 'skipping EMEA/H/C/004697' in capsys.readouterr().err
+
+
+def test_roles_by_product_and_missed_found_by_role() -> None:
+    import polars as pl
+
+    contexts = pl.DataFrame({
+        'emaProductNumber': ['A', 'A', 'A', 'B'],
+        'smpcId': ['A#1', 'A#1', 'A#2', 'B#1'],
+        'adverseEvent': ['Rash', 'Fatigue', 'Weight Loss', 'Rash'],
+        'eventRole': ['reaction', 'manifestation', 'reaction', None],
+    })
+    roles = roles_by_product(contexts)
+    assert roles == {'A': {'reaction': {'rash'}, 'manifestation': {'fatigue'}}, 'B': {'reaction': {'rash'}}}
+    union = score_arm(ROWS, {'A': {'rash', 'fatigue'}, 'B': {'rash'}}, roles, VOCAB)
+    assert union['missed_total'] == 0
+    assert union['found_only_by_our_role'] == {'manifestation': 1}
+    reactions = score_arm(ROWS, {'A': {'rash'}, 'B': {'rash'}}, roles, VOCAB)
+    assert reactions['missed_by_our_role'] == {'manifestation': 1}
+
+
+def test_clean_rows_counts_dropped_and_keeps_other_fields() -> None:
+    rows = [
+        {
+            'label': 'a',
+            'section_text': 'adverse reaction rash',
+            'adverse_events': [
+                ['adverse reaction', 'adverse reaction', NAN, NAN, NAN, 0, 16],
+                ['rash', 'rash', 2.0, NAN, NAN, 17, 4],
+            ],
+        }
+    ]
+    cleaned, dropped = clean_rows(rows)
+    assert [a[0] for a in cleaned[0]['adverse_events']] == ['rash']
+    assert cleaned[0]['label'] == 'a'
+    assert dict(dropped) == {'generic_or_heading': 1}

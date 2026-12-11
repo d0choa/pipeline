@@ -71,6 +71,7 @@ def match_labels(annotations: list[dict], manifest: list[dict], excluded: set[st
                 'documentUrl': product.get('documentUrl'),
                 'documentDate': product.get('documentDate'),
                 'adverse_events': entry['adverse_events'],
+                'section_text': entry.get('section_text'),
             })
     return matched, unmatched
 

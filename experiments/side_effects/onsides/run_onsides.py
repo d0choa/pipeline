@@ -33,7 +33,16 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'parity'))
 from run_parity import GOLD_SMPC, client, cost, unjudged_tables  # noqa: E402
-from score_onsides import annotated_events, load_vocabulary, matches, normalise, pool, score_label  # noqa: E402
+from score_onsides import (  # noqa: E402
+    annotated_events,
+    clean_annotations,
+    load_vocabulary,
+    matches,
+    normalise,
+    pool,
+    score_label,
+    terms_ids,
+)
 
 EMA_ROOT = 'gs://side_effects_staging/ema/2026-12-10'
 TOP = 10
@@ -71,6 +80,27 @@ def events_by_product(contexts: pl.DataFrame, *, reactions_only: bool = False) -
     return result
 
 
+def roles_by_product(contexts: pl.DataFrame) -> dict[str, dict[str, set[str]]]:
+    """Each product's first-SmPC normalised events by ``eventRole`` (a missing role is a reaction)."""
+    first = contexts.filter(pl.col('smpcId').str.ends_with(GOLD_SMPC)).with_columns(
+        pl.col('eventRole').fill_null('reaction')
+    )
+    result: dict[str, dict[str, set[str]]] = {}
+    for number, role, event in first.select('emaProductNumber', 'eventRole', 'adverseEvent').iter_rows():
+        result.setdefault(number, {}).setdefault(role, set()).add(normalise(event))
+    return result
+
+
+def clean_rows(rows: list[dict]) -> tuple[list[dict], Counter]:
+    """The rows with cleaned annotations, and how many annotations each rule dropped over all rows."""
+    cleaned, dropped = [], Counter()
+    for row in rows:
+        kept, counts = clean_annotations(row['adverse_events'], row.get('section_text'))
+        dropped.update(counts)
+        cleaned.append({**row, 'adverse_events': kept})
+    return cleaned, dropped
+
+
 def score_arm(
     rows: list[dict],
     ours: dict[str, set[str]],
@@ -81,12 +111,13 @@ def score_arm(
     """Pooled and per-label scores of one arm, and its missed and extra terms.
 
     ``roles`` maps a product to ``{eventRole: normalised events}`` of the full arm (including manifestations and
-    groupings) to say how many missed annotations our contexts hold under such a role. A label whose product has
-    no 4.8 (``no_section``, from the products table, not from missing contexts) is listed under ``no_4_8`` and left
-    out of every count.
+    groupings): ``missed_by_our_role`` counts the missed annotations we hold under such a role (the arm leaves them
+    out), ``found_only_by_our_role`` the found ones only such events match (a union arm misses none by role). A
+    label whose product has no 4.8 (``no_section``, from the products table, not from missing contexts) is listed
+    under ``no_4_8`` and left out of every count.
     """
     per_label, missed, extra = {}, Counter(), Counter()
-    role_missed = Counter()
+    role_missed, role_found = Counter(), Counter()
     no_4_8 = []
     for row in rows:
         if row['emaProductNumber'] in no_section:
@@ -94,14 +125,22 @@ def score_arm(
             continue
         mine = ours.get(row['emaProductNumber'], set())
         per_label[row['label']] = score_label(row['adverse_events'], mine, vocabulary)
-        events = annotated_events(row['adverse_events'])
+        events = annotated_events(row['adverse_events'], vocabulary)
+        mine_ids = terms_ids(mine, vocabulary)
+        by_role = {
+            role: (names, terms_ids(names, vocabulary))
+            for role, names in roles.get(row['emaProductNumber'], {}).items()
+        }
         for event in events:
-            if matches(event, mine, vocabulary, concept=False) or matches(event, mine, vocabulary, concept=True):
+            hit = matches(event, mine, mine_ids, concept=True)
+            others = [r for r, (n, i) in by_role.items() if r != 'reaction' and matches(event, n, i, concept=True)]
+            if hit:
+                reaction = by_role.get('reaction', (set(), set()))
+                if others and not matches(event, *reaction, concept=True):
+                    role_found.update(others)  # found only through our manifestation or grouping events
                 continue
             missed[event.key] += 1
-            for role, names in roles.get(row['emaProductNumber'], {}).items():
-                if role != 'reaction' and matches(event, names, vocabulary, concept=False):
-                    role_missed[role] += 1
+            role_missed.update(others)  # we hold it under such a role, but this arm leaves it out
         known = set().union(*(e.names for e in events)) if events else set()
         extra.update(mine - known)
     return {
@@ -110,6 +149,7 @@ def score_arm(
         'per_label': per_label,
         'missed_total': sum(missed.values()),
         'missed_by_our_role': dict(role_missed),
+        'found_only_by_our_role': dict(role_found),
         'top_missed': missed.most_common(TOP),
         'top_extra': extra.most_common(TOP),
     }
@@ -191,13 +231,7 @@ def main() -> None:
     no_section = set(tables['products'].filter(pl.col('status') == 'no_section')['emaProductNumber'])
 
     full = events_by_product(contexts)
-    roles = {
-        number: {
-            role: set(g['adverseEvent'].map_elements(normalise, return_dtype=pl.String))
-            for (role,), g in group.filter(pl.col('smpcId').str.ends_with(GOLD_SMPC)).group_by('eventRole')
-        }
-        for (number,), group in contexts.group_by('emaProductNumber')
-    }
+    roles = roles_by_product(contexts)
     majority = 2 / settings.runs - 1e-9
     arms = {
         'union': full,
@@ -205,13 +239,26 @@ def main() -> None:
         'majority': events_by_product(contexts.filter(pl.col('agreement') >= majority)),
     }
     report = {'stats': stats, 'cost': cost(config.work_path), 'prompt': args.prompt, 'effort': args.effort, 'arms': {}}
-    for name, ours in arms.items():
-        report['arms'][name] = score_arm(rows, ours, roles, vocabulary, no_section)
+    cleaned, dropped = clean_rows(rows)
+    report['annotations'] = {
+        'raw': sum(len(r['adverse_events']) for r in rows),
+        'clean': sum(len(r['adverse_events']) for r in cleaned),
+        'dropped_by_rule': dict(dropped),
+    }
+    print(json.dumps(report['annotations']), flush=True)  # noqa: T201
     per_run = per_run_contexts(args, config, out, settings)
-    runs = [score_arm(rows, events_by_product(c), roles, vocabulary, no_section) for c in per_run]
-    report['arms']['per_run'] = [{'pooled': r['pooled'], 'missed_total': r['missed_total']} for r in runs]
+    for kind, label_rows in (('raw', rows), ('clean', cleaned)):
+        scored = {name: score_arm(label_rows, ours, roles, vocabulary, no_section) for name, ours in arms.items()}
+        runs = [score_arm(label_rows, events_by_product(c), roles, vocabulary, no_section) for c in per_run]
+        scored['per_run'] = [{'pooled': r['pooled'], 'missed_total': r['missed_total']} for r in runs]
+        report['arms'][kind] = scored
     report['labels'] = len(rows)
-    print(json.dumps({k: v['pooled'] for k, v in report['arms'].items() if k != 'per_run'}, indent=1))  # noqa: T201
+    print(  # noqa: T201
+        json.dumps(
+            {a: {k: v['pooled'] for k, v in arms_.items() if k != 'per_run'} for a, arms_ in report['arms'].items()},
+            indent=1,
+        )
+    )
     (out / 'report.json').write_text(json.dumps(report, indent=1, default=str), encoding='utf-8')
 
 
