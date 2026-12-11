@@ -119,7 +119,8 @@ def per_run_contexts(args, config: Config, out: Path, settings) -> list[pl.DataF
     """Each run's grounded contexts alone, from the stored extractions."""
     manifest = read_manifest(str(out / 'manifest.jsonl'), config)
     units, errors = _product_units(manifest, str(out / 'pdf'), config)
-    assert not errors, errors
+    for number, error in errors.items():  # staging tolerates these: the products table has them as failed
+        print(f'skipping {number} (no units): {error}', file=sys.stderr)  # noqa: T201
     distinct = list({u.unit_key: u for u in units}.values())
     frame = units_frame(units)
     return [

@@ -55,3 +55,31 @@ def test_product_with_failed_extraction_still_scores_zero() -> None:
     arm = score_arm(ROWS, {'B': {'rash'}}, {}, VOCAB)  # A has a 4.8 but no contexts
     assert arm['no_4_8'] == []
     assert arm['pooled']['string']['recall'] == 1 / 3
+
+
+def test_per_run_contexts_skips_products_that_could_not_be_cut(monkeypatch, capsys) -> None:
+    import run_onsides
+
+    class Unit:
+        unit_key = 'u1'
+
+    seen = {}
+    monkeypatch.setattr(run_onsides, 'read_manifest', lambda *_: 'manifest')
+    monkeypatch.setattr(
+        run_onsides, '_product_units', lambda *_: ([Unit(), Unit()], {'EMEA/H/C/004697': 'PdfminerException: x'})
+    )
+    monkeypatch.setattr(run_onsides, 'units_frame', lambda units: 'frame')
+
+    def fake_extract(distinct, **kwargs):
+        seen['distinct'] = len(distinct)
+        return kwargs['run']
+
+    monkeypatch.setattr(run_onsides, 'extract_units', fake_extract)
+    monkeypatch.setattr(run_onsides, 'contexts_frame', lambda extractions, frame, manifest, runs: extractions)
+    settings = type(
+        'S', (), {'runs': 2, 'store_uri': 's', 'snapshot': 'n', 'extract_effort': 'medium', 'extract_prompt': 'p'}
+    )()
+    result = run_onsides.per_run_contexts(None, None, Path('/nonexistent'), settings)
+    assert result == [1, 2]
+    assert seen['distinct'] == 1  # the two units share a key
+    assert 'skipping EMEA/H/C/004697' in capsys.readouterr().err
