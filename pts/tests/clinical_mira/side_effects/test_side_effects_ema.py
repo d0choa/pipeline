@@ -328,6 +328,12 @@ def test_unset_workspace_aborts_before_any_batch(tmp_path: Path, monkeypatch: py
         _stage(tmp_path, None, workspace_id_env='SE_TEST_WORKSPACE')
 
 
+def test_extraction_settings_default_to_the_extraction_constants() -> None:
+    fields = SideEffectsEmaSettings.model_fields
+    assert fields['extract_prompt'].default == extract.EXTRACT_PROMPT
+    assert fields['extract_effort'].default == extract.EXTRACT_EFFORT
+
+
 def test_config_step_names_the_transformer_and_its_paths() -> None:
     config = yaml.safe_load((Path(__file__).parents[3] / 'config.yaml').read_text())
     (task,) = config['steps']['side_effects_ema']

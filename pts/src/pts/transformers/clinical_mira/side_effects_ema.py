@@ -22,6 +22,7 @@ from pts.transformers.clinical_mira.record_store import ComputeAborted, publish_
 from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_EFFORT,
     EXTRACT_MODEL,
+    EXTRACT_PROMPT,
     extract_units,
     needs_retry,
     record_text,
@@ -64,7 +65,7 @@ class SideEffectsEmaSettings(BaseModel):
     """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements."""
     extract_effort: Literal['low', 'medium', 'high'] = EXTRACT_EFFORT
     """Claude effort of the extraction. Part of the extraction revision, so of the snapshot tag."""
-    extract_prompt: ExtractPrompt = 'extract_v4'
+    extract_prompt: ExtractPrompt = EXTRACT_PROMPT
     """Packaged prompt of the extraction. Part of the extraction revision, so of the snapshot tag."""
     max_compute: int | None = None
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
