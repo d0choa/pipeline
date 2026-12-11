@@ -190,7 +190,7 @@ def extract_units(
     Raises:
         ComputeAborted: If there is something to extract, no client is given and the workspace id variable is unset.
     """
-    system_prompt = load_prompt('extract_v2')
+    system_prompt = load_prompt('extract_v3')
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS)
     by_text = {record_text(unit, run): unit for unit in units}
     outputs, errors = run_records(

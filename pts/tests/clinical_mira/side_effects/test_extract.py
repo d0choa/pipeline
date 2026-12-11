@@ -10,7 +10,13 @@ from otter.config.model import Config
 
 from pts.transformers.clinical_mira.record_store import ComputeAborted, read_records
 from pts.transformers.clinical_mira.side_effects import extract
-from pts.transformers.clinical_mira.side_effects.extract import extract_units, side_effects_revision
+from pts.transformers.clinical_mira.side_effects.extract import (
+    EXTRACT_EFFORT,
+    EXTRACT_MAX_TOKENS,
+    extract_units,
+    side_effects_revision,
+)
+from pts.transformers.clinical_mira.side_effects.schemas import load_prompt
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
 
 
@@ -103,6 +109,17 @@ def test_extract_three_runs_are_separate_records(tmp_path: Path) -> None:
 
     assert len(batches.created) == 3
     assert again['output'].null_count() == 0
+
+
+def test_extract_units_uses_v3(tmp_path: Path) -> None:
+    _extract(tmp_path, FakeBatches(), 0)
+
+    expected = side_effects_revision(
+        'claude-haiku-5-5', load_prompt('extract_v3'), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
+    )
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    revisions = records['model_revision'].unique().to_list()
+    assert revisions == [expected]
 
 
 def test_extract_sends_the_pdf_as_a_document_block(tmp_path: Path) -> None:

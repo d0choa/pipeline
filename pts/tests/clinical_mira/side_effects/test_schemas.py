@@ -32,7 +32,7 @@ def test_schema_is_structured_output_ready():
 
 
 def test_prompt_mentions_assertion_values():
-    prompt = load_prompt('extract_v2')
+    prompt = load_prompt('extract_v3')
     assertion = SideEffect.model_fields['assertion'].annotation
     for value in get_args(assertion):
         assert value in prompt
@@ -40,3 +40,28 @@ def test_prompt_mentions_assertion_values():
 
 def test_judge_prompt_loads():
     assert 'unclear' in load_prompt('judge')
+
+
+def test_extract_v3_prompt_rules():
+    prompt = load_prompt('extract_v3').lower()
+    for phrase in (
+        'footnote markers',
+        'section headings',
+        'signs or symptoms',
+        'similar rate',
+        'other_product',
+        'must contain the adverse event',
+        'continues from the previous page',
+        '"not known"',
+    ):
+        assert phrase in prompt
+
+
+def test_assertion_accepts_other_product():
+    effect = SideEffect.model_validate({
+        'adverse_event': 'inhibitor development',
+        'assertion': 'other_product',
+        'contexts': [],
+    })
+
+    assert effect.assertion == 'other_product'

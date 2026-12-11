@@ -129,7 +129,9 @@ class SideEffect(BaseModel):
             'Return null if the source wording is already the standard name.'
         ),
     )
-    assertion: Literal['observed', 'negated', 'hypothetical', 'class_effect', 'animal', 'placebo_only'] = Field(
+    assertion: Literal[
+        'observed', 'negated', 'hypothetical', 'class_effect', 'animal', 'placebo_only', 'other_product'
+    ] = Field(
         description=(
             'How the source asserts this event for this medicine. '
             "'observed': stated as an adverse reaction seen with this medicine. "
@@ -137,7 +139,8 @@ class SideEffect(BaseModel):
             "'hypothetical': a possible or theoretical risk, or one to watch for, without observed cases. "
             "'class_effect': attributed to the pharmacological class, not to this medicine. "
             "'animal': seen only in animal studies. "
-            "'placebo_only': seen only in the placebo or comparator group."
+            "'placebo_only': seen only in the placebo or comparator group. "
+            "'other_product': stated about another medicine, formulation or product."
         ),
     )
     contexts: list[SideEffectContext] = Field(
@@ -171,6 +174,6 @@ class JudgeVerdict(BaseModel):
     reason: str = Field(description='One sentence justifying the verdict.')
 
 
-def load_prompt(name: Literal['extract_v2', 'judge']) -> str:
+def load_prompt(name: Literal['extract_v2', 'extract_v3', 'judge']) -> str:
     """Return a packaged system prompt."""
     return (resources.files(PROMPTS_PACKAGE) / f'{name}.txt').read_text(encoding='utf-8')
