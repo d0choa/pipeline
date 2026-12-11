@@ -97,6 +97,16 @@ def test_build_units_context_page():
     assert 'Overdose' not in units[-1].page_text
 
 
+def test_build_units_alt_text_and_context():
+    units = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')
+    assert all(u.page_text_alt for u in units)
+    assert all('\ufffe' not in u.page_text_alt for u in units)
+    assert (units[0].context_text, units[0].context_page) == ('', None)
+    assert units[1].context_text == units[0].page_text
+    assert units[1].context_page == units[0].page
+    assert 'Overdose' not in units[-1].page_text_alt
+
+
 def test_section_without_end_is_truncated():
     lines = [
         (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),

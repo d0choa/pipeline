@@ -3,7 +3,10 @@
 import re
 import unicodedata
 
+from pts.transformers.clinical_mira.side_effects.terms import display_term
+
 MIN_WORD = 4  # event words shorter than this are ignored when matching word by word
+DEFINITION = re.compile(r'([A-Za-z][A-Za-z -]{3,80}?)\s*\(([A-Z][A-Za-z0-9-]{1,7})\)')
 QUOTES = str.maketrans({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'})
 
 
@@ -28,15 +31,83 @@ def _on_page(norm_quote: str, norm_page: str) -> bool:
     return bool(quote_words) and all(w in squashed_page for w in missing)
 
 
-def ground(event: str, quote: str | None, page_text: str) -> str | None:
-    """Return None when the quote is on the page and names the event, else the drop reason."""
+def _stem(word: str) -> str:
+    """The word without a final ``ed``, ``es``, ``e``, ``s`` or ``d``, keeping at least four letters."""
+    for suffix in ('ed', 'es', 'e', 's', 'd'):
+        if word.endswith(suffix) and len(word) - len(suffix) >= MIN_WORD:
+            return word[: -len(suffix)]
+    return word
+
+
+def _stems_in_quote(term: str, quote_words: list[str]) -> bool:
+    """Whether every long word of the term, stemmed, begins a word of the quote."""
+    stems = [_stem(w) for w in re.findall(r'\w+', normalise(term)) if len(w) >= MIN_WORD]
+    return bool(stems) and all(any(q.startswith(s) for q in quote_words) for s in stems)
+
+
+def _abbreviations(text: str) -> list[tuple[str, str]]:
+    """The ``full name (ABBR)`` pairs the text defines, normalised.
+
+    The name is cut to its shortest ending that starts with the ABBR's initial and has a word, counting hyphenated
+    parts, per capital of the ABBR; the regex also takes the words before it.
+    """
+    pairs = []
+    for full, abbreviation in DEFINITION.findall(text):
+        words = normalise(full).split()
+        initial, capitals = abbreviation[0].lower(), sum(c.isupper() for c in abbreviation)
+        starts = [
+            i
+            for i, w in enumerate(words)
+            if w.startswith(initial) and len(re.findall(r'\w+', ' '.join(words[i:]))) >= capitals
+        ]
+        pairs.append((' '.join(words[max(starts, default=0) :]), abbreviation.lower()))
+    return pairs
+
+
+def _linked_by_abbreviation(norm_event: str, norm_quote: str, texts: list[str]) -> bool:
+    """Whether a defined abbreviation links the event and the quote, one naming the full name, the other the ABBR."""
+    event_words, quote_words = set(re.findall(r'\w+', norm_event)), set(re.findall(r'\w+', norm_quote))
+    return any(
+        (full in norm_event and abbreviation in quote_words) or (abbreviation in event_words and full in norm_quote)
+        for text in texts
+        for full, abbreviation in _abbreviations(text)
+    )
+
+
+def ground(
+    event: str,
+    quote: str | None,
+    page_text: str,
+    *,
+    alt_text: str = '',
+    context_text: str = '',
+    term_canonical: str | None = None,
+) -> tuple[str | None, bool]:
+    """Check that the quote is on the page and names the event.
+
+    The quote may be on ``page_text``, on ``alt_text`` (the same page read in another order) or else on
+    ``context_text`` (the previous page). The event is named when its words are in the quote, when every word of it
+    or of ``term_canonical`` stemmed begins a quote word, or when an abbreviation the page defines links the two.
+
+    Returns:
+        The drop reason (None when grounded) and whether the quote was found on the context page only.
+    """
     if not quote or not quote.strip():
-        return 'no_quote'
+        return 'no_quote', False
     norm_quote = normalise(quote)
-    if not _on_page(norm_quote, normalise(page_text)):
-        return 'quote_not_on_page'
-    norm_event = normalise(event)
+    if _on_page(norm_quote, normalise(page_text)) or (alt_text and _on_page(norm_quote, normalise(alt_text))):
+        context_only = False
+    elif context_text and _on_page(norm_quote, normalise(context_text)):
+        context_only = True
+    else:
+        return 'quote_not_on_page', False
+    norm_event = normalise(display_term(event))
     words = [w for w in re.findall(r'\w+', norm_event) if len(w) >= MIN_WORD]
     if norm_event in norm_quote or (words and all(w in norm_quote for w in words)):
-        return None
-    return 'event_not_in_quote'
+        return None, context_only
+    quote_words = re.findall(r'\w+', norm_quote)
+    if any(_stems_in_quote(term, quote_words) for term in (display_term(event), term_canonical) if term):
+        return None, context_only
+    if _linked_by_abbreviation(norm_event, norm_quote, [page_text, context_text]):
+        return None, context_only
+    return 'event_not_in_quote', context_only

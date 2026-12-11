@@ -53,8 +53,21 @@ def layers(rows: list[dict], units: list[Unit] | None = None):
 
 def test_units_frame_columns():
     frame = units_frame([unit()])
-    assert frame.columns == ['unit_key', 'ema_product_number', 'smpc_id', 'page', 'page_text', 'has_context']
+    assert frame.columns == [
+        *('unit_key', 'ema_product_number', 'smpc_id', 'page', 'page_text', 'has_context'),
+        *('page_text_alt', 'context_text', 'context_page'),
+    ]
     assert frame['page'][0] == 3
+
+
+def test_context_grounded_on_context_page_takes_that_page():
+    second = Unit('key-1-4', 'EMEA/H/C/001', 'EMEA/H/C/001#1', 4, b'', 'Dizziness was rare.', True, '', PAGE, 3)
+    contexts, dropped = layers(
+        [row('key-1-4', 1, [event('Nausea', QUOTE_NAUSEA), event('Dizziness', 'Dizziness was rare')])], [second]
+    )
+    assert dropped.height == 0
+    assert dict(zip(contexts['adverseEvent'], contexts['page'], strict=True)) == {'Nausea': 3, 'Dizziness': 4}
+    assert 'context_text' not in contexts.columns
 
 
 def test_contexts_carry_provenance_and_parsed_values():

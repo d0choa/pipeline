@@ -56,6 +56,9 @@ class Unit:
     pdf: bytes  # the cropped page, preceded by the cropped previous page when `has_context`
     page_text: str
     has_context: bool
+    page_text_alt: str = ''  # the page text in pdfium's order, which keeps a table cell's lines together
+    context_text: str = ''  # the context page's text
+    context_page: int | None = None  # 1-based page number of the context page
 
 
 def normalise(text: str) -> str:
@@ -193,6 +196,15 @@ def _page_texts(pdf: bytes, section: Section) -> list[str]:
     return texts
 
 
+def _alt_text(source: pdfium.PdfDocument, index: int, box: Box) -> str:
+    """The page's text inside the box, read by pdfium, with line breaks kept."""
+    textpage = source[index].get_textpage()
+    try:
+        return textpage.get_text_bounded(*box).replace('\ufffe', '')
+    finally:
+        textpage.close()
+
+
 def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
     units = []
     source = pdfium.PdfDocument(pdf)
@@ -212,6 +224,9 @@ def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
                         pdf=_cropped_pdf(source, [context, (index, box)] if context else [(index, box)]),
                         page_text=texts[n],
                         has_context=context is not None,
+                        page_text_alt=_alt_text(source, index, box),
+                        context_text=context_text,
+                        context_page=context[0] + 1 if context else None,
                     )
                 )
     finally:

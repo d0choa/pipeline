@@ -237,9 +237,12 @@ def test_products_sharing_a_pdf_share_its_extractions(tmp_path: Path) -> None:
     assert len(extraction_requests) == 2 * 3
     summary = pl.read_parquet(root / 'summary' / 'data.parquet')
     assert summary['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000005']
-    dropped = pl.read_parquet(root / 'dropped' / 'data.parquet')
-    assert dropped.height == 6
-    assert not dropped.is_duplicated().any()
+    # the second page's quote is on its context page: both units ground one context, on page 5
+    contexts = pl.read_parquet(root / 'contexts' / 'data.parquet')
+    assert contexts['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000005']
+    assert contexts['page'].to_list() == [5, 5]
+    assert contexts['unitKeys'].list.len().to_list() == [2, 2]
+    assert pl.read_parquet(root / 'dropped' / 'data.parquet').height == 0
 
 
 def test_duplicate_product_in_the_manifest_fails(tmp_path: Path) -> None:

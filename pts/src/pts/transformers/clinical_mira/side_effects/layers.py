@@ -59,6 +59,7 @@ _DROPPED_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
     *('documentUrl', 'documentDate'),
 ]
+_GROUNDING = pl.Struct({'dropReason': pl.String, 'contextOnly': pl.Boolean})
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
 
 
@@ -72,6 +73,9 @@ def units_frame(units: list[Unit]) -> pl.DataFrame:
             'page': [u.page for u in units],
             'page_text': [u.page_text for u in units],
             'has_context': [u.has_context for u in units],
+            'page_text_alt': [u.page_text_alt for u in units],
+            'context_text': [u.context_text for u in units],
+            'context_page': [u.context_page for u in units],
         },
         schema={
             'unit_key': pl.String,
@@ -80,6 +84,9 @@ def units_frame(units: list[Unit]) -> pl.DataFrame:
             'page': pl.Int64,
             'page_text': pl.String,
             'has_context': pl.Boolean,
+            'page_text_alt': pl.String,
+            'context_text': pl.String,
+            'context_page': pl.Int64,
         },
     )
 
@@ -89,8 +96,23 @@ def _event_key() -> pl.Expr:
     return pl.coalesce('termCanonical', 'adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
 
 
+def _ground(row: dict) -> dict:
+    reason, context_only = ground(
+        row['adverseEvent'],
+        row['evidenceQuote'],
+        row['page_text'],
+        alt_text=row['page_text_alt'] or '',
+        context_text=row['context_text'] or '',
+        term_canonical=row['termCanonical'],
+    )
+    return {'dropReason': reason, 'contextOnly': context_only}
+
+
 def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
-    """One row per extracted context with its unit, document metadata and ``dropReason`` (null when grounded)."""
+    """One row per extracted context with its unit, document metadata and ``dropReason`` (null when grounded).
+
+    A context grounded on the unit's context page only takes that page as its ``page``.
+    """
     parsed = (
         extractions
         .filter(pl.col('output').is_not_null())
@@ -111,14 +133,15 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         .with_columns(
             pl.col('frequencyPercent').str.replace(',', '.').cast(pl.Float64, strict=False),
             pl
-            .struct('adverseEvent', 'evidenceQuote', 'page_text')
-            .map_elements(
-                lambda s: ground(s['adverseEvent'], s['evidenceQuote'], s['page_text']),
-                return_dtype=pl.String,
-                skip_nulls=False,
-            )
-            .alias('dropReason'),
+            .struct('adverseEvent', 'evidenceQuote', 'termCanonical', 'page_text', 'page_text_alt', 'context_text')
+            .map_elements(_ground, return_dtype=_GROUNDING, skip_nulls=False)
+            .alias('grounding'),
         )
+        .unnest('grounding')
+        .with_columns(
+            page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
+        )
+        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly')
         .join(document, on='emaProductNumber', how='left')
     )
 
