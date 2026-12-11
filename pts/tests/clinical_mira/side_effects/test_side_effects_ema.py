@@ -34,8 +34,9 @@ EXTRACTION = {
 class FakeBatches:
     """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``."""
 
-    def __init__(self) -> None:
+    def __init__(self, extraction: dict = EXTRACTION) -> None:
         self.created: list[list[dict]] = []
+        self.extraction = extraction
 
     def create(self, *, requests: list[dict]) -> SimpleNamespace:
         self.created.append(requests)
@@ -47,7 +48,9 @@ class FakeBatches:
     def results(self, batch_id: str):
         for request in self.created[int(batch_id.split('_')[1]) - 1]:
             question = request['params']['messages'][0]['content'][-1]['text']
-            answer = {'verdict': 'yes', 'reason': 'Stated.'} if question.startswith('Does this page') else EXTRACTION
+            answer = (
+                {'verdict': 'yes', 'reason': 'Stated.'} if question.startswith('Does this page') else self.extraction
+            )
             message = SimpleNamespace(
                 stop_reason='end_turn',
                 content=[SimpleNamespace(type='text', text=json.dumps(answer))],
@@ -222,7 +225,9 @@ def test_unreadable_pdf_is_a_failed_product(tmp_path: Path) -> None:
 
 def test_products_sharing_a_pdf_share_its_extractions(tmp_path: Path) -> None:
     rows = [ROWS[1], _manifest_row('EMEA/H/C/000005', 'vaxchora_4_8.pdf')]
-    batches = FakeBatches()
+    off_page = {**EXTRACTION['adverse_events'][0], 'adverse_event': 'fever'}
+    off_page['contexts'] = [{**off_page['contexts'][0], 'evidence_quote': 'fever in every patient'}]
+    batches = FakeBatches({'adverse_events': [*EXTRACTION['adverse_events'], off_page]})
 
     stats = stage_side_effects(
         _source(tmp_path, rows),
@@ -242,7 +247,10 @@ def test_products_sharing_a_pdf_share_its_extractions(tmp_path: Path) -> None:
     assert contexts['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000005']
     assert contexts['page'].to_list() == [5, 5]
     assert contexts['unitKeys'].list.len().to_list() == [2, 2]
-    assert pl.read_parquet(root / 'dropped' / 'data.parquet').height == 0
+    dropped = pl.read_parquet(root / 'dropped' / 'data.parquet')
+    assert dropped['adverseEvent'].unique().to_list() == ['fever']
+    assert dropped.height == 2 * 2 * 3  # products, units, runs
+    assert not dropped.is_duplicated().any()
 
 
 def test_duplicate_product_in_the_manifest_fails(tmp_path: Path) -> None:

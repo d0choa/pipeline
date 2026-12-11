@@ -104,3 +104,22 @@ def test_ground_abbreviation_name_with_a_hyphen():
     page = 'Cases of Stevens-Johnson syndrome (SJS) were reported. SJS was fatal in one case.'
     assert ground('Stevens-Johnson syndrome', 'SJS was fatal in one case', page)[0] is None
     assert ground('Syndrome', 'SJS was fatal in one case', page)[0] == 'event_not_in_quote'
+
+
+def test_ground_capitalised_word_in_brackets_is_no_abbreviation():
+    page = 'Skin disorders. Rash (Common) and pruritus. Common: dizziness'
+    assert ground('Rash', 'Common: dizziness', page)[0] == 'event_not_in_quote'
+
+
+def test_ground_abbreviation_with_fewer_words_than_capitals():
+    page = 'Increased alanine aminotransferase (ALT) was reported. ALT increased in 5%.'
+    assert ground('Alanine aminotransferase increased', 'ALT increased in 5%', page)[0] is None
+    assert ground('Aminotransferase increased', 'ALT increased in 5%', page)[0] == 'event_not_in_quote'
+
+
+def test_ground_abbreviation_defined_on_the_alt_text():
+    interleaved = 'Investigations Alanine (ALT) aminotransferase. ALT increased in 5%.'
+    in_order = 'Investigations\r\nAlanine aminotransferase (ALT)\r\nALT increased in 5%.'
+    quote = 'ALT increased in 5%'
+    assert ground('Alanine aminotransferase', quote, interleaved)[0] == 'event_not_in_quote'
+    assert ground('Alanine aminotransferase', quote, interleaved, alt_text=in_order)[0] is None

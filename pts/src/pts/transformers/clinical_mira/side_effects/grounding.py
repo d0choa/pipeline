@@ -45,22 +45,24 @@ def _stems_in_quote(term: str, quote_words: list[str]) -> bool:
     return bool(stems) and all(any(q.startswith(s) for q in quote_words) for s in stems)
 
 
-def _abbreviations(text: str) -> list[tuple[str, str]]:
-    """The ``full name (ABBR)`` pairs the text defines, normalised.
+def _abbreviations(text: str) -> list[tuple[list[str], str]]:
+    """The ``full name (ABBR)`` pairs the text defines, normalised, for ABBRs of at least two capitals.
 
-    The name is cut to its shortest ending that starts with the ABBR's initial and has a word, counting hyphenated
-    parts, per capital of the ABBR; the regex also takes the words before it.
+    The regex also takes the words before the name, so each pair holds the endings of the capture that start with the
+    ABBR's initial and have two words or more, or are the whole capture; a capture with none is no definition.
     """
     pairs = []
     for full, abbreviation in DEFINITION.findall(text):
-        words = normalise(full).split()
-        initial, capitals = abbreviation[0].lower(), sum(c.isupper() for c in abbreviation)
-        starts = [
-            i
+        if sum(c.isupper() for c in abbreviation) < 2:
+            continue
+        words, initial = normalise(full).split(), abbreviation[0].lower()
+        names = [
+            ' '.join(words[i:])
             for i, w in enumerate(words)
-            if w.startswith(initial) and len(re.findall(r'\w+', ' '.join(words[i:]))) >= capitals
+            if w.startswith(initial) and (i == 0 or len(words) - i >= 2)
         ]
-        pairs.append((' '.join(words[max(starts, default=0) :]), abbreviation.lower()))
+        if names:
+            pairs.append((names, abbreviation.lower()))
     return pairs
 
 
@@ -68,9 +70,10 @@ def _linked_by_abbreviation(norm_event: str, norm_quote: str, texts: list[str]) 
     """Whether a defined abbreviation links the event and the quote, one naming the full name, the other the ABBR."""
     event_words, quote_words = set(re.findall(r'\w+', norm_event)), set(re.findall(r'\w+', norm_quote))
     return any(
-        (full in norm_event and abbreviation in quote_words) or (abbreviation in event_words and full in norm_quote)
+        (name in norm_event and abbreviation in quote_words) or (abbreviation in event_words and name in norm_quote)
         for text in texts
-        for full, abbreviation in _abbreviations(text)
+        for names, abbreviation in _abbreviations(text)
+        for name in names
     )
 
 
@@ -108,6 +111,6 @@ def ground(
     quote_words = re.findall(r'\w+', norm_quote)
     if any(_stems_in_quote(term, quote_words) for term in (display_term(event), term_canonical) if term):
         return None, context_only
-    if _linked_by_abbreviation(norm_event, norm_quote, [page_text, context_text]):
+    if _linked_by_abbreviation(norm_event, norm_quote, [page_text, alt_text, context_text]):
         return None, context_only
     return 'event_not_in_quote', context_only
