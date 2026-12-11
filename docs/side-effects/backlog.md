@@ -21,3 +21,9 @@ Work agreed for later plans. Plan 2 covers evaluation and gold; plan 3 the relea
   dropping rows, and consider observed-only agreement.
 - **Judge cap** (ruling R14). `max_judge: 2000` in `pts/config.yaml` was set for the first full
   run; set it from the calibration's needs.
+
+## FDA plan
+
+- Fetch `boxed_warning`, `warnings_and_cautions`, `warnings` with `adverse_reactions` (D28).
+- SIDEKICK comparison on shared drugs (D29).
+- Decide the ANDA scope (open question): measure how many Rx ingredients (+ route) have ANDA labels but no NDA/BLA label.

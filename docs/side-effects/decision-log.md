@@ -189,3 +189,32 @@ rules, page retry, judge reserve and `prose_only`, section-5 end, effort setting
 prompt v3 on the 12 gold labels, and reruns the same 100 products to compare. Budget $20.
 Plan: `plans/2026-12-11-plan-2b-sample-fixes.md`; findings:
 `research/2026-12-10-sample-evaluation.md`.
+
+## D26 — The summary's category comes from the main population first (amends D16)
+
+2026-12-11 · David · When an event's contexts state different frequency categories, the
+summary takes the highest category among the main-population contexts (no subpopulation,
+no comparator or combination arm), then the highest among all contexts, and flags the
+variation (`categoryVariesByPopulation`). D16's "highest band wins" made adult rows carry
+paediatric or subgroup categories in the sample (Cancidas, Brukinsa). A category may be
+derived from a percentage of the product's own arm; "Unknown" and post-marketing lists
+with no frequency are `not known`. Implemented in plan 2b, Task 4.
+
+## D27 — HP phenotypes go through EFO; missing ones are listed for EFO
+
+2026-12-11 · David · Map side effects to EFO. Where the term exists in HP but not in EFO,
+put it on the ranked list of missing terms (D12) so its import into EFO can be requested;
+do not ship HP ids instead. Plan 3 (mapping).
+
+## D28 — FDA: fetch Boxed Warning and Warnings and Precautions with Adverse Reactions
+
+2026-12-11 · David · When the FDA input is built, fetch `boxed_warning` and
+`warnings_and_cautions` (and the older `warnings`) from the same openFDA records as
+`adverse_reactions`, even though extraction starts with Adverse Reactions. (EMA's section
+4.4 is already in the downloaded PDFs.)
+
+## D29 — SIDEKICK is a comparison benchmark
+
+2026-12-11 · David · Compare our output with SIDEKICK (LLM extraction over ~50k SPLs,
+HPO/MONDO-mapped, CC BY) on the drugs both cover, alongside OnSIDES (D13): agreement, not
+gold. FDA-side, so it comes with the FDA work.

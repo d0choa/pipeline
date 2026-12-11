@@ -16,11 +16,9 @@ Move a question to `decision-log.md` once it is answered.
 
 ## From the research phase (see the report)
 
-- MedDRA inside evaluation only (concept-level scoring against TAC and SIDER)?
-- Frequency gold: curator time for 30–50 more EMA SmPCs, or the 12 curated labels plus a judge?
+- Ines: timing for the ~30 gold labels (D13), and whether she checks some of the 20 sample products (to discuss week of 2026-12-14).
 - FDA scope: NDA/BLA original packagers only, or also ANDA where no NDA/BLA label exists?
 - FDA frequencies as per-arm numbers, or reduced to EU categories?
-- HP phenotypes into EFO, or map to HP ids where EFO lacks a term?
-- Fetch Boxed Warning and W&P now, extract later?
-- Look closer at SIDEKICK (LLM over 50k SPLs, HPO/MONDO, CC BY)?
 - Billing path: `AnthropicGoogleCloud` (Anthropic list prices) assumed, not Vertex batch prediction.
+
+Answered: MedDRA in evaluation (D11), gold (D13), HP via EFO (D27), FDA boxed warning (D28), SIDEKICK (D29).
