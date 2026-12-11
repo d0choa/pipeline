@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import io
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 from loguru import logger
@@ -19,7 +19,13 @@ from otter.storage.synchronous.handle import StorageHandle
 from pydantic import BaseModel, ConfigDict
 
 from pts.transformers.clinical_mira.record_store import ComputeAborted, publish_snapshot, read_records
-from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_MODEL, extract_units, needs_retry, record_text
+from pts.transformers.clinical_mira.side_effects.extract import (
+    EXTRACT_EFFORT,
+    EXTRACT_MODEL,
+    extract_units,
+    needs_retry,
+    record_text,
+)
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
@@ -55,6 +61,8 @@ class SideEffectsEmaSettings(BaseModel):
     """Share of the prose-only agreed rows (no table context, no frequency category) that is judged."""
     judge_sample_reserve: float = SIDE_EFFECTS_EMA.params['judge_sample_reserve']
     """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements."""
+    extract_effort: Literal['low', 'medium', 'high'] = EXTRACT_EFFORT
+    """Claude effort of the extraction. Part of the extraction revision, so of the snapshot tag."""
     max_compute: int | None = None
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
     max_judge: int | None = None
@@ -165,6 +173,7 @@ def _retry_flagged(
             client=client,
             model=SIDE_EFFECTS_EMA.model,
             attempt=2,
+            effort=settings.extract_effort,
         )
         for run, flagged_units in flagged.items()
         if flagged_units
@@ -258,7 +267,7 @@ def stage_side_effects(
             is unset.
     """
     params = settings.params()
-    metadata = SIDE_EFFECTS_EMA.metadata(params, settings.max_products)
+    metadata = SIDE_EFFECTS_EMA.metadata(params, settings.max_products, settings.extract_effort)
     tag = metadata['tag']
     revision = metadata['model_revisions'][SIDE_EFFECTS_EMA.model]
 
@@ -292,6 +301,7 @@ def stage_side_effects(
             config=config,
             client=client,
             model=SIDE_EFFECTS_EMA.model,
+            effort=settings.extract_effort,
         )
         for run in range(1, settings.runs + 1)
     ])

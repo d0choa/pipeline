@@ -179,6 +179,7 @@ def extract_units(
     model: str = 'claude-haiku-5-5',
     max_systemic_rounds: int = 3,
     attempt: int = 1,
+    effort: str = EXTRACT_EFFORT,
 ) -> pl.DataFrame:
     """Extract the side effects of ``units`` in run number ``run``.
 
@@ -197,6 +198,7 @@ def extract_units(
         model: The Claude model, part of the records' revision.
         max_systemic_rounds: Rounds of submissions, the first included, a unit may take for systemic failures.
         attempt: The attempt number; a retry (2) has its own records, batch and run tag.
+        effort: The Claude effort, part of the records' revision.
 
     Returns:
         pl.DataFrame: ``unit_key``, ``run``, ``output`` (the JSON of a :py:class:`SideEffectExtraction`, or null)
@@ -206,7 +208,7 @@ def extract_units(
         ComputeAborted: If there is something to extract, no client is given and the workspace id variable is unset.
     """
     system_prompt = load_prompt(EXTRACT_PROMPT)
-    revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS)
+    revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, effort, EXTRACT_MAX_TOKENS)
     by_text = {record_text(unit, run, attempt): unit for unit in units}
     suffix = '' if attempt == 1 else '-retry'
     outputs, errors = run_records(
@@ -215,7 +217,7 @@ def extract_units(
         system_prompt=system_prompt,
         revision=revision,
         model=model,
-        effort=EXTRACT_EFFORT,
+        effort=effort,
         max_tokens=EXTRACT_MAX_TOKENS,
         record_model=EXTRACT_MODEL,
         batch_name=f'side_effects-{snapshot}-{revision[:16]}-run{run}{suffix}',

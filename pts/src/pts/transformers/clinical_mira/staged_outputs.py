@@ -478,8 +478,8 @@ class SideEffectsEmaOutput:
     params: dict[str, Any]
     logic_version: int
 
-    def revisions(self, judge_model: str) -> dict[str, str]:
-        """The extraction revision of ``model`` and the judge revision of ``judge_model``, keyed by model."""
+    def revisions(self, judge_model: str, effort: str | None = None) -> dict[str, str]:
+        """The extraction revision of ``model`` at ``effort`` and the judge revision of ``judge_model``, by model."""
         # imported here: the side_effects modules import this one, and units pulls in the PDF libraries
         from pts.transformers.clinical_mira.side_effects import extract, judge, schemas, units
 
@@ -487,14 +487,17 @@ class SideEffectsEmaOutput:
             self.model,
             schemas.load_prompt(extract.EXTRACT_PROMPT),
             units.UNIT_RENDER_VERSION,
-            extract.EXTRACT_EFFORT,
+            effort or extract.EXTRACT_EFFORT,
             extract.EXTRACT_MAX_TOKENS,
         )
         return {self.model: extraction, judge_model: judge.judge_revision(judge_model, schemas.load_prompt('judge'))}
 
-    def tag(self, params: dict[str, Any], max_products: int | None) -> str:
-        """The output revision of a staging run with ``params`` over ``max_products`` products, or all if None."""
-        revisions = self.revisions(params['judge_model'])
+    def tag(self, params: dict[str, Any], max_products: int | None, effort: str | None = None) -> str:
+        """The output revision of a staging run with ``params`` over ``max_products`` products, or all if None.
+
+        The extraction ``effort`` is not in ``params``: it enters through the extraction revision, the tag's prefix.
+        """
+        revisions = self.revisions(params['judge_model'], effort)
         document = json.dumps(
             {
                 'logic_version': self.logic_version,
@@ -510,13 +513,13 @@ class SideEffectsEmaOutput:
         """The tag of a full staging run by this code's defaults, the one a release reads."""
         return self.tag(self.params, None)
 
-    def metadata(self, params: dict[str, Any], max_products: int | None) -> dict[str, Any]:
-        """The snapshot metadata of a staging run with ``params`` over ``max_products`` products."""
+    def metadata(self, params: dict[str, Any], max_products: int | None, effort: str | None = None) -> dict[str, Any]:
+        """The snapshot metadata of a staging run with ``params`` over ``max_products`` products at ``effort``."""
         return {
             'kind': self.name,
             'model': self.model,
-            'tag': self.tag(params, max_products),
-            'model_revisions': self.revisions(params['judge_model']),
+            'tag': self.tag(params, max_products, effort),
+            'model_revisions': self.revisions(params['judge_model'], effort),
             'attribution': SIDE_EFFECTS_EMA_ATTRIBUTION,
         }
 

@@ -638,3 +638,15 @@ def test_side_effects_revision_uses_the_v3_extraction_prompt() -> None:
     )
 
     assert SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5')[SIDE_EFFECTS_EMA.model] == expected
+
+
+def test_side_effects_revisions_and_tag_follow_the_extraction_effort() -> None:
+    low = SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5', 'low')[SIDE_EFFECTS_EMA.model]
+
+    assert low != SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5')[SIDE_EFFECTS_EMA.model]
+    assert SIDE_EFFECTS_EMA.tag(SIDE_EFFECTS_EMA.params, None, 'low')[:12] == low[:12]
+    assert SIDE_EFFECTS_EMA.tag(SIDE_EFFECTS_EMA.params, None) == SIDE_EFFECTS_EMA.release_tag()
+    assert (
+        SIDE_EFFECTS_EMA.metadata(SIDE_EFFECTS_EMA.params, None, 'low')['model_revisions'][SIDE_EFFECTS_EMA.model]
+        == low
+    )

@@ -166,7 +166,13 @@ def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[s
     scores, raw_scores, drops = [], [], {}
     for run in range(1, settings.runs + 1):
         extractions = extract_units(
-            distinct, run=run, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=None
+            distinct,
+            run=run,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=None,
+            effort=settings.extract_effort,
         )
         contexts = contexts_frame(extractions, frame, manifest, runs=1)
         target = out / f'predictions_run{run}'
@@ -196,7 +202,13 @@ def unjudged_tables(args: argparse.Namespace, config: Config, out: Path, setting
     distinct = list({u.unit_key: u for u in units}.values())
     extractions = pl.concat([
         extract_units(
-            distinct, run=run, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=None
+            distinct,
+            run=run,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=None,
+            effort=settings.extract_effort,
         )
         for run in range(1, settings.runs + 1)
     ])
@@ -238,6 +250,7 @@ def main() -> None:
     parser.add_argument('--store-uri', default='gs://side_effects_staging/store')
     parser.add_argument('--max-compute', type=int, default=700)
     parser.add_argument('--max-judge', type=int, default=300)
+    parser.add_argument('--effort', choices=['low', 'medium', 'high'], default='medium', help='Haiku extraction effort')
     parser.add_argument('--snapshot', default='parity', help='the staging version')
     parser.add_argument('--score-only', action='store_true')
     parser.add_argument(
@@ -250,7 +263,11 @@ def main() -> None:
     ids = write_manifest(args.pdf_dir.resolve(), out)
     config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=out / 'work')
     settings = SideEffectsEmaSettings(
-        store_uri=args.store_uri, snapshot=args.snapshot, max_compute=args.max_compute, max_judge=args.max_judge
+        store_uri=args.store_uri,
+        snapshot=args.snapshot,
+        max_compute=args.max_compute,
+        max_judge=args.max_judge,
+        extract_effort=args.effort,
     )
     published = sorted((out / 'side_effects').glob('*/summary/data.parquet'))
     tables = unjudged_tables(args, config, out, settings) if args.unjudged else None

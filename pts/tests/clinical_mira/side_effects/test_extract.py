@@ -113,6 +113,24 @@ def test_extract_three_runs_are_separate_records(tmp_path: Path) -> None:
     assert again['output'].null_count() == 0
 
 
+def test_effort_changes_revision(tmp_path: Path) -> None:
+    store = str(tmp_path / 'store')
+    for effort in ('low', 'medium'):
+        extract_units(
+            UNITS, run=0, store_uri=store, snapshot='v1', config=_config(tmp_path), client=_client(FakeBatches()),
+            effort=effort,
+        )  # fmt: skip
+
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    low, medium = (
+        side_effects_revision('claude-haiku-5-5', load_prompt('extract_v3'), UNIT_RENDER_VERSION, e, EXTRACT_MAX_TOKENS)
+        for e in ('low', 'medium')
+    )
+    assert low != medium
+    assert set(records['model_revision'].unique().to_list()) == {low, medium}
+    assert records.height == 2 * len(UNITS)
+
+
 def test_extract_units_uses_v3(tmp_path: Path) -> None:
     _extract(tmp_path, FakeBatches(), 0)
 
