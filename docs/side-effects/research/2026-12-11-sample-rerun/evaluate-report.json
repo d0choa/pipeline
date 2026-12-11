@@ -1,0 +1,1612 @@
+{
+  "snapshot": "gs://side_effects_staging/ema/2026-12-10/side_effects_sample/ced8281f66a7-pe1aee928",
+  "recall_run": true,
+  "sections": {
+    "overall": {
+      "products": {
+        "total": 100,
+        "no_section": 2,
+        "extracted": 98,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 1,
+        "median": 4.0,
+        "max": 35
+      },
+      "rows": {
+        "summary": 7361,
+        "contexts": 22789,
+        "dropped": 2485
+      },
+      "dropped": {
+        "share": 0.0983223866423993,
+        "by_reason": {
+          "event_not_in_quote": 2334,
+          "quote_not_on_page": 125,
+          "no_quote": 26
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.0923478673735855,
+          "no_quote": 0.0010287251721136346,
+          "quote_not_on_page": 0.004945794096700166
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.3051033393303787,
+          "frequencyWord": 0.6231515204704023,
+          "patientPopulation": 0.21953574092764053,
+          "severity": 0.30870156654526304
+        },
+        "summary": {
+          "frequencyCategory": 0.887922836571118
+        }
+      },
+      "assertions": {
+        "animal": 1,
+        "hypothetical": 39,
+        "negated": 56,
+        "class_effect": 67,
+        "other_product": 274,
+        "observed": 22286,
+        "placebo_only": 66
+      },
+      "judge": {
+        "precision": 0.9764136675738125,
+        "unclear_share": 0.0029102614687903077,
+        "sample_weight": 0.8354843091971199,
+        "sample_n_judged": 90,
+        "sample_precision": 0.9888888888888889,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.05542725173210162,
+        "prose_only_n_judged": 90,
+        "prose_only_precision": 0.9,
+        "prose_only_unclear": 0.011111111111111112,
+        "disagreement_weight": 0.10908843907077842,
+        "disagreement_n_judged": 523,
+        "disagreement_precision": 0.9196940726577438,
+        "disagreement_unclear": 0.021032504780114723,
+        "verdicts": {
+          "no": 40,
+          "unclear": 12,
+          "yes": 651
+        },
+        "errors": 0,
+        "precision_too_few": false,
+        "run": {
+          "dropped_by_cap": 972,
+          "judged": 600,
+          "max_judge": 600,
+          "selected": 1572
+        }
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 7361,
+          "null_rows": 0,
+          "distinct_terms": 2439,
+          "distinct_rate": 0.28864288642886426,
+          "row_rate": 0.5516913462844723
+        },
+        "termCanonical": {
+          "rows": 22789,
+          "null_rows": 21837,
+          "distinct_terms": 295,
+          "distinct_rate": 0.5016949152542373,
+          "row_rate": 0.5934873949579832
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 300,
+        "units_vacuous": 22,
+        "found": 7282,
+        "missed": 216,
+        "recall": 0.9711923179514538,
+        "recall_macro": 0.9618972104929789
+      }
+    },
+    "2010-2018|advanced_therapy": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 6,
+        "median": 6,
+        "max": 6
+      },
+      "rows": {
+        "summary": 88,
+        "contexts": 247,
+        "dropped": 23
+      },
+      "dropped": {
+        "share": 0.08518518518518518,
+        "by_reason": {
+          "event_not_in_quote": 23
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.08518518518518518
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.6680161943319838,
+          "frequencyWord": 0.3319838056680162,
+          "patientPopulation": 0.4493927125506073,
+          "severity": 0.4777327935222672
+        },
+        "summary": {
+          "frequencyCategory": 1.0
+        }
+      },
+      "assertions": {
+        "observed": 247
+      },
+      "judge": {
+        "precision": 1.0,
+        "unclear_share": 0.0,
+        "sample_weight": 1.0,
+        "sample_n_judged": 2,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.0,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.0,
+        "disagreement_n_judged": 0,
+        "disagreement_precision": null,
+        "disagreement_unclear": null,
+        "verdicts": {
+          "yes": 2
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 88,
+          "null_rows": 0,
+          "distinct_terms": 88,
+          "distinct_rate": 0.6704545454545454,
+          "row_rate": 0.6704545454545454
+        },
+        "termCanonical": {
+          "rows": 247,
+          "null_rows": 235,
+          "distinct_terms": 2,
+          "distinct_rate": 0.5,
+          "row_rate": 0.16666666666666666
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 4,
+        "units_vacuous": 0,
+        "found": 89,
+        "missed": 5,
+        "recall": 0.9468085106382979,
+        "recall_macro": 0.8488095238095239
+      }
+    },
+    "2010-2018|biosimilar": {
+      "products": {
+        "total": 2,
+        "extracted": 2,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 4,
+        "median": 6.5,
+        "max": 9
+      },
+      "rows": {
+        "summary": 305,
+        "contexts": 463,
+        "dropped": 20
+      },
+      "dropped": {
+        "share": 0.041407867494824016,
+        "by_reason": {
+          "quote_not_on_page": 1,
+          "event_not_in_quote": 19
+        },
+        "by_reason_share": {
+          "quote_not_on_page": 0.002070393374741201,
+          "event_not_in_quote": 0.039337474120082816
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.09935205183585313,
+          "frequencyWord": 0.6285097192224622,
+          "patientPopulation": 0.23758099352051837,
+          "severity": 0.12095032397408208
+        },
+        "summary": {
+          "frequencyCategory": 0.8885245901639345
+        }
+      },
+      "assertions": {
+        "observed": 448,
+        "class_effect": 1,
+        "negated": 14
+      },
+      "judge": {
+        "precision": 1.0,
+        "unclear_share": 0.0,
+        "sample_weight": 0.6524590163934426,
+        "sample_n_judged": 4,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.07213114754098361,
+        "prose_only_n_judged": 2,
+        "prose_only_precision": 1.0,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.2754098360655738,
+        "disagreement_n_judged": 54,
+        "disagreement_precision": 1.0,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 60
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 305,
+          "null_rows": 0,
+          "distinct_terms": 284,
+          "distinct_rate": 0.49295774647887325,
+          "row_rate": 0.5016393442622951
+        },
+        "termCanonical": {
+          "rows": 463,
+          "null_rows": 396,
+          "distinct_terms": 16,
+          "distinct_rate": 0.625,
+          "row_rate": 0.8656716417910447
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 11,
+        "units_vacuous": 0,
+        "found": 337,
+        "missed": 3,
+        "recall": 0.9911764705882353,
+        "recall_macro": 0.9870454545454546
+      }
+    },
+    "2010-2018|generic": {
+      "products": {
+        "total": 7,
+        "extracted": 7,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 3,
+        "median": 5,
+        "max": 8
+      },
+      "rows": {
+        "summary": 998,
+        "contexts": 2184,
+        "dropped": 127
+      },
+      "dropped": {
+        "share": 0.05495456512332324,
+        "by_reason": {
+          "no_quote": 1,
+          "event_not_in_quote": 73,
+          "quote_not_on_page": 53
+        },
+        "by_reason_share": {
+          "no_quote": 0.00043271311120726956,
+          "quote_not_on_page": 0.02293379489398529,
+          "event_not_in_quote": 0.03158805711813068
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.06639194139194139,
+          "frequencyWord": 0.8209706959706959,
+          "patientPopulation": 0.15521978021978022,
+          "severity": 0.46565934065934067
+        },
+        "summary": {
+          "frequencyCategory": 0.9078156312625251
+        }
+      },
+      "assertions": {
+        "other_product": 9,
+        "observed": 2173,
+        "placebo_only": 2
+      },
+      "judge": {
+        "precision": 0.9895746037529605,
+        "unclear_share": 0.0,
+        "sample_weight": 0.87374749498998,
+        "sample_n_judged": 18,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.05711422845691383,
+        "prose_only_n_judged": 10,
+        "prose_only_precision": 0.9,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.06913827655310621,
+        "disagreement_n_judged": 44,
+        "disagreement_precision": 0.9318181818181818,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 68,
+          "no": 4
+        },
+        "errors": 0,
+        "precision_too_few": false
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 998,
+          "null_rows": 0,
+          "distinct_terms": 514,
+          "distinct_rate": 0.48443579766536965,
+          "row_rate": 0.5831663326653307
+        },
+        "termCanonical": {
+          "rows": 2184,
+          "null_rows": 2106,
+          "distinct_terms": 32,
+          "distinct_rate": 0.625,
+          "row_rate": 0.7307692307692307
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 14,
+        "units_vacuous": 1,
+        "found": 483,
+        "missed": 15,
+        "recall": 0.9698795180722891,
+        "recall_macro": 0.9512845340839039
+      }
+    },
+    "2010-2018|other": {
+      "products": {
+        "total": 24,
+        "extracted": 24,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 2,
+        "median": 4.0,
+        "max": 35
+      },
+      "rows": {
+        "summary": 1578,
+        "contexts": 7639,
+        "dropped": 1535
+      },
+      "dropped": {
+        "share": 0.16732068890342272,
+        "by_reason": {
+          "no_quote": 2,
+          "quote_not_on_page": 42,
+          "event_not_in_quote": 1491
+        },
+        "by_reason_share": {
+          "no_quote": 0.00021800741225201656,
+          "event_not_in_quote": 0.16252452583387836,
+          "quote_not_on_page": 0.004578155657292348
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.3573766199764367,
+          "frequencyWord": 0.5862023825107998,
+          "patientPopulation": 0.1420342976829428,
+          "severity": 0.234454771566959
+        },
+        "summary": {
+          "frequencyCategory": 0.8536121673003803
+        }
+      },
+      "assertions": {
+        "other_product": 207,
+        "hypothetical": 26,
+        "class_effect": 9,
+        "placebo_only": 2,
+        "negated": 21,
+        "observed": 7374
+      },
+      "judge": {
+        "precision": 0.9373014273313787,
+        "unclear_share": 0.007004344692635416,
+        "sample_weight": 0.8288973384030418,
+        "sample_n_judged": 22,
+        "sample_precision": 0.9545454545454546,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.06907477820025348,
+        "prose_only_n_judged": 23,
+        "prose_only_precision": 0.7391304347826086,
+        "prose_only_unclear": 0.043478260869565216,
+        "disagreement_weight": 0.10202788339670468,
+        "disagreement_n_judged": 102,
+        "disagreement_precision": 0.9313725490196079,
+        "disagreement_unclear": 0.0392156862745098,
+        "verdicts": {
+          "no": 9,
+          "unclear": 5,
+          "yes": 133
+        },
+        "errors": 0,
+        "precision_too_few": false
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 1578,
+          "null_rows": 0,
+          "distinct_terms": 808,
+          "distinct_rate": 0.4282178217821782,
+          "row_rate": 0.5836501901140685
+        },
+        "termCanonical": {
+          "rows": 7639,
+          "null_rows": 7421,
+          "distinct_terms": 67,
+          "distinct_rate": 0.6119402985074627,
+          "row_rate": 0.7889908256880734
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 113,
+        "units_vacuous": 11,
+        "found": 2297,
+        "missed": 139,
+        "recall": 0.9429392446633826,
+        "recall_macro": 0.9391758379425517
+      }
+    },
+    "2010-2018|vaccine": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 3,
+        "median": 3,
+        "max": 3
+      },
+      "rows": {
+        "summary": 31,
+        "contexts": 53,
+        "dropped": 0
+      },
+      "dropped": {
+        "share": 0.0,
+        "by_reason": {},
+        "by_reason_share": {}
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.09433962264150944,
+          "frequencyWord": 0.6415094339622641,
+          "patientPopulation": 0.2830188679245283,
+          "severity": 0.22641509433962265
+        },
+        "summary": {
+          "frequencyCategory": 0.9032258064516129
+        }
+      },
+      "assertions": {
+        "observed": 47,
+        "other_product": 6
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 0.5806451612903226,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.0967741935483871,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.3225806451612903,
+        "disagreement_n_judged": 9,
+        "disagreement_precision": 1.0,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 9
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 31,
+          "null_rows": 0,
+          "distinct_terms": 31,
+          "distinct_rate": 0.45161290322580644,
+          "row_rate": 0.45161290322580644
+        },
+        "termCanonical": {
+          "rows": 53,
+          "null_rows": 53,
+          "distinct_terms": 0,
+          "distinct_rate": null,
+          "row_rate": null
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 1,
+        "units_vacuous": 0,
+        "found": 27,
+        "missed": 0,
+        "recall": 1.0,
+        "recall_macro": 1.0
+      }
+    },
+    "<2010|biosimilar": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 4,
+        "median": 4,
+        "max": 4
+      },
+      "rows": {
+        "summary": 94,
+        "contexts": 135,
+        "dropped": 13
+      },
+      "dropped": {
+        "share": 0.08783783783783784,
+        "by_reason": {
+          "event_not_in_quote": 1,
+          "quote_not_on_page": 12
+        },
+        "by_reason_share": {
+          "quote_not_on_page": 0.08108108108108109,
+          "event_not_in_quote": 0.006756756756756757
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.07407407407407407,
+          "frequencyWord": 0.6,
+          "patientPopulation": 0.21481481481481482,
+          "severity": 0.1111111111111111
+        },
+        "summary": {
+          "frequencyCategory": 0.851063829787234
+        }
+      },
+      "assertions": {
+        "observed": 135
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 0.7978723404255319,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.0851063829787234,
+        "prose_only_n_judged": 3,
+        "prose_only_precision": 1.0,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.11702127659574468,
+        "disagreement_n_judged": 7,
+        "disagreement_precision": 1.0,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 10
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 94,
+          "null_rows": 0,
+          "distinct_terms": 92,
+          "distinct_rate": 0.5434782608695652,
+          "row_rate": 0.5319148936170213
+        },
+        "termCanonical": {
+          "rows": 135,
+          "null_rows": 126,
+          "distinct_terms": 5,
+          "distinct_rate": 1.0,
+          "row_rate": 1.0
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 1,
+        "units_vacuous": 0,
+        "found": 55,
+        "missed": 1,
+        "recall": 0.9821428571428571,
+        "recall_macro": 0.9821428571428571
+      }
+    },
+    "<2010|generic": {
+      "products": {
+        "total": 2,
+        "extracted": 2,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 3,
+        "median": 7.5,
+        "max": 12
+      },
+      "rows": {
+        "summary": 180,
+        "contexts": 452,
+        "dropped": 79
+      },
+      "dropped": {
+        "share": 0.1487758945386064,
+        "by_reason": {
+          "event_not_in_quote": 77,
+          "quote_not_on_page": 2
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.14500941619585686,
+          "quote_not_on_page": 0.003766478342749529
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.3053097345132743,
+          "frequencyWord": 0.7168141592920354,
+          "patientPopulation": 0.4358407079646018,
+          "severity": 0.13053097345132744
+        },
+        "summary": {
+          "frequencyCategory": 0.9166666666666666
+        }
+      },
+      "assertions": {
+        "observed": 448,
+        "placebo_only": 4
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 0.7388888888888889,
+        "sample_n_judged": 2,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.044444444444444446,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.21666666666666667,
+        "disagreement_n_judged": 26,
+        "disagreement_precision": 1.0,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 28
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 180,
+          "null_rows": 0,
+          "distinct_terms": 154,
+          "distinct_rate": 0.551948051948052,
+          "row_rate": 0.5111111111111111
+        },
+        "termCanonical": {
+          "rows": 452,
+          "null_rows": 429,
+          "distinct_terms": 17,
+          "distinct_rate": 0.35294117647058826,
+          "row_rate": 0.34782608695652173
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 10,
+        "units_vacuous": 0,
+        "found": 263,
+        "missed": 4,
+        "recall": 0.9850187265917603,
+        "recall_macro": 0.9845598845598846
+      }
+    },
+    "<2010|other": {
+      "products": {
+        "total": 20,
+        "no_section": 2,
+        "extracted": 18,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 2,
+        "median": 4.0,
+        "max": 18
+      },
+      "rows": {
+        "summary": 1640,
+        "contexts": 4501,
+        "dropped": 132
+      },
+      "dropped": {
+        "share": 0.028491258363911073,
+        "by_reason": {
+          "event_not_in_quote": 119,
+          "quote_not_on_page": 13
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.02568530110079862,
+          "quote_not_on_page": 0.002805957263112454
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.19617862697178404,
+          "frequencyWord": 0.654965563208176,
+          "patientPopulation": 0.3014885580982004,
+          "severity": 0.2921572983781382
+        },
+        "summary": {
+          "frequencyCategory": 0.8670731707317073
+        }
+      },
+      "assertions": {
+        "placebo_only": 50,
+        "class_effect": 54,
+        "other_product": 21,
+        "animal": 1,
+        "negated": 5,
+        "observed": 4367,
+        "hypothetical": 3
+      },
+      "judge": {
+        "precision": 0.9785992005246557,
+        "unclear_share": 0.004422878735829612,
+        "sample_weight": 0.8317073170731707,
+        "sample_n_judged": 21,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.042682926829268296,
+        "prose_only_n_judged": 22,
+        "prose_only_precision": 0.9545454545454546,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.12560975609756098,
+        "disagreement_n_judged": 142,
+        "disagreement_precision": 0.8450704225352113,
+        "disagreement_unclear": 0.035211267605633804,
+        "verdicts": {
+          "yes": 162,
+          "no": 18,
+          "unclear": 5
+        },
+        "errors": 0,
+        "precision_too_few": false
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 1640,
+          "null_rows": 0,
+          "distinct_terms": 916,
+          "distinct_rate": 0.38973799126637554,
+          "row_rate": 0.5451219512195122
+        },
+        "termCanonical": {
+          "rows": 4501,
+          "null_rows": 4294,
+          "distinct_terms": 117,
+          "distinct_rate": 0.5811965811965812,
+          "row_rate": 0.5555555555555556
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 53,
+        "units_vacuous": 3,
+        "found": 1685,
+        "missed": 23,
+        "recall": 0.9865339578454333,
+        "recall_macro": 0.9683774287954507
+      }
+    },
+    "<2010|vaccine": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 3,
+        "median": 3,
+        "max": 3
+      },
+      "rows": {
+        "summary": 60,
+        "contexts": 83,
+        "dropped": 0
+      },
+      "dropped": {
+        "share": 0.0,
+        "by_reason": {},
+        "by_reason_share": {}
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.07228915662650602,
+          "frequencyWord": 0.39759036144578314,
+          "patientPopulation": 0.024096385542168676,
+          "severity": 0.0
+        },
+        "summary": {
+          "frequencyCategory": 0.9666666666666667
+        }
+      },
+      "assertions": {
+        "other_product": 16,
+        "observed": 67
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 0.95,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.03333333333333333,
+        "prose_only_n_judged": 1,
+        "prose_only_precision": 1.0,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.016666666666666666,
+        "disagreement_n_judged": 0,
+        "disagreement_precision": null,
+        "disagreement_unclear": null,
+        "verdicts": {
+          "yes": 1
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 60,
+          "null_rows": 0,
+          "distinct_terms": 60,
+          "distinct_rate": 0.6333333333333333,
+          "row_rate": 0.6333333333333333
+        },
+        "termCanonical": {
+          "rows": 83,
+          "null_rows": 82,
+          "distinct_terms": 1,
+          "distinct_rate": 1.0,
+          "row_rate": 1.0
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 0,
+        "units_vacuous": 0,
+        "found": 0,
+        "missed": 0,
+        "recall": null,
+        "recall_macro": null
+      }
+    },
+    ">=2019|advanced_therapy": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 5,
+        "median": 5,
+        "max": 5
+      },
+      "rows": {
+        "summary": 83,
+        "contexts": 248,
+        "dropped": 13
+      },
+      "dropped": {
+        "share": 0.04980842911877394,
+        "by_reason": {
+          "event_not_in_quote": 13
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.04980842911877394
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.4959677419354839,
+          "frequencyWord": 0.49193548387096775,
+          "patientPopulation": 0.3629032258064516,
+          "severity": 0.3548387096774194
+        },
+        "summary": {
+          "frequencyCategory": 0.9879518072289156
+        }
+      },
+      "assertions": {
+        "observed": 247,
+        "other_product": 1
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 0.9879518072289156,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.012048192771084338,
+        "prose_only_n_judged": 1,
+        "prose_only_precision": 1.0,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.0,
+        "disagreement_n_judged": 0,
+        "disagreement_precision": null,
+        "disagreement_unclear": null,
+        "verdicts": {
+          "yes": 1
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 83,
+          "null_rows": 0,
+          "distinct_terms": 83,
+          "distinct_rate": 0.6144578313253012,
+          "row_rate": 0.6144578313253012
+        },
+        "termCanonical": {
+          "rows": 248,
+          "null_rows": 232,
+          "distinct_terms": 2,
+          "distinct_rate": 0.0,
+          "row_rate": 0.0
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 2,
+        "units_vacuous": 0,
+        "found": 55,
+        "missed": 0,
+        "recall": 1.0,
+        "recall_macro": 1.0
+      }
+    },
+    ">=2019|biosimilar": {
+      "products": {
+        "total": 6,
+        "extracted": 6,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 4,
+        "median": 4.0,
+        "max": 12
+      },
+      "rows": {
+        "summary": 574,
+        "contexts": 1135,
+        "dropped": 157
+      },
+      "dropped": {
+        "share": 0.12151702786377709,
+        "by_reason": {
+          "quote_not_on_page": 1,
+          "event_not_in_quote": 156
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.12074303405572756,
+          "quote_not_on_page": 0.0007739938080495357
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.15859030837004406,
+          "frequencyWord": 0.5797356828193833,
+          "patientPopulation": 0.2105726872246696,
+          "severity": 0.21762114537444935
+        },
+        "summary": {
+          "frequencyCategory": 0.8571428571428571
+        }
+      },
+      "assertions": {
+        "negated": 6,
+        "hypothetical": 6,
+        "class_effect": 1,
+        "other_product": 5,
+        "observed": 1111,
+        "placebo_only": 6
+      },
+      "judge": {
+        "precision": 0.9968743594998974,
+        "unclear_share": 0.00312564050010248,
+        "sample_weight": 0.7996515679442509,
+        "sample_n_judged": 8,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.09407665505226481,
+        "prose_only_n_judged": 14,
+        "prose_only_precision": 1.0,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.10627177700348432,
+        "disagreement_n_judged": 34,
+        "disagreement_precision": 0.9705882352941176,
+        "disagreement_unclear": 0.029411764705882353,
+        "verdicts": {
+          "unclear": 1,
+          "yes": 55
+        },
+        "errors": 0,
+        "precision_too_few": false
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 574,
+          "null_rows": 0,
+          "distinct_terms": 428,
+          "distinct_rate": 0.4485981308411215,
+          "row_rate": 0.5069686411149826
+        },
+        "termCanonical": {
+          "rows": 1135,
+          "null_rows": 1063,
+          "distinct_terms": 30,
+          "distinct_rate": 0.5,
+          "row_rate": 0.4583333333333333
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 20,
+        "units_vacuous": 2,
+        "found": 497,
+        "missed": 18,
+        "recall": 0.9650485436893204,
+        "recall_macro": 0.9555782794753384
+      }
+    },
+    ">=2019|generic": {
+      "products": {
+        "total": 6,
+        "extracted": 6,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 1,
+        "median": 3.5,
+        "max": 8
+      },
+      "rows": {
+        "summary": 452,
+        "contexts": 1315,
+        "dropped": 93
+      },
+      "dropped": {
+        "share": 0.06605113636363637,
+        "by_reason": {
+          "no_quote": 1,
+          "event_not_in_quote": 92
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.06534090909090909,
+          "no_quote": 0.0007102272727272727
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.41673003802281366,
+          "frequencyWord": 0.6433460076045627,
+          "patientPopulation": 0.07604562737642585,
+          "severity": 0.3574144486692015
+        },
+        "summary": {
+          "frequencyCategory": 0.918141592920354
+        }
+      },
+      "assertions": {
+        "observed": 1314,
+        "negated": 1
+      },
+      "judge": {
+        "precision": 0.9885194929442718,
+        "unclear_share": 0.003826835685242765,
+        "sample_weight": 0.831858407079646,
+        "sample_n_judged": 2,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.02654867256637168,
+        "prose_only_n_judged": 2,
+        "prose_only_precision": 1.0,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.1415929203539823,
+        "disagreement_n_judged": 37,
+        "disagreement_precision": 0.918918918918919,
+        "disagreement_unclear": 0.02702702702702703,
+        "verdicts": {
+          "no": 2,
+          "yes": 38,
+          "unclear": 1
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 452,
+          "null_rows": 0,
+          "distinct_terms": 334,
+          "distinct_rate": 0.5029940119760479,
+          "row_rate": 0.5685840707964602
+        },
+        "termCanonical": {
+          "rows": 1315,
+          "null_rows": 1255,
+          "distinct_terms": 34,
+          "distinct_rate": 0.6176470588235294,
+          "row_rate": 0.6166666666666667
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 15,
+        "units_vacuous": 1,
+        "found": 481,
+        "missed": 4,
+        "recall": 0.9917525773195877,
+        "recall_macro": 0.9905507246376813
+      }
+    },
+    ">=2019|other": {
+      "products": {
+        "total": 24,
+        "extracted": 24,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 2,
+        "median": 3.0,
+        "max": 10
+      },
+      "rows": {
+        "summary": 1164,
+        "contexts": 4129,
+        "dropped": 285
+      },
+      "dropped": {
+        "share": 0.06456728590847303,
+        "by_reason": {
+          "quote_not_on_page": 1,
+          "event_not_in_quote": 262,
+          "no_quote": 22
+        },
+        "by_reason_share": {
+          "quote_not_on_page": 0.00022655188038060717,
+          "no_quote": 0.004984141368373357,
+          "event_not_in_quote": 0.05935659265971908
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.46766771615403246,
+          "frequencyWord": 0.57277791232744,
+          "patientPopulation": 0.30540082344393316,
+          "severity": 0.44393315572777914
+        },
+        "summary": {
+          "frequencyCategory": 0.9183848797250859
+        }
+      },
+      "assertions": {
+        "negated": 9,
+        "class_effect": 2,
+        "placebo_only": 2,
+        "other_product": 9,
+        "observed": 4107
+      },
+      "judge": {
+        "precision": 0.9882914193481205,
+        "unclear_share": 0.0,
+        "sample_weight": 0.8668384879725086,
+        "sample_n_judged": 10,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.05240549828178694,
+        "prose_only_n_judged": 12,
+        "prose_only_precision": 0.9166666666666666,
+        "prose_only_unclear": 0.0,
+        "disagreement_weight": 0.08075601374570447,
+        "disagreement_n_judged": 66,
+        "disagreement_precision": 0.9090909090909091,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 81,
+          "no": 7
+        },
+        "errors": 0,
+        "precision_too_few": false
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 1164,
+          "null_rows": 0,
+          "distinct_terms": 621,
+          "distinct_rate": 0.355877616747182,
+          "row_rate": 0.5137457044673539
+        },
+        "termCanonical": {
+          "rows": 4129,
+          "null_rows": 3940,
+          "distinct_terms": 70,
+          "distinct_rate": 0.42857142857142855,
+          "row_rate": 0.3862433862433862
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 52,
+        "units_vacuous": 3,
+        "found": 969,
+        "missed": 4,
+        "recall": 0.9958890030832477,
+        "recall_macro": 0.9951923076923077
+      }
+    },
+    ">=2019|vaccine": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 3,
+        "median": 3,
+        "max": 3
+      },
+      "rows": {
+        "summary": 22,
+        "contexts": 62,
+        "dropped": 0
+      },
+      "dropped": {
+        "share": 0.0,
+        "by_reason": {},
+        "by_reason_share": {}
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.25806451612903225,
+          "frequencyWord": 0.7258064516129032,
+          "patientPopulation": 0.9838709677419355,
+          "severity": 0.03225806451612903
+        },
+        "summary": {
+          "frequencyCategory": 1.0
+        }
+      },
+      "assertions": {
+        "observed": 62
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 1.0,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.0,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.0,
+        "disagreement_n_judged": 0,
+        "disagreement_precision": null,
+        "disagreement_unclear": null,
+        "verdicts": {},
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 22,
+          "null_rows": 0,
+          "distinct_terms": 22,
+          "distinct_rate": 0.6818181818181818,
+          "row_rate": 0.6818181818181818
+        },
+        "termCanonical": {
+          "rows": 62,
+          "null_rows": 62,
+          "distinct_terms": 0,
+          "distinct_rate": null,
+          "row_rate": null
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 2,
+        "units_vacuous": 0,
+        "found": 23,
+        "missed": 0,
+        "recall": 1.0,
+        "recall_macro": 1.0
+      }
+    },
+    "undated|biosimilar": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 2,
+        "median": 2,
+        "max": 2
+      },
+      "rows": {
+        "summary": 48,
+        "contexts": 79,
+        "dropped": 8
+      },
+      "dropped": {
+        "share": 0.09195402298850575,
+        "by_reason": {
+          "event_not_in_quote": 8
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.09195402298850575
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.20253164556962025,
+          "frequencyWord": 0.6075949367088608,
+          "patientPopulation": 0.05063291139240506,
+          "severity": 0.10126582278481013
+        },
+        "summary": {
+          "frequencyCategory": 0.9791666666666666
+        }
+      },
+      "assertions": {
+        "hypothetical": 4,
+        "observed": 75
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 0.9791666666666666,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.020833333333333332,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.0,
+        "disagreement_n_judged": 0,
+        "disagreement_precision": null,
+        "disagreement_unclear": null,
+        "verdicts": {},
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 48,
+          "null_rows": 0,
+          "distinct_terms": 48,
+          "distinct_rate": 0.3333333333333333,
+          "row_rate": 0.3333333333333333
+        },
+        "termCanonical": {
+          "rows": 79,
+          "null_rows": 79,
+          "distinct_terms": 0,
+          "distinct_rate": null,
+          "row_rate": null
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 0,
+        "units_vacuous": 0,
+        "found": 0,
+        "missed": 0,
+        "recall": null,
+        "recall_macro": null
+      }
+    },
+    "undated|generic": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 2,
+        "median": 2,
+        "max": 2
+      },
+      "rows": {
+        "summary": 40,
+        "contexts": 52,
+        "dropped": 0
+      },
+      "dropped": {
+        "share": 0.0,
+        "by_reason": {},
+        "by_reason_share": {}
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.057692307692307696,
+          "frequencyWord": 0.9423076923076923,
+          "patientPopulation": 0.057692307692307696,
+          "severity": 0.0
+        },
+        "summary": {
+          "frequencyCategory": 1.0
+        }
+      },
+      "assertions": {
+        "observed": 52
+      },
+      "judge": {
+        "precision": 1.0,
+        "unclear_share": 0.0,
+        "sample_weight": 0.925,
+        "sample_n_judged": 1,
+        "sample_precision": 1.0,
+        "sample_unclear": 0.0,
+        "prose_only_weight": 0.0,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.075,
+        "disagreement_n_judged": 2,
+        "disagreement_precision": 1.0,
+        "disagreement_unclear": 0.0,
+        "verdicts": {
+          "yes": 3
+        },
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 40,
+          "null_rows": 0,
+          "distinct_terms": 40,
+          "distinct_rate": 0.65,
+          "row_rate": 0.65
+        },
+        "termCanonical": {
+          "rows": 52,
+          "null_rows": 52,
+          "distinct_terms": 0,
+          "distinct_rate": null,
+          "row_rate": null
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 1,
+        "units_vacuous": 0,
+        "found": 21,
+        "missed": 0,
+        "recall": 1.0,
+        "recall_macro": 1.0
+      }
+    },
+    "undated|other": {
+      "products": {
+        "total": 1,
+        "extracted": 1,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 2,
+        "median": 2,
+        "max": 2
+      },
+      "rows": {
+        "summary": 4,
+        "contexts": 12,
+        "dropped": 0
+      },
+      "dropped": {
+        "share": 0.0,
+        "by_reason": {},
+        "by_reason_share": {}
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.6666666666666666,
+          "frequencyWord": 0.3333333333333333,
+          "patientPopulation": 0.0,
+          "severity": 0.3333333333333333
+        },
+        "summary": {
+          "frequencyCategory": 1.0
+        }
+      },
+      "assertions": {
+        "observed": 12
+      },
+      "judge": {
+        "precision": null,
+        "unclear_share": null,
+        "sample_weight": 1.0,
+        "sample_n_judged": 0,
+        "sample_precision": null,
+        "sample_unclear": null,
+        "prose_only_weight": 0.0,
+        "prose_only_n_judged": 0,
+        "prose_only_precision": null,
+        "prose_only_unclear": null,
+        "disagreement_weight": 0.0,
+        "disagreement_n_judged": 0,
+        "disagreement_precision": null,
+        "disagreement_unclear": null,
+        "verdicts": {},
+        "errors": 0,
+        "precision_too_few": true
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 4,
+          "null_rows": 0,
+          "distinct_terms": 4,
+          "distinct_rate": 1.0,
+          "row_rate": 1.0
+        },
+        "termCanonical": {
+          "rows": 12,
+          "null_rows": 12,
+          "distinct_terms": 0,
+          "distinct_rate": null,
+          "row_rate": null
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 1,
+        "units_vacuous": 1,
+        "found": 0,
+        "missed": 0,
+        "recall": null,
+        "recall_macro": 1.0
+      }
+    }
+  },
+  "cost": null
+}

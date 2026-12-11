@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from score import load_scorer  # noqa: E402
+from score import load_scorer
 
 SECTION = 'undesirable effects'
 
@@ -44,7 +44,7 @@ def rp(tp: int, fp: int, fn: int) -> str:
 
 def main(src: Path, gold_dir: Path, runs: list[Path]) -> None:
     exact = load_scorer(src)
-    print(f'{"run":<44}{"events":>11}{"category":>11}{"percent":>11}   (recall/precision, pooled)')
+    print(f'{"run":<44}{"events":>11}{"category":>11}{"percent":>11}   (recall/precision, pooled)')  # noqa: T201
     for run in runs:
         counts = {k: [0, 0, 0] for k in ('events', 'category', 'percent')}
         for gold_csv in sorted(gold_dir.glob('*.csv')):
@@ -57,14 +57,20 @@ def main(src: Path, gold_dir: Path, runs: list[Path]) -> None:
             p_events = {exact.normalise_label(x) for x in pred['predicted_labels']} - {None}
             sets = {
                 'events': (p_events, g_events),
-                'category': (pairs(exact, pred['predicted_label_contexts'])[0], pairs(exact, gold['gold_label_contexts'])[0]),
-                'percent': (pairs(exact, pred['predicted_label_contexts'])[1], pairs(exact, gold['gold_label_contexts'])[1]),
+                'category': (
+                    pairs(exact, pred['predicted_label_contexts'])[0],
+                    pairs(exact, gold['gold_label_contexts'])[0],
+                ),
+                'percent': (
+                    pairs(exact, pred['predicted_label_contexts'])[1],
+                    pairs(exact, gold['gold_label_contexts'])[1],
+                ),
             }
             for key, (p, g) in sets.items():
                 counts[key][0] += len(p & g)
                 counts[key][1] += len(p - g)
                 counts[key][2] += len(g - p)
-        print(f'{run.name:<44}' + ''.join(f'{rp(*counts[k]):>11}' for k in counts))
+        print(f'{run.name:<44}' + ''.join(f'{rp(*counts[k]):>11}' for k in counts))  # noqa: T201
 
 
 if __name__ == '__main__':

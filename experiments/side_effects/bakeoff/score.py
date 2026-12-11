@@ -1,6 +1,6 @@
 """Bake-off, step 3: merge page results per label and score them with the prototype's scorer.
 
-Throwaway spike (D14). For each model × input form, writes a run folder in the prototype's
+Throwaway spike (D14). For each model x input form, writes a run folder in the prototype's
 layout (``<doc>/predictions.json`` + ``extraction_complete``) and scores it with
 ``safety2.evaluation.exact`` against the gold CSVs, unchanged. Also sums tokens and cost.
 
@@ -86,9 +86,10 @@ def main(results: Path, src: Path, gold: Path, runs_out: Path) -> None:
                 'tokens_in': total['input'], 'tokens_out': total['output'], 'cost_usd': round(cost, 3),
             })
     (runs_out / 'bakeoff_summary.json').write_text(json.dumps(rows, indent=1))
-    print('model              input  AE R  AE P  Fq R  Fq P | macro AE R  AE P  Fq R  Fq P | cost   trunc')
+    print('model              input  AE R  AE P  Fq R  Fq P | macro AE R  AE P  Fq R  Fq P | cost   trunc')  # noqa: T201
     for r in rows:
-        print(f"{r['model']:<18} {r['input']:<5} {r['ae_r']:.2f}  {r['ae_p']:.2f}  {r['fq_r']:.2f}  {r['fq_p']:.2f} |"
+        print(  # noqa: T201
+            f"{r['model']:<18} {r['input']:<5} {r['ae_r']:.2f}  {r['ae_p']:.2f}  {r['fq_r']:.2f}  {r['fq_p']:.2f} |"
               f"       {r['ae_r_macro']:.2f}  {r['ae_p_macro']:.2f}  {r['fq_r_macro']:.2f}  {r['fq_p_macro']:.2f} |"
               f" ${r['cost_usd']:<5} {r['truncated']}")
 

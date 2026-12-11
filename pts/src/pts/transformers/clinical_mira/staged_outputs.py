@@ -51,6 +51,8 @@ if TYPE_CHECKING:
 
     from otter.config.model import Config
 
+    from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
+
 METADATA_KEYS = ('kind', 'model', 'tag', 'model_revisions')
 """The keys every snapshot's metadata holds."""
 
@@ -460,6 +462,88 @@ class MoaOutput:
         return scan_dataset(f'{uri.rstrip("/")}/data.parquet').collect()
 
 
+SIDE_EFFECTS_EMA_ATTRIBUTION = 'Source: European Medicines Agency (EMA), https://www.ema.europa.eu'
+"""Acknowledgement every side-effect snapshot's metadata carries."""
+
+
+@dataclass(frozen=True)
+class SideEffectsEmaOutput:
+    """The side effects of the EMA product information, tagged by the extraction and judge that produced them.
+
+    Its tag is the first 12 hex of the extraction revision (``side_effects.extract.side_effects_revision``), then
+    ``-p`` and the first 8 hex of the sha256 of ``logic_version``, the judge revision, ``params`` (runs, judge
+    model, judge sample share) and ``max_products``.
+    """
+
+    name: str
+    model: str
+    params: dict[str, Any]
+    logic_version: int
+
+    def revisions(
+        self, judge_model: str, effort: str | None = None, prompt: ExtractPrompt | None = None
+    ) -> dict[str, str]:
+        """The extraction revision of ``model`` (at ``effort``, with ``prompt``) and the judge's, by model."""
+        # imported here: the side_effects modules import this one, and units pulls in the PDF libraries
+        from pts.transformers.clinical_mira.side_effects import extract, judge, schemas, units
+
+        extraction = extract.side_effects_revision(
+            self.model,
+            schemas.load_prompt(prompt or extract.EXTRACT_PROMPT),
+            units.UNIT_RENDER_VERSION,
+            effort or extract.EXTRACT_EFFORT,
+            extract.EXTRACT_MAX_TOKENS,
+        )
+        return {self.model: extraction, judge_model: judge.judge_revision(judge_model, schemas.load_prompt('judge'))}
+
+    def tag(
+        self,
+        params: dict[str, Any],
+        max_products: int | None,
+        effort: str | None = None,
+        prompt: ExtractPrompt | None = None,
+    ) -> str:
+        """The output revision of a staging run with ``params`` over ``max_products`` products, or all if None.
+
+        The extraction ``effort`` and ``prompt`` are not in ``params``: they enter through the extraction revision,
+        the tag's prefix.
+        """
+        revisions = self.revisions(params['judge_model'], effort, prompt)
+        document = json.dumps(
+            {
+                'logic_version': self.logic_version,
+                'judge_revision': revisions[params['judge_model']],
+                'params': params,
+                'max_products': max_products,
+            },
+            sort_keys=True,
+        )
+        return f'{revisions[self.model][:12]}-p{hashlib.sha256(document.encode("utf-8")).hexdigest()[:8]}'
+
+    def release_tag(self) -> str:
+        """The tag of a full staging run by this code's defaults, the one a release reads."""
+        return self.tag(self.params, None)
+
+    def metadata(
+        self,
+        params: dict[str, Any],
+        max_products: int | None,
+        effort: str | None = None,
+        prompt: ExtractPrompt | None = None,
+    ) -> dict[str, Any]:
+        """The snapshot metadata of a staging run with ``params`` over ``max_products`` products.
+
+        ``effort`` and ``prompt`` are those of the extraction.
+        """
+        return {
+            'kind': self.name,
+            'model': self.model,
+            'tag': self.tag(params, max_products, effort, prompt),
+            'model_revisions': self.revisions(params['judge_model'], effort, prompt),
+            'attribution': SIDE_EFFECTS_EMA_ATTRIBUTION,
+        }
+
+
 STOP_REASONS = StagedOutput(
     name='stop_reasons',
     model=STOP_REASONS_MODEL,
@@ -540,4 +624,17 @@ MOA_LITERATURE = MoaOutput(
         'schema_sha256': schema_digest(schemas.MoaExtraction),
     },
     logic_version=1,
+)
+
+SIDE_EFFECTS_EMA = SideEffectsEmaOutput(
+    name='side_effects_ema',
+    model='claude-haiku-5-5',
+    params={
+        'runs': 3,
+        'judge_model': 'claude-sonnet-5-5',
+        'judge_sample_share': 0.05,
+        'judge_prose_share': 0.5,
+        'judge_sample_reserve': 0.3,
+    },
+    logic_version=3,
 )

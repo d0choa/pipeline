@@ -1,0 +1,70 @@
+"""Normalise adverse-event terms: a display label and a merge key that ignore marker and spelling variants."""
+
+import re
+import unicodedata
+
+_SEE = re.compile(r'\s*\((?:see|refer to)[^)]*\)\s*$', re.IGNORECASE)
+_MARKERS = re.compile(r'[*†‡§#¶¹²³⁴⁵⁶⁷⁸⁹⁰]+$')
+_GLUED_DIGITS = re.compile(r'(?<=[a-z]{3})\d{1,2}$', re.IGNORECASE)
+_ABBREVIATION_IN_PARENTHESES = re.compile(r'\s*\([A-Z0-9-]{2,8}\)$')
+_PLURAL_SUFFIX = re.compile(r'\(s\)$')
+_SITE = re.compile(r'^(.+?)\s+at\s+(?:the\s+)?(injection|infusion|application)\s+site$')
+_UK_SPELLING = (
+    (re.compile(r'\bdiarrhea'), 'diarrhoea'),
+    (re.compile(r'(?<!a)emia\b'), 'aemia'),
+    (re.compile(r'\bedema'), 'oedema'),
+    (re.compile(r'(?<![a-z])hem(?=at|or|ol|og|ang)'), 'haem'),
+    (re.compile(r'(?<!o)esophag'), 'oesophag'),
+    (re.compile(r'paresthes'), 'paraesthes'),
+    (re.compile(r'leukemia'), 'leukaemia'),
+    (re.compile(r'(?<!o)estrogen'), 'oestrogen'),
+    (re.compile(r'\bfetal'), 'foetal'),
+    (re.compile(r'gastro\s*o?e(?=sophag)'), 'gastrooe'),
+)
+_ABBREVIATIONS = {
+    'crs': 'cytokine release syndrome',
+    'ards': 'acute respiratory distress syndrome',
+    'onj': 'osteonecrosis of the jaw',
+    'icans': 'immune effector cell associated neurotoxicity syndrome',
+    'aml': 'acute myeloid leukaemia',
+    'mds': 'myelodysplastic syndrome',
+    'alt': 'alanine aminotransferase',
+    'ast': 'aspartate aminotransferase',
+    'ggt': 'gamma glutamyltransferase',
+    'gvhd': 'graft versus host disease',
+    'pres': 'posterior reversible encephalopathy syndrome',
+    'dic': 'disseminated intravascular coagulation',
+    'sjs': 'stevens johnson syndrome',
+    'ten': 'toxic epidermal necrolysis',
+    'prca': 'pure red cell aplasia',
+    'pml': 'progressive multifocal leukoencephalopathy',
+    'ild': 'interstitial lung disease',
+    'uti': 'urinary tract infection',
+    'urti': 'upper respiratory tract infection',
+    'dvt': 'deep vein thrombosis',
+    'pe': 'pulmonary embolism',
+    'hfs': 'hand foot syndrome',
+    'ppe': 'palmar plantar erythrodysaesthesia',
+}
+_NOT_PLURAL_ENDINGS = ('ss', 'us', 'is', 'es')
+
+
+def display_term(term: str) -> str:
+    """The term as a label: footnote markers and cross-references removed, case kept."""
+    text = _SEE.sub('', unicodedata.normalize('NFKC', term))
+    text = _GLUED_DIGITS.sub('', _MARKERS.sub('', text.strip()))
+    return text.strip()
+
+
+def event_key(term: str) -> str:
+    """The merge key of a term: spelling, abbreviation, site order and plural variants of one event share it."""
+    text = _ABBREVIATION_IN_PARENTHESES.sub('', display_term(term))
+    text = _PLURAL_SUFFIX.sub('', text.casefold().replace('-', ' '))
+    for pattern, replacement in _UK_SPELLING:
+        text = pattern.sub(replacement, text)
+    text = ' '.join(_ABBREVIATIONS.get(token, token) for token in text.split())
+    text = _SITE.sub(r'\2 site \1', text).replace('in the extremity', 'in extremity')
+    tokens = text.split()
+    if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
+        tokens[-1] = tokens[-1][:-1]
+    return ' '.join(tokens)

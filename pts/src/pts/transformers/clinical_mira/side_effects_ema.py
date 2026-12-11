@@ -1,0 +1,402 @@
+"""Transformer that stages the side effects stated in section 4.8 of EMA's product information.
+
+Each downloaded product's PDF is cut into page units, and every unit is extracted ``runs`` times through the record
+store, so a rerun computes only what the store lacks. The extractions become grounded contexts, dropped contexts and
+a per-product summary; the summary rows the runs disagree on, and a sample of the rest, are judged. The snapshot is
+four write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``, ``contexts`` and, last,
+``summary``, so a published summary means a complete snapshot.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+from typing import TYPE_CHECKING, Any, Literal
+
+import polars as pl
+from loguru import logger
+from otter.storage.synchronous.handle import StorageHandle
+from pydantic import BaseModel, ConfigDict
+
+from pts.transformers.clinical_mira.record_store import ComputeAborted, publish_snapshot, read_records
+from pts.transformers.clinical_mira.side_effects.extract import (
+    EXTRACT_EFFORT,
+    EXTRACT_MODEL,
+    EXTRACT_PROMPT,
+    extract_units,
+    needs_retry,
+    record_text,
+)
+from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
+from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
+from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
+from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
+from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
+
+if TYPE_CHECKING:
+    from otter.config.model import Config
+
+JUDGE_SEED = 0
+"""Seed of the sample of agreed summary rows sent to the judge."""
+JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
+
+
+class SideEffectsEmaSettings(BaseModel):
+    """Settings for the side_effects_ema transformer."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    store_uri: str
+    """Root of the record stores, an absolute URI. Sits outside the staging version so a unit seen in an earlier
+        version is not extracted again."""
+    snapshot: str
+    """The staging version. Prefixes the id of the runs this step writes and names the batch state files."""
+    runs: int = SIDE_EFFECTS_EMA.params['runs']
+    """Independent extractions of each unit."""
+    max_products: int | None = None
+    """The most products to process, the first by EMA product number among the downloaded ones, or None for all.
+        When set, ``products`` lists only those; otherwise it lists every manifest row."""
+    judge_sample_share: float = SIDE_EFFECTS_EMA.params['judge_sample_share']
+    """Share of the summary rows all runs agree on, other than the prose-only ones, that is judged too."""
+    judge_prose_share: float = SIDE_EFFECTS_EMA.params['judge_prose_share']
+    """Share of the prose-only agreed rows (no table context, no frequency category) that is judged."""
+    judge_sample_reserve: float = SIDE_EFFECTS_EMA.params['judge_sample_reserve']
+    """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements."""
+    extract_effort: Literal['low', 'medium', 'high'] = EXTRACT_EFFORT
+    """Claude effort of the extraction. Part of the extraction revision, so of the snapshot tag."""
+    extract_prompt: ExtractPrompt = EXTRACT_PROMPT
+    """Packaged prompt of the extraction. Part of the extraction revision, so of the snapshot tag."""
+    max_compute: int | None = None
+    """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
+    max_judge: int | None = None
+    """The most judge requests the run may send, or None for no limit. Beyond it a seeded subset is judged,
+        the reserved share of agreed rows first, then disagreements, and the other selected rows keep a null verdict."""
+    workspace_id_env: str = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
+    """Name of the environment variable holding the Claude workspace id."""
+
+    def params(self) -> dict[str, Any]:
+        """The parameters of the snapshot tag these settings stage."""
+        return {
+            **SIDE_EFFECTS_EMA.params,
+            'runs': self.runs,
+            'judge_sample_share': self.judge_sample_share,
+            'judge_prose_share': self.judge_prose_share,
+            'judge_sample_reserve': self.judge_sample_reserve,
+        }
+
+
+def read_manifest(uri: str, config: Config) -> pl.DataFrame:
+    """The products of the pis manifest ``uri`` (jsonl), ordered by product number.
+
+    Raises:
+        ValueError: If a product number appears on more than one row.
+    """
+    content, _ = StorageHandle(uri, config=config).read()
+    manifest = pl.read_ndjson(io.BytesIO(content), infer_schema_length=None)
+    duplicated = manifest.filter(pl.col('emaProductNumber').is_duplicated())['emaProductNumber'].unique().sort()
+    if duplicated.len():
+        msg = f'{duplicated.len()} products on more than one manifest row, e.g. {duplicated.head(5).to_list()}'
+        raise ValueError(msg)
+    return manifest.with_columns(pl.col('documentDate').cast(pl.String).str.to_date(strict=False)).sort(
+        'emaProductNumber'
+    )
+
+
+def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tuple[list[Unit], dict[str, str]]:
+    """The page units of every product, and the error of each product whose PDF could not be read or cut."""
+    units: list[Unit] = []
+    errors: dict[str, str] = {}
+    for number, pdf_path in manifest.select('emaProductNumber', 'pdfPath').iter_rows():
+        uri = f'{pdf_dir.rstrip("/")}/{pdf_path.rpartition("/")[2]}'
+        try:
+            content, _ = StorageHandle(uri, config=config).read()
+            units += build_units(content, number)
+        except Exception as e:
+            logger.error(f'{number}: could not cut {uri} into units: {e}')
+            errors[number] = f'{type(e).__name__}: {e}'
+    return units, errors
+
+
+def _missing(texts: set[str], store_uri: str, revision: str, config: Config) -> int:
+    """The record ``texts`` without an ``ok`` record at ``revision``."""
+    records = read_records(f'{store_uri.rstrip("/")}/{EXTRACT_MODEL}', config, pl.String())
+    done = set(records.filter((pl.col('status') == 'ok') & (pl.col('model_revision') == revision))['text'].to_list())
+    return len(texts - done)
+
+
+def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
+    """The first-attempt unit extractions without an ``ok`` record at ``revision``."""
+    texts = {record_text(unit, run) for unit in units for run in range(1, runs + 1)}
+    return _missing(texts, store_uri, revision, config)
+
+
+def _retry_flagged(
+    extractions: pl.DataFrame,
+    units: list[Unit],
+    settings: SideEffectsEmaSettings,
+    revision: str,
+    pending: int,
+    config: Config,
+    client: Any,
+) -> tuple[pl.DataFrame, int]:
+    """Extract once more each unit-run whose output is mostly unquoted, and replace its row where there is output.
+
+    Returns:
+        The extractions and the number of unit-runs whose row a retry replaced.
+
+    Raises:
+        ComputeTooLarge: If the first pass and the retries still to compute pass ``max_compute``: a snapshot published
+            without them could not take them later, so the operator raises the cap and reruns.
+    """
+    by_key = {unit.unit_key: unit for unit in units}
+    flagged = {
+        run: [by_key[key] for key, output in rows if needs_retry(output)]
+        for run, rows in (
+            (run, extractions.filter(pl.col('run') == run).select('unit_key', 'output').iter_rows())
+            for run in range(1, settings.runs + 1)
+        )
+    }
+    total = sum(len(flagged_units) for flagged_units in flagged.values())
+    if not total:
+        return extractions, 0
+    texts = {record_text(unit, run, 2) for run, flagged_units in flagged.items() for unit in flagged_units}
+    to_compute = _missing(texts, settings.store_uri, revision, config)
+    if settings.max_compute is not None and pending + to_compute > settings.max_compute:
+        msg = (
+            f'{total} unit runs returned most contexts without a quote; {to_compute} retries and {pending} '
+            f'extractions to compute, more than max_compute {settings.max_compute}'
+        )
+        raise ComputeTooLarge(msg)
+    logger.info(f'retrying {total} unit runs that returned most contexts without a quote')
+    retried = pl.concat([
+        extract_units(
+            flagged_units,
+            run=run,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=client,
+            model=SIDE_EFFECTS_EMA.model,
+            attempt=2,
+            effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
+        )
+        for run, flagged_units in flagged.items()
+        if flagged_units
+    ]).filter(pl.col('output').is_not_null())
+    replaced = extractions.join(retried, on=['unit_key', 'run'], how='left', suffix='_retry', maintain_order='left')
+    logger.info(f'{retried.height} of {total} retried unit runs replaced')
+    return (
+        replaced.with_columns(
+            output=pl.coalesce('output_retry', 'output'),
+            error=pl
+            .when(pl.col('output_retry').is_not_null())
+            .then(pl.lit(None, pl.String))
+            .otherwise(pl.col('error')),
+        ).select(extractions.columns),
+        retried.height,
+    )
+
+
+def _products(
+    manifest: pl.DataFrame, units: list[Unit], extractions: pl.DataFrame, pdf_errors: dict[str, str]
+) -> pl.DataFrame:
+    """The manifest rows with their number of units, ``status`` and the error of a failed product.
+
+    ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
+    has no output in some run; ``no_section``: no 4.8 was found.
+    """
+    unit_products = pl.DataFrame(
+        {'unit_key': [u.unit_key for u in units], 'emaProductNumber': [u.ema_product_number for u in units]},
+        schema={'unit_key': pl.String, 'emaProductNumber': pl.String},
+    )
+    failed = (
+        extractions
+        .filter(pl.col('output').is_null())
+        .join(unit_products.unique(), on='unit_key')
+        .group_by('emaProductNumber')
+        .agg(pl.col('error').min().alias('extractionError'))
+    )
+    counts = unit_products.group_by('emaProductNumber').agg(pl.len().cast(pl.Int64).alias('units'))
+    pdf = pl.DataFrame(
+        {'emaProductNumber': list(pdf_errors), 'pdfError': list(pdf_errors.values())},
+        schema={'emaProductNumber': pl.String, 'pdfError': pl.String},
+    )
+    return (
+        manifest
+        .join(counts, on='emaProductNumber', how='left', maintain_order='left')
+        .join(failed, on='emaProductNumber', how='left', maintain_order='left')
+        .join(pdf, on='emaProductNumber', how='left', maintain_order='left')
+        .with_columns(
+            pl.col('units').fill_null(0),
+            error=pl.coalesce(
+                pl.when(pl.col('status') != 'downloaded').then(pl.lit('download: ') + pl.col('status')),
+                'pdfError',
+                'extractionError',
+            ),
+        )
+        .with_columns(
+            status=pl
+            .when(pl.col('error').is_not_null())
+            .then(pl.lit('failed'))
+            .when(pl.col('units') == 0)
+            .then(pl.lit('no_section'))
+            .otherwise(pl.lit('extracted'))
+        )
+        .drop('pdfError', 'extractionError')
+    )
+
+
+def stage_side_effects(
+    source: dict[str, str],
+    destination: str,
+    settings: SideEffectsEmaSettings,
+    config: Config,
+    client: Any = None,
+) -> dict[str, Any]:
+    """Stage the side effects of the downloaded EMA product information and publish them as a snapshot.
+
+    Args:
+        source: Keys ``manifest``, the pis manifest (jsonl), and ``pdf_dir``, the directory of the downloaded PDFs.
+        destination: The directory holding one snapshot per tag.
+        settings: The validated settings.
+        config: The otter config.
+        client: The Anthropic client, ``AnthropicGoogleCloud()`` when ``None``.
+
+    Returns:
+        dict[str, Any]: The snapshot tag, the counts in its metadata, the unit extractions to compute, and whether the
+        summary was published.
+
+    Raises:
+        ValueError: If a product appears on more than one manifest row.
+        ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision,
+            counting the retries of mostly unquoted unit runs (checked after the first pass, before publishing).
+        ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
+            is unset.
+    """
+    params = settings.params()
+    metadata = SIDE_EFFECTS_EMA.metadata(
+        params, settings.max_products, settings.extract_effort, settings.extract_prompt
+    )
+    tag = metadata['tag']
+    revision = metadata['model_revisions'][SIDE_EFFECTS_EMA.model]
+
+    manifest = read_manifest(source['manifest'], config)
+    downloaded = manifest.filter(pl.col('status') == 'downloaded')
+    if settings.max_products is not None:
+        downloaded = downloaded.head(settings.max_products)
+        manifest = downloaded
+    units, pdf_errors = _product_units(downloaded, source['pdf_dir'], config)
+    logger.info(
+        f'{manifest.height} products, {downloaded.height} downloaded, {len(units)} units, '
+        f'{len(pdf_errors)} PDFs unreadable'
+    )
+
+    pending = _pending(units, settings.runs, settings.store_uri, revision, config)
+    if settings.max_compute is not None and pending > settings.max_compute:
+        msg = f'{pending} unit extractions to compute, more than max_compute {settings.max_compute}'
+        raise ComputeTooLarge(msg)
+    if pending and client is None and not os.environ.get(settings.workspace_id_env):
+        msg = f'{settings.workspace_id_env} is not set, so {pending} unit extractions cannot be sent to Claude'
+        raise ComputeAborted(msg)
+
+    # a unit key is the page's content: products sharing a PDF share their units, extracted once
+    distinct = list({unit.unit_key: unit for unit in units}.values())
+    first_pass = pl.concat([
+        extract_units(
+            distinct,
+            run=run,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=client,
+            model=SIDE_EFFECTS_EMA.model,
+            effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
+        )
+        for run in range(1, settings.runs + 1)
+    ])
+    extractions, retried = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
+    unit_rows = units_frame(units)
+    contexts = contexts_frame(extractions, unit_rows, manifest, runs=settings.runs)
+    dropped = dropped_frame(extractions, unit_rows, manifest)
+    summary = summary_frame(contexts)
+
+    selected = select_for_judging(
+        summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share
+    )
+    selected_count = selected.height
+    selected = cap_judging(
+        selected,
+        units,
+        max_requests=settings.max_judge,
+        seed=JUDGE_SEED,
+        sample_reserve=settings.judge_sample_reserve,
+        store_uri=settings.store_uri,
+        config=config,
+        model=params['judge_model'],
+    )
+    logger.info(
+        f'judging {selected.height} of {selected_count} selected rows '
+        f'({selected_count - selected.height} left unjudged by max_judge {settings.max_judge})'
+    )
+    judged = judge(
+        selected,
+        units,
+        store_uri=settings.store_uri,
+        snapshot=settings.snapshot,
+        config=config,
+        client=client,
+        model=params['judge_model'],
+    )
+    # keyed on the merge key: two keys of a product can share a display label
+    summary = summary.join(
+        judged.select('emaProductNumber', 'eventKey', *JUDGE_COLUMNS),
+        on=['emaProductNumber', 'eventKey'],
+        how='left',
+        maintain_order='left',
+    ).drop('eventKey')
+    products = _products(manifest, units, extractions, pdf_errors)
+
+    statuses = products['status'].value_counts()
+    counts = {
+        'products': {
+            s: int(statuses.filter(pl.col('status') == s)['count'].sum()) for s in ('extracted', 'no_section', 'failed')
+        },
+        'units': len(units),
+        'contexts': contexts.height,
+        'dropped': dropped.height,
+        'summary': summary.height,
+        'judged': judged.height,
+        'retried': retried,
+    }
+    judge_counts = {
+        'max_judge': settings.max_judge,
+        'selected': selected_count,
+        'judged': judged.height,
+        'dropped_by_cap': selected_count - judged.height,
+    }
+    metadata = {**metadata, 'counts': counts, 'judge': judge_counts}
+    uri = f'{destination.rstrip("/")}/{tag}'
+    published = False
+    for table, frame in (('products', products), ('dropped', dropped), ('contexts', contexts), ('summary', summary)):
+        published = publish_snapshot(frame, f'{uri}/{table}', {**metadata, 'table': table}, config)
+
+    return {'tag': tag, **counts, 'to_compute': pending, 'published': published}
+
+
+def side_effects_ema(
+    source: dict[str, str], destination: dict[str, str], settings: dict[str, Any], config: Config
+) -> None:
+    """Stage the side effects stated in EMA's product information, reusing earlier extractions.
+
+    Args:
+        source: Keys ``manifest``, the pis manifest (jsonl), and ``pdf_dir``, the directory of the downloaded PDFs.
+        destination: Key ``side_effects``, the directory of tagged snapshots.
+        settings: See :py:class:`SideEffectsEmaSettings`.
+        config: The otter config.
+    """
+    s = SideEffectsEmaSettings.model_validate(settings)
+    stats = stage_side_effects(source, destination['side_effects'], s, config)
+    logger.info(f'side effects staged: {stats}')

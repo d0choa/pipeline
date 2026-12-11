@@ -1,0 +1,456 @@
+import json
+
+import polars as pl
+import pytest
+
+from pts.transformers.clinical_mira.side_effects.layers import (
+    contexts_frame,
+    dropped_frame,
+    summary_frame,
+    units_frame,
+)
+from pts.transformers.clinical_mira.side_effects.units import Unit
+
+PAGE = 'Nausea was reported as common (12.7%). Headache was uncommon. Dizziness occurred in animals.'
+QUOTE_NAUSEA = 'Nausea was reported as common'
+QUOTE_HEADACHE = 'Headache was uncommon'
+
+
+def unit(smpc: int = 1, page: int = 3, text: str = PAGE, product: str = 'EMEA/H/C/001') -> Unit:
+    return Unit(f'key-{smpc}-{page}', product, f'{product}#{smpc}', page, b'', text, False)
+
+
+def event(name: str, quote: str | None, word: str | None = None, percent: str | None = None, **extra) -> dict:
+    context = {'frequency_word': word, 'frequency_percent': percent, 'evidence_quote': quote, 'source': 'unspecified'}
+    return {
+        'adverse_event': name,
+        'term_canonical': extra.pop('term_canonical', None),
+        'assertion': extra.pop('assertion', 'observed'),
+        'contexts': [context | extra],
+    }
+
+
+def row(unit_key: str, run: int, events: list[dict] | None, error: str | None = None) -> dict:
+    output = None if events is None else json.dumps({'adverse_events': events})
+    return {'unit_key': unit_key, 'run': run, 'output': output, 'error': error}
+
+
+def extractions(rows: list[dict]) -> pl.DataFrame:
+    return pl.DataFrame(rows, schema={'unit_key': pl.String, 'run': pl.Int64, 'output': pl.String, 'error': pl.String})
+
+
+MANIFEST = pl.DataFrame({
+    'emaProductNumber': ['EMEA/H/C/001'],
+    'documentUrl': ['https://ema.example/a.pdf'],
+    'documentDate': ['2026-01-02'],
+})
+
+
+def layers(rows: list[dict], units: list[Unit] | None = None):
+    u, e = units_frame(units or [unit()]), extractions(rows)
+    return contexts_frame(e, u, MANIFEST), dropped_frame(e, u, MANIFEST)
+
+
+def test_units_frame_columns():
+    frame = units_frame([unit()])
+    assert frame.columns == [
+        *('unit_key', 'ema_product_number', 'smpc_id', 'page', 'page_text', 'has_context'),
+        *('page_text_alt', 'context_text', 'context_page'),
+    ]
+    assert frame['page'][0] == 3
+
+
+def test_context_grounded_on_context_page_takes_that_page():
+    second = Unit('key-1-4', 'EMEA/H/C/001', 'EMEA/H/C/001#1', 4, b'', 'Dizziness was rare.', True, '', PAGE, 3)
+    contexts, dropped = layers(
+        [row('key-1-4', 1, [event('Nausea', QUOTE_NAUSEA), event('Dizziness', 'Dizziness was rare')])], [second]
+    )
+    assert dropped.height == 0
+    assert dict(zip(contexts['adverseEvent'], contexts['page'], strict=True)) == {'Nausea': 3, 'Dizziness': 4}
+    assert 'context_text' not in contexts.columns
+
+
+def test_contexts_carry_provenance_and_parsed_values():
+    contexts, dropped = layers([
+        row('key-1-3', r, [event('Nausea', QUOTE_NAUSEA, 'common', '12.7')]) for r in (1, 2, 3)
+    ])
+    assert dropped.height == 0
+    r = contexts.row(0, named=True)
+    assert contexts.height == 1
+    assert (r['emaProductNumber'], r['smpcId'], r['page']) == ('EMEA/H/C/001', 'EMEA/H/C/001#1', 3)
+    assert r['unitKeys'] == ['key-1-3']
+    assert r['frequencyPercent'] == 12.7 and r['frequencyWord'] == 'common'
+    assert r['evidenceQuote'] == QUOTE_NAUSEA and r['agreement'] == 1.0
+    assert (r['documentUrl'], r['documentDate']) == ('https://ema.example/a.pdf', '2026-01-02')
+    assert contexts.schema['frequencyPercent'] == pl.Float64 and contexts.schema['agreement'] == pl.Float64
+
+
+def test_agreement_counts_runs_over_configured_runs():
+    contexts, _ = layers([
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+        row('key-1-3', 2, [event('nausea ', QUOTE_NAUSEA, 'common')]),
+        row('key-1-3', 3, None, error='boom'),
+    ])
+    assert contexts.height == 1 and contexts['agreement'][0] == pytest.approx(2 / 3)
+    contexts, _ = layers([row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common')])])
+    assert contexts['agreement'][0] == pytest.approx(1 / 3)
+    e, u = extractions([row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA)])]), units_frame([unit()])
+    assert contexts_frame(e, u, MANIFEST, runs=2)['agreement'][0] == 0.5
+
+
+def test_layers_empty_unit():
+    contexts, dropped = layers([row('key-1-3', 1, [])])
+    assert contexts.height == 0 and dropped.height == 0
+    assert 'evidenceQuote' in contexts.columns and 'dropReason' in dropped.columns
+    assert summary_frame(contexts).height == 0
+
+
+def test_layers_no_extractions():
+    contexts, dropped = layers([])
+    assert contexts.height == 0 and dropped.height == 0
+
+
+def test_ungrounded_context_dropped_with_reason():
+    contexts, dropped = layers([
+        row(
+            'key-1-3',
+            1,
+            [
+                event('Nausea', QUOTE_NAUSEA),
+                event('Fever', 'Fever was very common'),
+                event('Headache', None),
+                event('Dizziness', QUOTE_HEADACHE),
+            ],
+        )
+    ])
+    assert contexts['adverseEvent'].to_list() == ['Nausea']
+    reasons = dict(zip(dropped['adverseEvent'], dropped['dropReason'], strict=True))
+    assert reasons == {'Fever': 'quote_not_on_page', 'Headache': 'no_quote', 'Dizziness': 'event_not_in_quote'}
+    assert dropped.columns == [
+        *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
+        *('documentUrl', 'documentDate'),
+    ]
+    quotes = dict(zip(dropped['adverseEvent'], dropped['evidenceQuote'], strict=True))
+    assert quotes == {'Fever': 'Fever was very common', 'Headache': None, 'Dizziness': QUOTE_HEADACHE}
+    assert dropped['documentUrl'].to_list() == ['https://ema.example/a.pdf'] * 3
+    assert dropped['documentDate'].to_list() == ['2026-01-02'] * 3
+
+
+def test_event_without_contexts_is_dropped_for_no_quote():
+    ev = {'adverse_event': 'Nausea', 'term_canonical': None, 'assertion': 'observed', 'contexts': []}
+    contexts, dropped = layers([row('key-1-3', 1, [ev])])
+    assert contexts.height == 0 and dropped['dropReason'].to_list() == ['no_quote']
+
+
+def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
+    base = {
+        'emaProductNumber': 'P1',
+        'smpcId': f'P1#{smpc}',
+        'page': int(smpc),
+        'adverseEvent': event_name,
+        'termCanonical': None,
+        'assertion': 'observed',
+        'frequencyWord': None,
+        'frequencyPercent': None,
+        'patientPopulation': None,
+        'treatmentDescription': None,
+        'tableLocation': None,
+        'eventRole': 'reaction',
+        'parentEvent': None,
+        'source': 'unspecified',
+        'evidenceQuote': f'quote {smpc}',
+        'agreement': 1.0,
+        'eventAgreement': 1.0,
+        'documentUrl': 'u',
+        'documentDate': '2026-01-02',
+        'unitKeys': [f'key-P1-{smpc}'],
+    }
+    return base | kw
+
+
+def frame(rows: list[dict]) -> pl.DataFrame:
+    return pl.DataFrame(
+        rows,
+        schema_overrides={
+            'frequencyWord': pl.String,
+            'frequencyPercent': pl.Float64,
+            'termCanonical': pl.String,
+            'patientPopulation': pl.String,
+            'treatmentDescription': pl.String,
+            'tableLocation': pl.String,
+            'parentEvent': pl.String,
+        },
+    )
+
+
+def test_summary_highest_band_and_flag():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='uncommon'), ctx('2', frequencyWord='rare')])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'common' and row['categoryVariesBySmpc'] is True
+    assert row['smpcIds'] == ['P1#1', 'P1#2'] and row['pages'] == [1, 2]
+    assert row['unitKeys'] == ['key-P1-1', 'key-P1-2']
+    assert row['confidence'] is None
+
+
+def test_summary_same_band_in_every_smpc_does_not_vary():
+    row = summary_frame(frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='common')])).row(0, named=True)
+    assert row['categoryVariesBySmpc'] is False
+
+
+def test_summary_category_from_main_population():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', patientPopulation='paediatric patients'),
+            ctx('2', frequencyWord='uncommon'),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'uncommon' and row['frequencyCategorySource'] == 'stated'
+    assert row['categoryVariesByPopulation'] is True
+
+
+def test_summary_not_known_is_not_a_population_band():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common'), ctx('1', frequencyWord='Not known', source='postmarketing')])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'common' and row['categoryVariesByPopulation'] is False
+
+
+@pytest.mark.parametrize(
+    ('percent', 'band'),
+    [(12.0, 'very common'), (4.2, 'common'), (0.5, 'uncommon'), (0.05, 'rare'), (0.005, 'very rare')],
+)
+def test_summary_derived_category_from_percent(percent, band):
+    row = summary_frame(frame([ctx('1', frequencyPercent=percent)])).row(0, named=True)
+    assert row['frequencyCategory'] == band and row['frequencyCategorySource'] == 'derived'
+    assert row['categoryVariesBySmpc'] is False and row['categoryVariesByPopulation'] is False
+
+
+def test_summary_derived_category_ignores_comparator():
+    row = summary_frame(frame([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')])).row(0, named=True)
+    assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
+
+
+@pytest.mark.parametrize('word', ['Unknown', 'Not known', 'frequency cannot be estimated from the available data'])
+def test_summary_unknown_word_is_not_known(word):
+    row = summary_frame(frame([ctx('1', frequencyWord=word)])).row(0, named=True)
+    assert row['frequencyCategory'] == 'not known' and row['frequencyCategorySource'] == 'stated'
+
+
+def test_summary_postmarketing_without_frequency_is_not_known():
+    row = summary_frame(frame([ctx('1', source='postmarketing')])).row(0, named=True)
+    assert row['frequencyCategory'] == 'not known' and row['frequencyCategorySource'] == 'stated'
+
+
+def test_summary_quote_from_the_category_context():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', evidenceQuote='grade 3 or fatal', agreement=1.0),
+            ctx('2', frequencyWord='very common', evidenceQuote='the main quote', agreement=0.5),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'very common' and row['evidenceQuote'] == 'the main quote'
+
+
+def test_summary_postmarketing_with_null_source_is_not_stated():
+    row = summary_frame(frame([ctx('1', source='postmarketing'), ctx('2', source=None)])).row(0, named=True)
+    assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
+    row = summary_frame(frame([ctx('1', source=None)])).row(0, named=True)
+    assert row['frequencyCategory'] is None
+
+
+def test_summary_quote_from_main_context_when_category_is_main():
+    row = summary_frame(
+        frame([
+            ctx(
+                '1', frequencyWord='common', patientPopulation='children', evidenceQuote='children quote', agreement=1.0
+            ),
+            ctx('2', frequencyWord='common', evidenceQuote='main quote', agreement=0.5),
+        ])
+    ).row(0, named=True)
+    assert row['evidenceQuote'] == 'main quote'
+
+
+def test_summary_table_context_flag():
+    assert summary_frame(frame([ctx('1', tableLocation='Table 2')]))['tableContext'][0] is True
+    assert summary_frame(frame([ctx('1')]))['tableContext'][0] is False
+
+
+def test_summary_event_role_prefers_reaction():
+    rows = summary_frame(
+        frame([
+            ctx('1', 'Tremor', eventRole='manifestation', parentEvent='Parkinsonism'),
+            ctx('2', 'Tremor', eventRole='reaction'),
+            ctx('1', 'Infections', eventRole='grouping'),
+            ctx('1', 'Ataxia', eventRole='manifestation', parentEvent='Neurotoxicity'),
+            ctx('2', 'Ataxia', eventRole='manifestation', parentEvent='Neurotoxicity'),
+            ctx('2', 'Ataxia', eventRole='manifestation', parentEvent='Neuropathy'),
+        ])
+    ).sort('adverseEvent')
+
+    by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+    assert by_event['Tremor']['eventRole'] == 'reaction'
+    assert by_event['Tremor']['parentEvent'] is None  # no context calls Tremor a reaction with a parent
+    assert by_event['Infections']['eventRole'] == 'grouping'
+    assert by_event['Infections']['parentEvent'] is None
+    assert by_event['Ataxia']['eventRole'] == 'manifestation'
+    assert by_event['Ataxia']['parentEvent'] == 'Neurotoxicity'
+
+
+def test_contexts_carry_role_and_default_to_reaction():
+    quote = QUOTE_NAUSEA
+    tagged = event('Nausea', quote, 'common') | {'role': 'manifestation', 'parent_event': 'Gastric upset'}
+    plain = event('Headache', QUOTE_HEADACHE, 'uncommon')  # a v3 record: no role fields
+    contexts, _ = layers([row('key-1-3', 0, [tagged, plain])])
+
+    by_event = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert by_event['Nausea']['eventRole'] == 'manifestation'
+    assert by_event['Nausea']['parentEvent'] == 'Gastric upset'
+    assert by_event['Headache']['eventRole'] == 'reaction'
+    assert by_event['Headache']['parentEvent'] is None
+
+
+def test_contexts_take_role_and_parent_from_one_run():
+    manifestation = event('Nausea', QUOTE_NAUSEA, 'common') | {'role': 'manifestation', 'parent_event': 'Gastric upset'}
+    reaction = event('Nausea', QUOTE_NAUSEA, 'common') | {'role': 'reaction', 'parent_event': None}
+    contexts, _ = layers([row('key-1-3', 1, [reaction]), row('key-1-3', 2, [manifestation])])
+
+    pairs = set(zip(contexts['eventRole'], contexts['parentEvent'], strict=True))
+    assert pairs <= {('reaction', None), ('manifestation', 'Gastric upset')}
+
+
+def test_summary_excludes_non_observed():
+    contexts = frame([ctx('1', assertion='class_effect'), ctx('1', 'Headache')])
+    assert summary_frame(contexts)['adverseEvent'].to_list() == ['Headache']
+
+
+def test_agreement_two_of_three_runs():
+    contexts = frame([
+        ctx('1', agreement=2 / 3, eventAgreement=2 / 3),
+        ctx('2', agreement=1 / 3, eventAgreement=2 / 3),
+    ])
+    row = summary_frame(contexts).row(0, named=True)
+    assert row['agreement'] == pytest.approx(2 / 3) and row['evidenceQuote'] == 'quote 1'
+
+
+def test_event_agreement_spans_different_contexts():
+    contexts, _ = layers([
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common', '12.7')]),
+        row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+        row('key-1-3', 3, []),
+    ])
+    assert contexts['agreement'].to_list() == pytest.approx([1 / 3, 1 / 3])
+    assert contexts['eventAgreement'].to_list() == pytest.approx([2 / 3, 2 / 3])
+    assert summary_frame(contexts)['agreement'][0] == pytest.approx(2 / 3)
+
+
+def test_assertion_and_source_are_part_of_the_merge_key():
+    contexts, _ = layers([
+        row('key-1-3', 0, [event('Nausea', QUOTE_NAUSEA, 'common', assertion='animal')]),
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+        row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common')]),
+    ])
+    assert sorted(contexts['assertion']) == ['animal', 'observed']
+    assert summary_frame(contexts)['adverseEvent'].to_list() == ['Nausea']
+    contexts, _ = layers([
+        row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common', source='clinical_trial')]),
+        row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common', source='postmarketing')]),
+    ])
+    assert sorted(contexts['source']) == ['clinical_trial', 'postmarketing']
+
+
+def test_summary_groups_spellings_and_picks_most_common():
+    contexts = frame([ctx('1', 'Nausea'), ctx('2', 'nausea '), ctx('3', 'Nausea'), ctx('1', 'Rash')])
+    summary = summary_frame(contexts).sort('adverseEvent')
+    assert summary['adverseEvent'].to_list() == ['Nausea', 'Rash']
+    assert summary['pages'][0].to_list() == [1, 2, 3]
+
+
+def test_summary_merges_marker_variants_and_agreement_after_merge():
+    quote = 'Abdominal pain was reported as common'
+    page = f'{quote}. Headache was uncommon.'
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [event('Abdominal pain*', quote, 'common')]),
+            row('key-1-3', 2, [event('Abdominal pain', quote, 'common')]),
+            row('key-1-3', 3, [event('Abdominal pain', quote, 'common')]),
+        ],
+        [unit(text=page)],
+    )
+    summary = summary_frame(contexts)
+    assert summary.height == 1
+    assert summary['adverseEvent'][0] == 'Abdominal pain'
+    assert summary['agreement'][0] == 1.0
+
+
+def test_summary_keys_on_term_canonical():
+    contexts = frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Fever', termCanonical='Pyrexia')])
+    assert summary_frame(contexts).height == 1
+
+
+def test_summary_missing_term_canonical_does_not_split_the_event():
+    contexts = frame([
+        ctx('1', 'Hepatocellular injury', termCanonical='Hepatotoxicity', eventAgreement=1 / 3),
+        ctx('2', 'Hepatocellular injury', eventAgreement=2 / 3),
+    ])
+    summary = summary_frame(contexts)
+    assert summary.height == 1
+    assert summary['termCanonical'][0] == 'Hepatotoxicity'
+
+
+def test_contexts_missing_term_canonical_does_not_split_the_event():
+    quote = 'Hepatocellular injury was reported as common'
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [event('Hepatocellular injury', quote, 'common', term_canonical='Hepatitis')]),
+            row('key-1-3', 2, [event('Hepatocellular injury', quote, 'common')]),
+            row('key-1-3', 3, [event('Hepatocellular injury', quote, 'common')]),
+        ],
+        [unit(text=f'{quote}.')],
+    )
+    assert contexts.height == 1
+    assert contexts['agreement'][0] == 1.0 and contexts['eventAgreement'][0] == 1.0
+    assert summary_frame(contexts).height == 1
+
+
+def test_summary_carries_the_event_key():
+    summary = summary_frame(frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Rash')]))
+    assert summary['eventKey'].n_unique() == summary.height == 2
+
+
+def test_summary_term_canonical_first_stated():
+    contexts = frame([ctx('1'), ctx('2', termCanonical='Nausea')])
+    assert summary_frame(contexts)['termCanonical'][0] == 'Nausea'
+
+
+def _shuffled_layers(seed: int):
+    page_a = PAGE
+    page_b = 'Nausea was reported as common (12.7%). Nausea was reported as uncommon in children. Headache was rare.'
+    units = [unit(1, 3, page_a), unit(2, 4, page_b)]
+    rows = []
+    for run in (1, 2, 3):
+        rows.append(row('key-1-3', run, [event('Nausea', QUOTE_NAUSEA, 'common', '12.7'), event('Dizziness', 'x')]))
+        rows.append(
+            row(
+                'key-2-4',
+                run,
+                [
+                    event('Nausea' if run != 2 else 'nausea', 'Nausea was reported as uncommon', 'uncommon'),
+                    event('Headache', 'Headache was rare', 'rare', term_canonical='head ache' if run == 3 else None),
+                    event('Headache', 'Headache was rare', 'rare', term_canonical='cephalalgia'),
+                ],
+            )
+        )
+    u = units_frame(units)
+    e = extractions(rows).sample(fraction=1, shuffle=True, seed=seed)
+    u = u.sample(fraction=1, shuffle=True, seed=seed)
+    contexts = contexts_frame(e, u, MANIFEST)
+    return contexts, dropped_frame(e, u, MANIFEST), summary_frame(contexts.sample(fraction=1, shuffle=True, seed=seed))
+
+
+def test_layers_do_not_depend_on_the_order_of_the_inputs():
+    first = _shuffled_layers(1)
+    assert first[0].height and first[1].height and first[2].height
+    for seed in (2, 3, 4):
+        for a, b in zip(first, _shuffled_layers(seed), strict=True):
+            assert a.equals(b)

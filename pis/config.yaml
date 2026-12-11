@@ -1561,3 +1561,11 @@ steps:
       source: https://raw.githubusercontent.com/opentargets/target_engine/main/src/data_flow/phenotypeScores/20230825_mousePheScores.csv
       destination: input/target_prioritisation/mouse_pheno_scores.csv
   ##################################################################################################
+
+  #: SIDE_EFFECTS_EMA STEP :#########################################################################
+  side_effects_ema:
+    - name: ema_product_information side effects
+      medicines_url: https://www.ema.europa.eu/en/documents/report/medicines-output-medicines_json-report_en.json
+      documents_url: https://www.ema.europa.eu/en/documents/report/documents-output-epar_documents_json-report_en.json
+      destination: input/ema
+  ##################################################################################################

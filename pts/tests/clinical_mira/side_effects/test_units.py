@@ -1,0 +1,230 @@
+import re
+from pathlib import Path
+
+import pypdfium2 as pdfium
+from pdfplumber.utils.exceptions import PdfminerException
+
+from pts.transformers.clinical_mira.side_effects import units
+from pts.transformers.clinical_mira.side_effects.units import (
+    MAX_SECTION_PAGES,
+    Located,
+    build_units,
+    clamp_vertical,
+    distinct_sections,
+    find_sections,
+    locate_sections,
+    near_duplicate,
+    normalise,
+)
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+
+
+def read(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+def test_find_sections_vaxchora():
+    sections = find_sections(read('vaxchora_4_8.pdf'))
+    assert len(sections) == 1
+    assert sections[0].smpc_name.startswith('Vaxchora')
+    assert sections[0].text.startswith('4.8 Undesirable effects')
+    assert 'Overdose' not in sections[0].text
+    assert [page for page, _ in sections[0].pages] == [4, 5]
+
+
+def test_heading_split_over_two_lines():
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Drug 10 mg'),
+        (0, 300.0, '4.8'),
+        (0, 310.0, 'Undesirable effects'),
+        (1, 100.0, 'rash'),
+        (1, 200.0, '4.9'),
+        (1, 210.0, 'Overdose'),
+    ]
+    assert locate_sections(lines) == [Located(1, 'Drug 10 mg', [(0, 300.0, None), (1, None, 200.0)])]
+
+
+def test_section_stops_at_next_smpc():
+    # 4.9 missing from the first SmPC: the section ends where the second SmPC starts
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Drug A'),
+        (0, 300.0, '4.8 Undesirable effects'),
+        (1, 100.0, 'rash'),
+        (2, 30.0, 'page header'),
+        (2, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (2, 60.0, 'Drug B'),
+        (2, 300.0, '4.8 Undesirable effects'),
+        (2, 400.0, '4.9 Overdose'),
+    ]
+    assert locate_sections(lines) == [
+        Located(1, 'Drug A', [(0, 300.0, None), (1, None, None), (2, None, 50.0)]),
+        Located(2, 'Drug B', [(2, 300.0, 400.0)]),
+    ]
+
+
+def test_next_smpc_at_page_top_adds_no_page():
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Drug A'),
+        (0, 300.0, '4.8 Undesirable effects'),
+        (1, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+    ]
+    assert locate_sections(lines) == [Located(1, 'Drug A', [(0, 300.0, None)])]
+
+
+def test_units_pdf_without_section():
+    assert build_units(read('no_section.pdf'), 'EMEA/H/C/1') == []
+
+
+def test_distinct_sections_two_smpcs():
+    sections = find_sections(read('two_smpcs.pdf'))
+    assert [s.smpc_index for s in sections] == [1, 2]
+    # the Xarelto strengths share one 4.8 text (Jaccard 0.96), so they merge; different products do not
+    assert distinct_sections(sections + sections) == sections[:1]
+    assert len(distinct_sections(sections[:1] + find_sections(read('vaxchora_4_8.pdf')))) == 2
+
+
+def test_distinct_sections_drops_repeats():
+    section = find_sections(read('vaxchora_4_8.pdf'))[0]
+    assert distinct_sections([section, section]) == [section]
+
+
+def test_build_units_context_page():
+    units = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')
+    assert [u.has_context for u in units] == [False] + [True] * (len(units) - 1)
+    assert all(u.pdf.startswith(b'%PDF') for u in units)
+    assert len({u.unit_key for u in units}) == len(units)
+    assert [u.page for u in units] == [5, 6]
+    assert {u.smpc_id for u in units} == {'EMEA/H/C/003876#1'}
+    assert 'Overdose' not in units[-1].page_text
+
+
+def test_build_units_alt_text_and_context():
+    units = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')
+    assert all(u.page_text_alt for u in units)
+    assert all('\ufffe' not in u.page_text_alt for u in units)
+    assert (units[0].context_text, units[0].context_page) == ('', None)
+    assert units[1].context_text == units[0].page_text
+    assert units[1].context_page == units[0].page
+    assert 'Overdose' not in units[-1].page_text_alt
+
+
+def test_section_without_end_is_truncated():
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Drug A'),
+        (0, 300.0, '4.8 Undesirable effects'),
+        *[(page, 100.0, 'text') for page in range(1, 50)],
+    ]
+    [located] = locate_sections(lines)
+    assert len(located.pages) == MAX_SECTION_PAGES == 40
+    assert located.truncated
+    assert located.pages[0] == (0, 300.0, None)
+    assert located.pages[-1] == (39, None, None)
+
+
+def test_section_ends_at_section_5():
+    # 4.9 missing: section 5 closes the section, also when its heading is split over two lines
+    headings = [
+        [(1, 200.0, '5. PHARMACOLOGICAL PROPERTIES')],
+        [(1, 200.0, '5.'), (1, 210.0, 'Pharmacological properties')],
+    ]
+    for heading in headings:
+        lines = [
+            (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+            (0, 60.0, 'Drug A'),
+            (0, 300.0, '4.8 Undesirable effects'),
+            (1, 100.0, 'rash'),
+            *heading,
+            (1, 300.0, '5.1 Pharmacodynamic properties'),
+        ]
+        assert locate_sections(lines) == [Located(1, 'Drug A', [(0, 300.0, None), (1, None, 200.0)])]
+
+
+def test_find_sections_ends_at_section_5():
+    [section] = find_sections(read('no_4_9.pdf'))
+    assert not section.truncated
+    assert [page for page, _ in section.pages] == [0, 1]
+    assert 'Common: rash' in section.text
+    assert 'PHARMACOLOGICAL' not in section.text
+
+
+def test_near_duplicate():
+    words = [f'w{i % 97}x{i}' for i in range(300)]
+    text = ' '.join(words)
+    assert near_duplicate(text, text)
+    assert near_duplicate(text, ' '.join(['Olanzapine Glenmark 5 mg tablets', *words[5:]]))  # one header line differs
+    assert not near_duplicate(text, ' '.join(f'v{i}y{i * 7}' for i in range(300)))
+    assert not near_duplicate('', text)
+
+
+def test_distinct_sections_drops_near_duplicates():
+    sections = find_sections(read('near_duplicate_smpcs.pdf'))
+    assert len(sections) == 2
+    assert sections[0].text != sections[1].text
+    assert distinct_sections(sections) == [sections[0]]
+    assert len(build_units(read('near_duplicate_smpcs.pdf'), 'EMEA/H/C/001086')) == len(sections[0].pages)
+
+
+def test_section_with_end_is_not_truncated():
+    assert not find_sections(read('vaxchora_4_8.pdf'))[0].truncated
+
+
+def _crop_text(pdf: bytes) -> tuple[str, tuple[float, ...], tuple[float, ...]]:
+    """Text inside the cropbox of the last page of a unit PDF, with its cropbox and mediabox."""
+    doc = pdfium.PdfDocument(pdf)
+    page = doc[len(doc) - 1]
+    left, bottom, right, top = page.get_cropbox()
+    text = page.get_textpage().get_text_bounded(left, bottom, right, top)
+    return normalise(text), page.get_cropbox(), page.get_mediabox()
+
+
+def test_unit_crop_geometry():
+    units = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')
+    for unit in units:
+        text, (left, bottom, right, top), (m_left, m_bottom, m_right, m_top) = _crop_text(unit.pdf)
+        assert m_left <= left < right <= m_right
+        assert m_bottom <= bottom < top <= m_top
+        assert 'Overdose' not in text
+        # a trailing page number can come first in pdfium's reading order
+        words = [word for word in unit.page_text.split() if not word.isdigit()]
+        assert ' '.join(words[-4:]) in text
+    first_text, *_ = _crop_text(units[0].pdf)
+    # the page number can come first in pdfium's reading order
+    assert re.match(r'(\d+ )?4\.8 Undesirable effects', first_text)
+    assert 'drive or use machines' not in first_text  # section 4.7, above the heading
+
+
+def test_build_units_crop_box_a_hair_above_the_page():
+    units = build_units(read('offset_cropbox.pdf'), 'EMEA/H/C/000001')
+    assert [u.page for u in units] == [1, 2]
+    assert all(u.page_text for u in units)
+
+
+def test_clamp_vertical_keeps_the_box_on_the_page_and_non_empty():
+    assert clamp_vertical(None, None, 0.0, 800.0) == (0.0, 800.0)
+    assert clamp_vertical(-0.004, 900.0, 0.0, 800.0) == (0.0, 800.0)
+    for top, bottom in ((900.0, 950.0), (-20.0, -10.0), (800.0, None), (None, 0.0)):
+        low, high = clamp_vertical(top, bottom, 0.0, 800.0)
+        assert 0.0 <= low < high <= 800.0
+
+
+def test_pdf_pdfminer_cannot_open_is_read_through_pdfium(monkeypatch):
+    # EMEA/H/C/004697 and 006027: a trailer without /Root, which pdfium reads and pdfminer does not
+    pdf = read('vaxchora_4_8.pdf')
+    expected = [(u.page, u.page_text, u.page_text_alt, u.context_text) for u in build_units(pdf, 'EMEA/H/C/000001')]
+    plumber_open = units.pdfplumber.open
+
+    def open_unless_original(stream, *args, **kwargs):
+        if stream.getvalue() == pdf:
+            raise PdfminerException('No /Root object! - Is this really a PDF?')
+        return plumber_open(stream, *args, **kwargs)
+
+    monkeypatch.setattr(units.pdfplumber, 'open', open_unless_original)
+
+    built = build_units(pdf, 'EMEA/H/C/000001')
+
+    assert [(u.page, u.page_text, u.page_text_alt, u.context_text) for u in built] == expected

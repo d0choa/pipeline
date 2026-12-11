@@ -1,0 +1,454 @@
+import itertools
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import polars as pl
+import pytest
+import yaml
+from otter.config.model import Config
+
+from pts.transformers.clinical_mira import side_effects_ema as module
+from pts.transformers.clinical_mira.record_store import ComputeAborted
+from pts.transformers.clinical_mira.side_effects import extract
+from pts.transformers.clinical_mira.side_effects_ema import SideEffectsEmaSettings, stage_side_effects
+from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA, SIDE_EFFECTS_EMA_ATTRIBUTION
+from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+TABLES = ('summary', 'contexts', 'dropped', 'products')
+TEST_PARAMS = {**SIDE_EFFECTS_EMA.params, 'judge_sample_share': 1.0}
+EXTRACTION = {
+    'adverse_events': [
+        {
+            'adverse_event': 'headache',
+            'term_canonical': None,
+            'assertion': 'observed',
+            'contexts': [{'frequency_word': 'common', 'evidence_quote': 'headache', 'source': 'clinical_trial'}],
+        }
+    ]
+}
+
+
+class FakeBatches:
+    """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``.
+
+    Extraction batches from the ``errored_from``-th on fail with a transient error.
+    """
+
+    def __init__(
+        self,
+        extraction: dict = EXTRACTION,
+        by_extraction_batch: dict[int, dict] | None = None,
+        errored_from: int | None = None,
+    ) -> None:
+        self.created: list[list[dict]] = []
+        self.extraction = extraction
+        self.by_extraction_batch = by_extraction_batch or {}
+        self.errored_from = errored_from
+        self.extraction_batches: list[int] = []
+
+    def create(self, *, requests: list[dict]) -> SimpleNamespace:
+        self.created.append(requests)
+        return SimpleNamespace(id=f'batch_{len(self.created)}', processing_status='ended')
+
+    def retrieve(self, batch_id: str) -> SimpleNamespace:
+        return SimpleNamespace(id=batch_id, processing_status='ended', request_counts=SimpleNamespace(processing=0))
+
+    def results(self, batch_id: str):
+        number = int(batch_id.split('_')[1])
+        requests = self.created[number - 1]
+        judging = requests[0]['params']['messages'][0]['content'][-1]['text'].startswith('Does this page')
+        if not judging and number not in self.extraction_batches:
+            self.extraction_batches.append(number)
+        extraction = self.extraction
+        errored = False
+        if not judging:
+            order = self.extraction_batches.index(number) + 1
+            extraction = self.by_extraction_batch.get(order, extraction)
+            errored = self.errored_from is not None and order >= self.errored_from
+        for request in requests:
+            if errored:
+                error = SimpleNamespace(type='error', error=SimpleNamespace(type='overloaded_error'))
+                result = SimpleNamespace(type='errored', error=error)
+                yield SimpleNamespace(custom_id=request['custom_id'], result=result)
+                continue
+            answer = {'verdict': 'yes', 'reason': 'Stated.'} if judging else extraction
+            message = SimpleNamespace(
+                stop_reason='end_turn',
+                content=[SimpleNamespace(type='text', text=json.dumps(answer))],
+                usage=SimpleNamespace(
+                    input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
+                ),
+            )
+            yield SimpleNamespace(
+                custom_id=request['custom_id'], result=SimpleNamespace(type='succeeded', message=message)
+            )
+
+
+def _client(batches: FakeBatches) -> Any:
+    return SimpleNamespace(messages=SimpleNamespace(batches=batches))
+
+
+@pytest.fixture(autouse=True)
+def _distinct_run_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each run a distinct id, as the second-resolution clock does between real runs."""
+    counter = itertools.count()
+    monkeypatch.setattr(extract, 'new_run_id', lambda snapshot: f'{snapshot}-{next(counter)}')
+
+
+def _manifest_row(number: str, pdf: str, status: str = 'downloaded') -> dict:
+    return {
+        'emaProductNumber': number,
+        'medicineName': number,
+        'activeSubstance': 'x',
+        'inn': 'x',
+        'atc': 'X01',
+        'generic': False,
+        'biosimilar': False,
+        'documentUrl': f'https://www.ema.europa.eu/{pdf}',
+        'documentDate': '2026-01-02',
+        'revisionNumber': 3,
+        'pdfPath': f'input/ema/pdf/{pdf}',
+        'status': status,
+    }
+
+
+ROWS = [
+    _manifest_row('EMEA/H/C/000002', 'two_smpcs.pdf'),  # two Xarelto strengths with one 4.8 text: 5 units
+    _manifest_row('EMEA/H/C/000001', 'vaxchora_4_8.pdf'),
+    _manifest_row('EMEA/H/C/000003', 'no_section.pdf'),
+    _manifest_row('EMEA/H/C/000004', 'missing.pdf', status='failed'),
+]
+
+
+def _source(tmp_path: Path, rows: list[dict] = ROWS) -> dict[str, str]:
+    manifest = tmp_path / 'input' / 'ema' / 'manifest.jsonl'
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    return {'manifest': str(manifest), 'pdf_dir': str(FIXTURES)}
+
+
+def _settings(tmp_path: Path, **overrides: Any) -> SideEffectsEmaSettings:
+    return SideEffectsEmaSettings.model_validate({
+        'store_uri': str(tmp_path / 'store'),
+        'snapshot': 'v1',
+        'judge_sample_share': 1.0,
+        **overrides,
+    })
+
+
+def _config(tmp_path: Path) -> Config:
+    return Config(step='test', steps=['test'], work_path=tmp_path / 'work')
+
+
+def _stage(tmp_path: Path, batches: FakeBatches | None, **overrides: Any) -> dict[str, Any]:
+    return stage_side_effects(
+        _source(tmp_path),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path, **overrides),
+        _config(tmp_path),
+        client=_client(batches) if batches else None,
+    )
+
+
+def _strings(frame: pl.DataFrame) -> list[str]:
+    values = []
+    for column in frame.columns:
+        dtype = frame[column].dtype
+        if dtype == pl.String:
+            values += frame[column].drop_nulls().to_list()
+        elif dtype == pl.List(pl.String):
+            values += frame[column].explode().drop_nulls().to_list()
+    return values
+
+
+def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches())
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    for table in TABLES:
+        assert (root / table / 'data.parquet').exists()
+        assert (root / table / 'metadata.json').exists()
+    metadata = {table: json.loads((root / table / 'metadata.json').read_text()) for table in TABLES}
+    assert [metadata[table].pop('table') for table in TABLES] == list(TABLES)
+    shared = metadata['summary']
+    assert all(m == shared for m in metadata.values())
+    assert shared['kind'] == 'side_effects_ema'
+    assert shared['attribution'] == SIDE_EFFECTS_EMA_ATTRIBUTION
+    assert shared['tag'] == stats['tag'] == SIDE_EFFECTS_EMA.tag(TEST_PARAMS, None)
+    assert shared['counts']['products'] == {'extracted': 2, 'no_section': 1, 'failed': 1}
+
+    frames = {table: pl.read_parquet(root / table / 'data.parquet') for table in TABLES}
+    summary = frames['summary']
+    assert summary.height > 0
+    assert set(summary['emaProductNumber']) == {'EMEA/H/C/000001', 'EMEA/H/C/000002'}
+    assert summary['adverseEvent'].unique().to_list() == ['headache']
+    assert summary['judgeVerdict'].to_list() == ['yes'] * summary.height
+    assert summary['documentUrl'].str.starts_with('https://www.ema.europa.eu/').all()
+    for column in ('emaProductNumber', 'smpcId', 'documentUrl', 'documentDate', 'page', 'evidenceQuote', 'unitKeys'):
+        assert column in frames['contexts'].columns
+    assert 'unitKeys' in summary.columns
+    assert frames['dropped'].height > 0
+
+    products = frames['products'].sort('emaProductNumber')
+    assert products['emaProductNumber'].to_list() == [
+        'EMEA/H/C/000001',
+        'EMEA/H/C/000002',
+        'EMEA/H/C/000003',
+        'EMEA/H/C/000004',
+    ]
+    assert products['status'].to_list() == ['extracted', 'extracted', 'no_section', 'failed']
+    assert products['units'].to_list() == [2, 5, 0, 0]
+    assert products['error'].to_list() == [None, None, None, 'download: failed']
+
+    for table, frame in frames.items():
+        assert not any('meddra' in c.lower() for c in frame.columns), table
+        assert not any('meddra' in v.lower() for v in _strings(frame)), table
+    assert 'meddra' not in json.dumps(metadata).lower()
+
+
+def test_rerun_publishes_nothing_new(tmp_path: Path) -> None:
+    first = _stage(tmp_path, FakeBatches())
+    batches = FakeBatches()
+
+    second = _stage(tmp_path, batches)
+
+    assert first['published'] is True
+    assert second['published'] is False
+    assert batches.created == []
+    assert second['tag'] == first['tag']
+
+
+def test_max_products_takes_the_first_downloaded_products(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(), max_products=1)
+
+    products = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'products' / 'data.parquet')
+    assert products['emaProductNumber'].to_list() == ['EMEA/H/C/000001']
+    assert stats['tag'] == SIDE_EFFECTS_EMA.tag(TEST_PARAMS, 1)
+
+
+def test_unreadable_pdf_is_a_failed_product(tmp_path: Path) -> None:
+    (tmp_path / 'pdf').mkdir()
+    (tmp_path / 'pdf' / 'broken.pdf').write_bytes(b'not a pdf')
+    rows = [_manifest_row('EMEA/H/C/000009', 'broken.pdf')]
+
+    stats = stage_side_effects(
+        {**_source(tmp_path, rows), 'pdf_dir': str(tmp_path / 'pdf')},
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path),
+        _config(tmp_path),
+        client=_client(FakeBatches()),
+    )
+
+    products = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'products' / 'data.parquet')
+    assert products['status'].to_list() == ['failed']
+    assert products['error'][0]
+
+
+def test_products_sharing_a_pdf_share_its_extractions(tmp_path: Path) -> None:
+    rows = [ROWS[1], _manifest_row('EMEA/H/C/000005', 'vaxchora_4_8.pdf')]
+    off_page = {**EXTRACTION['adverse_events'][0], 'adverse_event': 'fever'}
+    off_page['contexts'] = [{**off_page['contexts'][0], 'evidence_quote': 'fever in every patient'}]
+    batches = FakeBatches({'adverse_events': [*EXTRACTION['adverse_events'], off_page]})
+
+    stats = stage_side_effects(
+        _source(tmp_path, rows),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path),
+        _config(tmp_path),
+        client=_client(batches),
+    )
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    extraction_requests = [r for batch in batches.created for r in batch if 'Does this page' not in str(r)]
+    assert len(extraction_requests) == 2 * 3
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    assert summary['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000005']
+    # the second page's quote is on its context page: both units ground one context, on page 5
+    contexts = pl.read_parquet(root / 'contexts' / 'data.parquet')
+    assert contexts['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000005']
+    assert contexts['page'].to_list() == [5, 5]
+    assert contexts['unitKeys'].list.len().to_list() == [2, 2]
+    dropped = pl.read_parquet(root / 'dropped' / 'data.parquet')
+    assert dropped['adverseEvent'].unique().to_list() == ['fever']
+    assert dropped.height == 2 * 2 * 3  # products, units, runs
+    assert not dropped.is_duplicated().any()
+
+
+def test_duplicate_product_in_the_manifest_fails(tmp_path: Path) -> None:
+    rows = [ROWS[1], ROWS[1]]
+
+    with pytest.raises(ValueError, match='EMEA/H/C/000001'):
+        stage_side_effects(
+            _source(tmp_path, rows),
+            str(tmp_path / 'side_effects'),
+            _settings(tmp_path),
+            _config(tmp_path),
+            client=_client(FakeBatches()),
+        )
+
+
+def test_max_compute_aborts_before_any_batch(tmp_path: Path) -> None:
+    batches = FakeBatches()
+
+    with pytest.raises(ComputeTooLarge, match='21'):
+        _stage(tmp_path, batches, max_compute=10)
+    assert batches.created == []
+
+
+def test_max_judge_caps_the_judge_batch_and_records_it(tmp_path: Path) -> None:
+    batches = FakeBatches()
+
+    stats = _stage(tmp_path, batches, max_judge=1)
+
+    judge_requests = [r for batch in batches.created for r in batch if 'Does this page' in str(r)]
+    assert len(judge_requests) == 1
+    root = tmp_path / 'side_effects' / stats['tag']
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    assert summary['judgeVerdict'].to_list().count('yes') == 1
+    assert summary['judgeVerdict'].null_count() == summary.height - 1
+    judge_meta = json.loads((root / 'summary' / 'metadata.json').read_text())['judge']
+    assert judge_meta == {'max_judge': 1, 'selected': 2, 'judged': 1, 'dropped_by_cap': 1}
+    assert stats['judged'] == 1
+
+
+def test_max_judge_zero_judges_nothing(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(), max_judge=0)
+
+    summary = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'summary' / 'data.parquet')
+    assert summary['judgeVerdict'].null_count() == summary.height
+
+
+def test_unset_workspace_aborts_before_any_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('SE_TEST_WORKSPACE', raising=False)
+
+    with pytest.raises(ComputeAborted, match='SE_TEST_WORKSPACE'):
+        _stage(tmp_path, None, workspace_id_env='SE_TEST_WORKSPACE')
+
+
+def test_extraction_settings_default_to_the_extraction_constants() -> None:
+    fields = SideEffectsEmaSettings.model_fields
+    assert fields['extract_prompt'].default == extract.EXTRACT_PROMPT
+    assert fields['extract_effort'].default == extract.EXTRACT_EFFORT
+
+
+def test_config_step_names_the_transformer_and_its_paths() -> None:
+    config = yaml.safe_load((Path(__file__).parents[3] / 'config.yaml').read_text())
+    (task,) = config['steps']['side_effects_ema']
+
+    assert task['transformer'] == 'clinical_mira.side_effects_ema'
+    assert task['source'] == {'manifest': 'input/ema/manifest.jsonl', 'pdf_dir': 'input/ema/pdf'}
+    assert task['destination'] == {'side_effects': 'side_effects'}
+    SideEffectsEmaSettings.model_validate(task['settings'])
+    assert callable(module.side_effects_ema)
+
+
+def _unquoted(n: int, total: int) -> dict:
+    contexts = [
+        {'frequency_word': 'common', 'evidence_quote': None if i < n else 'headache', 'source': 'clinical_trial'}
+        for i in range(total)
+    ]
+    return {
+        'adverse_events': [
+            {'adverse_event': 'headache', 'term_canonical': None, 'assertion': 'observed', 'contexts': contexts}
+        ]
+    }
+
+
+def test_retry_is_one_shot_and_cached(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)})
+
+    stats = _stage(tmp_path, batches)
+
+    assert stats['retried'] == 7
+    extraction_batches = [batches.created[n - 1] for n in batches.extraction_batches]
+    assert len(extraction_batches) == 4
+    assert len(extraction_batches[3]) == 7
+    assert all(r['custom_id'] != extraction_batches[0][0]['custom_id'] for r in extraction_batches[3])
+    root = tmp_path / 'side_effects' / stats['tag']
+    metadata = json.loads((root / 'summary' / 'metadata.json').read_text())
+    assert metadata['counts']['retried'] == 7
+    contexts = pl.read_parquet(root / 'contexts' / 'data.parquet')
+    assert contexts.height > 0
+    assert (contexts['agreement'] == 1.0).all()
+    created = len(batches.created)
+
+    again = _stage(tmp_path, batches)
+
+    assert len(batches.created) == created
+    assert again['retried'] == 7
+    assert again['published'] is False
+
+
+def test_retry_that_is_still_unquoted_is_kept_without_a_third_attempt(tmp_path: Path) -> None:
+    bad = _unquoted(6, 10)
+    batches = FakeBatches(by_extraction_batch={1: bad, 4: bad})
+
+    stats = _stage(tmp_path, batches)
+
+    assert stats['retried'] == 7
+    assert len(batches.extraction_batches) == 4
+    created = len(batches.created)
+    _stage(tmp_path, batches)
+    assert len(batches.created) == created
+
+
+def test_retry_over_max_compute_aborts_before_publishing(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)})
+
+    with pytest.raises(ComputeTooLarge, match='max_compute 21'):
+        _stage(tmp_path, batches, max_compute=21)
+    assert len(batches.extraction_batches) == 3
+    assert not (tmp_path / 'side_effects').exists()
+
+    stats = _stage(tmp_path, batches, max_compute=28)
+
+    assert stats['retried'] == 7 and stats['published'] is True
+    assert len(batches.extraction_batches) == 4
+
+
+def test_retry_without_output_keeps_the_first_attempt(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)}, errored_from=4)
+
+    stats = _stage(tmp_path, batches)
+
+    assert len(batches.extraction_batches) > 3
+    assert stats['retried'] == 0
+    contexts = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'contexts' / 'data.parquet')
+    # the first attempt's quoted contexts of run 1 are kept, not lost to the failed retry
+    assert sorted(contexts['agreement'].unique().to_list()) == [1.0]
+    products = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'products' / 'data.parquet')
+    assert products.filter(pl.col('units') > 0)['status'].to_list() == ['extracted', 'extracted']
+
+
+def _canonical(term: str | None) -> dict:
+    return {'adverse_events': [{**EXTRACTION['adverse_events'][0], 'term_canonical': term}]}
+
+
+def _published_summary(tmp_path: Path, stats: dict[str, Any]) -> tuple[pl.DataFrame, dict]:
+    root = tmp_path / 'side_effects' / stats['tag'] / 'summary'
+    return pl.read_parquet(root / 'data.parquet'), json.loads((root / 'metadata.json').read_text())
+
+
+def test_canonical_term_in_one_run_keeps_one_summary_row_per_event(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(by_extraction_batch={1: _canonical('Headache')}))
+
+    summary, metadata = _published_summary(tmp_path, stats)
+    assert summary.height == summary.select('emaProductNumber', 'adverseEvent').n_unique()
+    assert (summary['agreement'] == 1.0).all()
+    assert metadata['counts']['summary'] == summary.height
+
+
+def test_judge_join_is_one_to_one_when_runs_name_different_canonical_terms(tmp_path: Path) -> None:
+    batches = FakeBatches(by_extraction_batch={1: _canonical('Cephalalgia'), 2: _canonical('Head pain')})
+
+    stats = _stage(tmp_path, batches)
+
+    summary, metadata = _published_summary(tmp_path, stats)
+    assert 'eventKey' not in summary.columns
+    assert not summary.is_duplicated().any()
+    assert summary.height == 2 * 2  # two products, two canonical keys each (run 3 takes the first of the modes)
+    assert metadata['counts']['summary'] == summary.height
+    assert summary['judgeVerdict'].drop_nulls().len() == metadata['counts']['judged']

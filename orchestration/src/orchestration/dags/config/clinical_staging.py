@@ -33,11 +33,16 @@ class ClinicalStagingConfig:
     the published release it reads.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, config_file: str = 'clinical_staging.yaml') -> None:
+        """Load the pipeline from a YAML file next to this module.
+
+        Args:
+            config_file: The file name; ``side_effects_staging.yaml`` reuses the class for its own sources.
+        """
         self.logger = logging.getLogger(__name__)
         config_path = Path(__file__).parent
 
-        conf = AppConfig.from_file(file_path=config_path / 'clinical_staging.yaml')
+        conf = AppConfig.from_file(file_path=config_path / config_file)
         self._steps = conf.get('steps')
 
         self.bucket: str = conf.get('bucket')
@@ -51,12 +56,9 @@ class ClinicalStagingConfig:
         self.boot_disk_size: int = conf.get('boot_disk_size')
         """Boot disk size in GB. Sized for the PIS and PTS container images."""
 
-        self.versions = {
-            'aact': self.staging_version,
-            'clinical_mining': self.staging_version,
-            'literature': self.staging_version,
-        }
-        """The version of each source."""
+        sources = dict.fromkeys(definition['source'] for definition in self._steps.values())
+        self.versions = dict.fromkeys(sources, self.staging_version)
+        """The version of each source, one per source the steps name."""
 
         pis_path = config_path.parents[4] / 'pis' / 'config.yaml'
         pts_path = config_path.parents[4] / 'pts' / 'config.yaml'

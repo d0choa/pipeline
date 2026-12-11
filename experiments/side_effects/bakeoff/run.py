@@ -30,7 +30,7 @@ from anthropic import AnthropicGoogleCloud
 from google.auth import impersonated_credentials
 
 sys.path.insert(0, str(Path(__file__).parent))
-from schema import AdverseEventExtraction  # noqa: E402
+from schema import AdverseEventExtraction
 
 SERVICE_ACCOUNT = 'clinical-staging-llm@open-targets-eu-dev.iam.gserviceaccount.com'
 PROJECT = 'open-targets-eu-dev'
@@ -151,11 +151,11 @@ def main() -> None:
         state['batches'].append(batch.id)
         state.setdefault('submitted', []).extend(r['custom_id'] for r in requests)
         state_path.write_text(json.dumps(state, indent=1))
-        print(f'submitted {batch.id}: {len(requests)} requests to {model}', flush=True)
+        print(f'submitted {batch.id}: {len(requests)} requests to {model}', flush=True)  # noqa: T201
 
     for batch_id in state['batches']:
         while (batch := api.messages.batches.retrieve(batch_id)).processing_status != 'ended':
-            print(f'{batch_id}: {batch.request_counts}', flush=True)
+            print(f'{batch_id}: {batch.request_counts}', flush=True)  # noqa: T201
             time.sleep(30)
         errors = 0
         for item in api.messages.batches.results(batch_id):
@@ -170,7 +170,7 @@ def main() -> None:
             text = ''.join(block.text for block in message.content if block.type == 'text')
             path.write_text(json.dumps({'stop_reason': message.stop_reason, 'usage': message.usage.model_dump(),
                                         'output': text}, indent=1))
-        print(f'{batch_id}: collected, {errors} errors', flush=True)
+        print(f'{batch_id}: collected, {errors} errors', flush=True)  # noqa: T201
 
 
 if __name__ == '__main__':
