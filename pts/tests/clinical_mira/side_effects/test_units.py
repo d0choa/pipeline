@@ -2,7 +2,9 @@ import re
 from pathlib import Path
 
 import pypdfium2 as pdfium
+from pdfplumber.utils.exceptions import PdfminerException
 
+from pts.transformers.clinical_mira.side_effects import units
 from pts.transformers.clinical_mira.side_effects.units import (
     MAX_SECTION_PAGES,
     Located,
@@ -208,3 +210,21 @@ def test_clamp_vertical_keeps_the_box_on_the_page_and_non_empty():
     for top, bottom in ((900.0, 950.0), (-20.0, -10.0), (800.0, None), (None, 0.0)):
         low, high = clamp_vertical(top, bottom, 0.0, 800.0)
         assert 0.0 <= low < high <= 800.0
+
+
+def test_pdf_pdfminer_cannot_open_is_read_through_pdfium(monkeypatch):
+    # EMEA/H/C/004697 and 006027: a trailer without /Root, which pdfium reads and pdfminer does not
+    pdf = read('vaxchora_4_8.pdf')
+    expected = [(u.page, u.page_text, u.page_text_alt, u.context_text) for u in build_units(pdf, 'EMEA/H/C/000001')]
+    plumber_open = units.pdfplumber.open
+
+    def open_unless_original(stream, *args, **kwargs):
+        if stream.getvalue() == pdf:
+            raise PdfminerException('No /Root object! - Is this really a PDF?')
+        return plumber_open(stream, *args, **kwargs)
+
+    monkeypatch.setattr(units.pdfplumber, 'open', open_unless_original)
+
+    built = build_units(pdf, 'EMEA/H/C/000001')
+
+    assert [(u.page, u.page_text, u.page_text_alt, u.context_text) for u in built] == expected

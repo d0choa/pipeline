@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import pdfplumber
 import pypdfium2 as pdfium
 from loguru import logger
+from pdfplumber.utils.exceptions import PdfminerException
 
 UNIT_RENDER_VERSION = 1
 # a section longer than this lost its end heading: keep its first pages only
@@ -217,10 +218,23 @@ def _alt_text(source: pdfium.PdfDocument, index: int, box: Box) -> str:
         textpage.close()
 
 
+def _readable(pdf: bytes, source: pdfium.PdfDocument) -> bytes:
+    """``pdf``, or pdfium's rewrite of ``source`` when pdfminer cannot open it (a trailer without /Root)."""
+    try:
+        with pdfplumber.open(io.BytesIO(pdf)):
+            return pdf
+    except PdfminerException as e:
+        logger.warning(f"pdfminer cannot open the PDF ({e}); reading pdfium's rewrite of it")
+    buffer = io.BytesIO()
+    source.save(buffer)
+    return buffer.getvalue()
+
+
 def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
     units = []
     source = pdfium.PdfDocument(pdf)
     try:
+        pdf = _readable(pdf, source)
         for section in distinct_sections(find_sections(pdf)):
             texts = _page_texts(pdf, section)
             for n, (index, box) in enumerate(section.pages):
