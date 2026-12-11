@@ -242,6 +242,25 @@ def test_summary_quote_from_the_category_context():
     assert row['frequencyCategory'] == 'very common' and row['evidenceQuote'] == 'the main quote'
 
 
+def test_summary_postmarketing_with_null_source_is_not_stated():
+    row = summary_frame(frame([ctx('1', source='postmarketing'), ctx('2', source=None)])).row(0, named=True)
+    assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
+    row = summary_frame(frame([ctx('1', source=None)])).row(0, named=True)
+    assert row['frequencyCategory'] is None
+
+
+def test_summary_quote_from_main_context_when_category_is_main():
+    row = summary_frame(
+        frame([
+            ctx(
+                '1', frequencyWord='common', patientPopulation='children', evidenceQuote='children quote', agreement=1.0
+            ),
+            ctx('2', frequencyWord='common', evidenceQuote='main quote', agreement=0.5),
+        ])
+    ).row(0, named=True)
+    assert row['evidenceQuote'] == 'main quote'
+
+
 def test_summary_table_context_flag():
     assert summary_frame(frame([ctx('1', tableLocation='Table 2')]))['tableContext'][0] is True
     assert summary_frame(frame([ctx('1')]))['tableContext'][0] is False

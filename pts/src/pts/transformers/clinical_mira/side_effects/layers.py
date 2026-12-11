@@ -285,8 +285,11 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     varies = per_smpc.group_by('emaProductNumber', 'eventKey').agg(
         (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesBySmpc')
     )
-    stated = pl.coalesce(pl.col('rank').filter(pl.col('main')).min(), pl.col('rank').min())
-    postmarketing = (pl.col('source') == 'postmarketing').all() & pl.col('frequencyPercent').is_null().all()
+    main_rank = pl.col('rank').filter(pl.col('main')).min()
+    stated = pl.coalesce(main_rank, pl.col('rank').min())
+    postmarketing = (pl.col('source') == 'postmarketing').fill_null(False).all() & pl.col(
+        'frequencyPercent'
+    ).is_null().all()
     top_percent = pl.col('derivable').max()
     return (
         observed
@@ -304,7 +307,10 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             pl.col('page').unique().sort().alias('pages'),
             pl.col('unitKeys').explode().unique().sort().alias('unitKeys'),
             pl.coalesce(
-                pl.col('evidenceQuote').filter(pl.col('rank') == stated).first(),
+                pl
+                .col('evidenceQuote')
+                .filter((pl.col('rank') == stated) & (pl.col('main') | main_rank.is_null()))
+                .first(),
                 pl.col('evidenceQuote').filter(pl.col('derivable') == top_percent).first(),
                 pl.col('evidenceQuote').first(),
             ).alias('evidenceQuote'),
