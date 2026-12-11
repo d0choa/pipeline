@@ -50,6 +50,40 @@ def test_weighted_precision() -> None:
     assert result['unclear_share'] == pytest.approx(0.6 / 3)
 
 
+def test_weighted_precision_three_groups() -> None:
+    rows = [
+        (1.0, False, None, 'prose_only', 'no'),
+        (1.0, False, None, 'prose_only', 'yes'),
+        (1.0, False, None, None, None),
+        (1.0, False, 'common', 'sample', 'yes'),
+        (1.0, True, None, 'sample', 'yes'),
+        (1.0, True, 'rare', None, None),
+        (0.5, False, None, 'disagreement', 'no'),
+        (0.5, True, 'common', None, None),
+    ]
+    summary = pl.DataFrame(
+        rows,
+        schema={
+            'agreement': pl.Float64,
+            'tableContext': pl.Boolean,
+            'frequencyCategory': pl.String,
+            'judgeReason': pl.String,
+            'judgeVerdict': pl.String,
+        },
+        orient='row',
+    ).with_columns(pl.lit(None, dtype=pl.String).alias('judgeError'))
+
+    result = weighted_precision(summary)
+
+    assert result['prose_only_weight'] == pytest.approx(3 / 8)
+    assert result['sample_weight'] == pytest.approx(3 / 8)
+    assert result['disagreement_weight'] == pytest.approx(2 / 8)
+    assert result['prose_only_precision'] == pytest.approx(0.5)
+    assert result['sample_precision'] == pytest.approx(1.0)
+    assert result['disagreement_precision'] == pytest.approx(0.0)
+    assert result['precision'] == pytest.approx(3 / 8 * 0.5 + 3 / 8)
+
+
 def test_weighted_precision_without_judged_group_is_nan() -> None:
     result = weighted_precision(
         _summary().with_columns(

@@ -50,24 +50,42 @@ def judge_revision(model: str, system_prompt: str) -> str:
     return hashlib.sha256(document.encode('utf-8')).hexdigest()
 
 
-def select_for_judging(summary: pl.DataFrame, sample_share: float = 0.05, seed: int = 0) -> pl.DataFrame:
-    """Every row with ``agreement < 1``, plus a seeded ``sample_share`` of the rest.
+def _is_prose_only(summary: pl.DataFrame) -> pl.Expr:
+    """Rows all runs agree on that no table context or frequency category supports; none without ``tableContext``."""
+    if 'tableContext' not in summary.columns or 'frequencyCategory' not in summary.columns:
+        return pl.lit(False)
+    return (pl.col('agreement') >= 1) & (pl.col('tableContext') == False) & pl.col('frequencyCategory').is_null()  # noqa: E712
+
+
+def select_for_judging(
+    summary: pl.DataFrame, sample_share: float = 0.05, seed: int = 0, prose_share: float = 0.5
+) -> pl.DataFrame:
+    """Select the rows to judge: disagreements, then seeded shares of the prose-only and the other agreed rows.
+
+    Every row with ``agreement < 1``, a seeded ``prose_share`` of the prose-only agreed rows and a seeded
+    ``sample_share`` of the other agreed rows. A prose-only row is agreed, has no ``tableContext`` and no
+    ``frequencyCategory``; a summary without ``tableContext`` has none.
 
     Returns:
-        pl.DataFrame: The selected rows in the order of ``summary``, with ``judgeReason`` (``disagreement`` or
-        ``sample``).
+        pl.DataFrame: The selected rows in the order of ``summary``, with ``judgeReason`` (``disagreement``,
+        ``prose_only`` or ``sample``).
     """
-    indexed = summary.with_row_index('_row')
-    agreed = indexed.filter(pl.col('agreement') >= 1)
-    sampled = agreed.sample(n=round(agreed.height * sample_share), seed=seed) if agreed.height else agreed
+    indexed = summary.with_row_index('_row').with_columns(_is_prose_only(summary).alias('_prose'))
+    prose = indexed.filter(pl.col('_prose'))
+    other = indexed.filter((pl.col('agreement') >= 1) & ~pl.col('_prose'))
+
+    def draw(frame: pl.DataFrame, share: float) -> pl.DataFrame:
+        return frame.sample(n=round(frame.height * share), seed=seed) if frame.height else frame
+
     return (
         pl
         .concat([
             indexed.filter(pl.col('agreement') < 1).with_columns(pl.lit('disagreement').alias('judgeReason')),
-            sampled.with_columns(pl.lit('sample').alias('judgeReason')),
+            draw(prose, prose_share).with_columns(pl.lit('prose_only').alias('judgeReason')),
+            draw(other, sample_share).with_columns(pl.lit('sample').alias('judgeReason')),
         ])
         .sort('_row')
-        .drop('_row')
+        .drop('_row', '_prose')
     )
 
 
@@ -108,6 +126,7 @@ def cap_judging(
     *,
     max_requests: int | None,
     seed: int,
+    sample_reserve: float = 0.3,
     store_uri: str,
     config: Config,
     model: str = 'claude-sonnet-5-5',
@@ -115,7 +134,9 @@ def cap_judging(
     """Keep rows of ``selected`` so that at most ``max_requests`` judge requests are sent.
 
     Rows with a stored ``ok`` judgement (or no units) cost no request and are all kept. Of the rest, a seeded random
-    order of the ``disagreement`` rows comes first, then of the ``sample`` rows, truncated to the cap.
+    order comes first for the ``round(max_requests * sample_reserve)`` reserved rows of ``sample`` (the larger half) and
+    ``prose_only``, a short group's remainder going to the other; then the ``disagreement`` rows, then the rest,
+    truncated to the cap.
 
     Returns:
         pl.DataFrame: The kept rows in the order of ``selected``; ``selected`` itself when ``max_requests`` is None
@@ -133,11 +154,21 @@ def cap_judging(
     if len(costly) <= max_requests:
         return selected
     rng = random.Random(seed)
-    ordered: list[int] = []
-    for reason in ('disagreement', 'sample'):
-        group = [i for i in costly if rows[i]['judgeReason'] == reason]
-        rng.shuffle(group)
-        ordered += group
+    groups: dict[str, list[int]] = {}
+    for reason in ('disagreement', 'sample', 'prose_only'):
+        groups[reason] = [i for i in costly if rows[i]['judgeReason'] == reason]
+        rng.shuffle(groups[reason])
+    reserve = round(max_requests * sample_reserve)
+    take_sample = min(len(groups['sample']), reserve - reserve // 2)
+    take_prose = min(len(groups['prose_only']), reserve - take_sample)
+    take_sample = min(len(groups['sample']), reserve - take_prose)
+    ordered = (
+        groups['sample'][:take_sample]
+        + groups['prose_only'][:take_prose]
+        + groups['disagreement']
+        + groups['sample'][take_sample:]
+        + groups['prose_only'][take_prose:]
+    )
     dropped = set(ordered[max_requests:])
     return selected.with_row_index('_row').filter(~pl.col('_row').is_in(dropped)).drop('_row')
 

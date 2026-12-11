@@ -606,6 +606,12 @@ MOA_LITERATURE = MoaOutput(
 SIDE_EFFECTS_EMA = SideEffectsEmaOutput(
     name='side_effects_ema',
     model='claude-haiku-5-5',
-    params={'runs': 3, 'judge_model': 'claude-sonnet-5-5', 'judge_sample_share': 0.05},
+    params={
+        'runs': 3,
+        'judge_model': 'claude-sonnet-5-5',
+        'judge_sample_share': 0.05,
+        'judge_prose_share': 0.5,
+        'judge_sample_reserve': 0.3,
+    },
     logic_version=2,
 )

@@ -10,6 +10,7 @@ from otter.config.model import Config
 
 from pts.transformers.clinical_mira.side_effects import extract
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, judge_revision, select_for_judging
+from pts.transformers.clinical_mira.side_effects.schemas import load_prompt
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 
@@ -81,6 +82,36 @@ def test_select_all_disagreements_and_seeded_sample() -> None:
         summary.filter(pl.col('adverseEvent') == e)['agreement'][0] == 1.0 for e, r in reasons.items() if r == 'sample'
     )
     assert select_for_judging(summary, sample_share=0.25).equals(selected)
+
+
+def test_select_prose_only_rows() -> None:
+    summary = _summary([1.0] * 8 + [0.5]).with_columns(
+        pl.Series('tableContext', [False, False, False, False, True, True, True, False, False]),
+        pl.Series(
+            'frequencyCategory', [None, None, None, None, None, 'common', 'common', 'common', None], dtype=pl.String
+        ),
+    )
+
+    selected = select_for_judging(summary, sample_share=0.0, seed=1, prose_share=0.5)
+
+    reasons = dict(zip(selected['adverseEvent'], selected['judgeReason'], strict=True))
+    assert reasons.pop('event 8') == 'disagreement'
+    assert set(reasons.values()) == {'prose_only'}
+    assert len(reasons) == 2
+    assert set(reasons) <= {'event 0', 'event 1', 'event 2', 'event 3'}
+    assert select_for_judging(summary, sample_share=0.0, seed=1, prose_share=0.5).equals(selected)
+
+    everything = select_for_judging(summary, sample_share=1.0, seed=1, prose_share=1.0)
+    reasons = dict(zip(everything['adverseEvent'], everything['judgeReason'], strict=True))
+    assert [e for e, r in reasons.items() if r == 'prose_only'] == ['event 0', 'event 1', 'event 2', 'event 3']
+    assert [e for e, r in reasons.items() if r == 'sample'] == ['event 4', 'event 5', 'event 6', 'event 7']
+
+
+def test_judge_prompt_says_no_for_manifestations() -> None:
+    prompt = load_prompt('judge')
+
+    for phrase in ('manifestation', 'grouping phrase', 'another product', 'placebo'):
+        assert phrase in prompt
 
 
 def _unit(smpc_id: str, page: int) -> Unit:
@@ -180,12 +211,15 @@ def test_judge_failed_request_has_the_error(tmp_path: Path) -> None:
     assert judged['judgeError'].to_list() == ['expired']
 
 
-def _capped(tmp_path: Path, selected: pl.DataFrame, cap: int | None, seed: int = 0) -> pl.DataFrame:
+def _capped(
+    tmp_path: Path, selected: pl.DataFrame, cap: int | None, seed: int = 0, reserve: float = 0.3
+) -> pl.DataFrame:
     return cap_judging(
         selected,
         [_unit('smpc-1', 4), _unit('smpc-1', 5)],
         max_requests=cap,
         seed=seed,
+        sample_reserve=reserve,
         store_uri=str(tmp_path / 'store'),
         config=_config(tmp_path),
     )
@@ -198,14 +232,41 @@ def _five(reasons: list[str]) -> pl.DataFrame:
 def test_cap_judging_prefers_disagreements_and_is_seeded(tmp_path: Path) -> None:
     selected = _five(['sample', 'disagreement', 'sample', 'disagreement', 'sample'])
 
-    kept = _capped(tmp_path, selected, 3)
+    kept = _capped(tmp_path, selected, 3, reserve=0.0)
 
     assert kept.height == 3
     assert kept['judgeReason'].to_list().count('disagreement') == 2
     assert kept['adverseEvent'].to_list() == sorted(kept['adverseEvent'].to_list()), 'original order kept'
-    assert _capped(tmp_path, selected, 3).equals(kept)
+    assert _capped(tmp_path, selected, 3, reserve=0.0).equals(kept)
     other = {tuple(_capped(tmp_path, selected, 1, seed=s)['adverseEvent'].to_list()) for s in range(8)}
     assert len(other) > 1, 'the seed picks among equals'
+
+
+def test_cap_judging_reserves_sample_share(tmp_path: Path) -> None:
+    reasons = ['disagreement'] * 30 + ['sample'] * 20 + ['prose_only'] * 20
+    selected = _summary([0.5] * 70).with_columns(pl.Series('judgeReason', reasons))
+
+    kept = _capped(tmp_path, selected, 10, reserve=0.3)
+
+    assert kept['judgeReason'].value_counts().sort('judgeReason').rows() == [
+        ('disagreement', 7),
+        ('prose_only', 1),
+        ('sample', 2),
+    ]
+    assert _capped(tmp_path, selected, 10, reserve=0.3).equals(kept)
+
+
+def test_cap_judging_reserve_remainder_goes_to_the_other_group(tmp_path: Path) -> None:
+    reasons = ['disagreement'] * 10 + ['sample'] * 1 + ['prose_only'] * 10
+    selected = _summary([0.5] * 21).with_columns(pl.Series('judgeReason', reasons))
+
+    kept = _capped(tmp_path, selected, 10, reserve=0.5)
+
+    assert kept['judgeReason'].value_counts().sort('judgeReason').rows() == [
+        ('disagreement', 5),
+        ('prose_only', 4),
+        ('sample', 1),
+    ]
 
 
 def test_cap_judging_keeps_everything_without_a_cap_or_under_it(tmp_path: Path) -> None:

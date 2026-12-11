@@ -50,12 +50,16 @@ class SideEffectsEmaSettings(BaseModel):
     """The most products to process, the first by EMA product number among the downloaded ones, or None for all.
         When set, ``products`` lists only those; otherwise it lists every manifest row."""
     judge_sample_share: float = SIDE_EFFECTS_EMA.params['judge_sample_share']
-    """Share of the summary rows all runs agree on that is judged too."""
+    """Share of the summary rows all runs agree on, other than the prose-only ones, that is judged too."""
+    judge_prose_share: float = SIDE_EFFECTS_EMA.params['judge_prose_share']
+    """Share of the prose-only agreed rows (no table context, no frequency category) that is judged."""
+    judge_sample_reserve: float = SIDE_EFFECTS_EMA.params['judge_sample_reserve']
+    """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements."""
     max_compute: int | None = None
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
     max_judge: int | None = None
     """The most judge requests the run may send, or None for no limit. Beyond it a seeded subset is judged,
-        disagreements first, and the other selected rows keep a null verdict."""
+        the reserved share of agreed rows first, then disagreements, and the other selected rows keep a null verdict."""
     workspace_id_env: str = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
     """Name of the environment variable holding the Claude workspace id."""
 
@@ -65,6 +69,8 @@ class SideEffectsEmaSettings(BaseModel):
             **SIDE_EFFECTS_EMA.params,
             'runs': self.runs,
             'judge_sample_share': self.judge_sample_share,
+            'judge_prose_share': self.judge_prose_share,
+            'judge_sample_reserve': self.judge_sample_reserve,
         }
 
 
@@ -295,13 +301,16 @@ def stage_side_effects(
     dropped = dropped_frame(extractions, unit_rows, manifest)
     summary = summary_frame(contexts)
 
-    selected = select_for_judging(summary, settings.judge_sample_share, seed=JUDGE_SEED)
+    selected = select_for_judging(
+        summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share
+    )
     selected_count = selected.height
     selected = cap_judging(
         selected,
         units,
         max_requests=settings.max_judge,
         seed=JUDGE_SEED,
+        sample_reserve=settings.judge_sample_reserve,
         store_uri=settings.store_uri,
         config=config,
         model=params['judge_model'],

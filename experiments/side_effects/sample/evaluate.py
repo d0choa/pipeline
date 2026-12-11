@@ -32,8 +32,18 @@ from score import CACHE_READ, PRICES
 DEFAULT_EFO = Path(__file__).resolve().parents[3] / 'work/side-effects/raw/efo/efo.obo'
 MIN_JUDGED = 5
 """Judged rows a group needs for its stratum precision to be reported."""
-GROUPS = {'sample': pl.col('agreement') >= 1, 'disagreement': pl.col('agreement') < 1}
-"""The summary rows each ``judgeReason`` group stands for."""
+
+
+def _groups(summary: pl.DataFrame) -> dict[str, pl.Expr]:
+    """The summary rows each ``judgeReason`` group stands for; no ``prose_only`` without ``tableContext``."""
+    agreed = pl.col('agreement') >= 1
+    groups = {'sample': agreed, 'disagreement': pl.col('agreement') < 1}
+    if 'tableContext' in summary.columns and 'frequencyCategory' in summary.columns:
+        prose = agreed & (pl.col('tableContext') == False) & pl.col('frequencyCategory').is_null()  # noqa: E712
+        groups = {'sample': agreed & ~prose, 'prose_only': prose, 'disagreement': groups['disagreement']}
+    return groups
+
+
 CONTEXT_FILL = ('frequencyPercent', 'frequencyWord', 'patientPopulation', 'severity')
 SUMMARY_FILL = ('frequencyCategory',)
 COST_MODELS = (('side_effects_extract', 'claude-haiku-5-5'), ('side_effects_judge', 'claude-sonnet-5-5'))
@@ -46,7 +56,9 @@ def _norm(text: str) -> str:
 def weighted_precision(summary: pl.DataFrame) -> dict[str, float]:
     """Judged precision, each ``judgeReason`` group weighted by the summary rows it stands for.
 
-    ``sample`` stands for every agreed row (``agreement >= 1``) and ``disagreement`` for every other one. Rows
+    ``disagreement`` stands for every row with ``agreement < 1``, ``prose_only`` for the agreed rows with no
+    ``tableContext`` and no ``frequencyCategory`` and ``sample`` for the other agreed ones (a summary without
+    ``tableContext`` has no ``prose_only`` group, and ``sample`` stands for every agreed row). Rows
     with a ``judgeError`` or no verdict are not judged. A group without judged rows makes its share, and the
     totals, ``nan``.
 
@@ -57,7 +69,7 @@ def weighted_precision(summary: pl.DataFrame) -> dict[str, float]:
     total = summary.height
     empty = math.nan if total == 0 else 0.0
     result: dict[str, float] = {'precision': empty, 'unclear_share': empty}
-    for group, stands_for in GROUPS.items():
+    for group, stands_for in _groups(summary).items():
         weight = summary.filter(stands_for).height / total if total else 0.0
         judged = summary.filter(
             (pl.col('judgeReason') == group) & pl.col('judgeVerdict').is_not_null() & pl.col('judgeError').is_null()
@@ -219,7 +231,7 @@ def _judge(summary: pl.DataFrame, metadata: dict[str, Any] | None) -> dict[str, 
     verdicts = summary.filter(pl.col('judgeVerdict').is_not_null())['judgeVerdict'].value_counts()
     result['verdicts'] = dict(verdicts.iter_rows())
     result['errors'] = summary.filter(pl.col('judgeError').is_not_null()).height
-    result['precision_too_few'] = any(result[f'{g}_n_judged'] < MIN_JUDGED for g in GROUPS)
+    result['precision_too_few'] = any(result[f'{g}_n_judged'] < MIN_JUDGED for g in _groups(summary))
     if metadata and 'judge' in metadata:
         result['run'] = metadata['judge']
     return result
