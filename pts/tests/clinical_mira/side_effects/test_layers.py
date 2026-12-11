@@ -155,6 +155,8 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'patientPopulation': None,
         'treatmentDescription': None,
         'tableLocation': None,
+        'eventRole': 'reaction',
+        'parentEvent': None,
         'source': 'unspecified',
         'evidenceQuote': f'quote {smpc}',
         'agreement': 1.0,
@@ -176,6 +178,7 @@ def frame(rows: list[dict]) -> pl.DataFrame:
             'patientPopulation': pl.String,
             'treatmentDescription': pl.String,
             'tableLocation': pl.String,
+            'parentEvent': pl.String,
         },
     )
 
@@ -264,6 +267,40 @@ def test_summary_quote_from_main_context_when_category_is_main():
 def test_summary_table_context_flag():
     assert summary_frame(frame([ctx('1', tableLocation='Table 2')]))['tableContext'][0] is True
     assert summary_frame(frame([ctx('1')]))['tableContext'][0] is False
+
+
+def test_summary_event_role_prefers_reaction():
+    rows = summary_frame(
+        frame([
+            ctx('1', 'Tremor', eventRole='manifestation', parentEvent='Parkinsonism'),
+            ctx('2', 'Tremor', eventRole='reaction'),
+            ctx('1', 'Infections', eventRole='grouping'),
+            ctx('1', 'Ataxia', eventRole='manifestation', parentEvent='Neurotoxicity'),
+            ctx('2', 'Ataxia', eventRole='manifestation', parentEvent='Neurotoxicity'),
+            ctx('2', 'Ataxia', eventRole='manifestation', parentEvent='Neuropathy'),
+        ])
+    ).sort('adverseEvent')
+
+    by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+    assert by_event['Tremor']['eventRole'] == 'reaction'
+    assert by_event['Tremor']['parentEvent'] == 'Parkinsonism'
+    assert by_event['Infections']['eventRole'] == 'grouping'
+    assert by_event['Infections']['parentEvent'] is None
+    assert by_event['Ataxia']['eventRole'] == 'manifestation'
+    assert by_event['Ataxia']['parentEvent'] == 'Neurotoxicity'
+
+
+def test_contexts_carry_role_and_default_to_reaction():
+    quote = QUOTE_NAUSEA
+    tagged = event('Nausea', quote, 'common') | {'role': 'manifestation', 'parent_event': 'Gastric upset'}
+    plain = event('Headache', QUOTE_HEADACHE, 'uncommon')  # a v3 record: no role fields
+    contexts, _ = layers([row('key-1-3', 0, [tagged, plain])])
+
+    by_event = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert by_event['Nausea']['eventRole'] == 'manifestation'
+    assert by_event['Nausea']['parentEvent'] == 'Gastric upset'
+    assert by_event['Headache']['eventRole'] == 'reaction'
+    assert by_event['Headache']['parentEvent'] is None
 
 
 def test_summary_excludes_non_observed():

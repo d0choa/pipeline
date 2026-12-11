@@ -173,6 +173,7 @@ def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[s
             config=config,
             client=None,
             effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
         )
         contexts = contexts_frame(extractions, frame, manifest, runs=1)
         target = out / f'predictions_run{run}'
@@ -209,6 +210,7 @@ def unjudged_tables(args: argparse.Namespace, config: Config, out: Path, setting
             config=config,
             client=None,
             effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
         )
         for run in range(1, settings.runs + 1)
     ])
@@ -251,6 +253,9 @@ def main() -> None:
     parser.add_argument('--max-compute', type=int, default=700)
     parser.add_argument('--max-judge', type=int, default=300)
     parser.add_argument('--effort', choices=['low', 'medium', 'high'], default='medium', help='Haiku extraction effort')
+    parser.add_argument(
+        '--prompt', choices=['extract_v2', 'extract_v3', 'extract_v4'], default='extract_v4', help='extraction prompt'
+    )
     parser.add_argument('--snapshot', default='parity', help='the staging version')
     parser.add_argument('--score-only', action='store_true')
     parser.add_argument(
@@ -268,6 +273,7 @@ def main() -> None:
         max_compute=args.max_compute,
         max_judge=args.max_judge,
         extract_effort=args.effort,
+        extract_prompt=args.prompt,
     )
     published = sorted((out / 'side_effects').glob('*/summary/data.parquet'))
     tables = unjudged_tables(args, config, out, settings) if args.unjudged else None
@@ -299,6 +305,11 @@ def main() -> None:
         split_score.main(args.safety2_src, args.csv_dir, [run])
         report['per_document'][category] = per_document(args.safety2_src, args.csv_dir, run)
     report['arms'] = {'union': pooled(report['per_document']['contexts'])}
+    # the union without the manifestation and grouping rows
+    run = out / 'predictions_union_reactions'
+    reactions = pl.col('eventRole') == 'reaction'
+    predictions(summary.filter(reactions), contexts.filter(reactions), ids, run, category='contexts')
+    report['arms']['union_reactions'] = pooled(per_document(args.safety2_src, args.csv_dir, run))
     # events and contexts at least two of the three runs agree on
     majority = 2 / settings.runs - 1e-9
     run = out / 'predictions_majority'

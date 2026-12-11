@@ -28,6 +28,7 @@ from pts.transformers.clinical_mira.side_effects.extract import (
 )
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
@@ -63,6 +64,8 @@ class SideEffectsEmaSettings(BaseModel):
     """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements."""
     extract_effort: Literal['low', 'medium', 'high'] = EXTRACT_EFFORT
     """Claude effort of the extraction. Part of the extraction revision, so of the snapshot tag."""
+    extract_prompt: ExtractPrompt = 'extract_v4'
+    """Packaged prompt of the extraction. Part of the extraction revision, so of the snapshot tag."""
     max_compute: int | None = None
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
     max_judge: int | None = None
@@ -174,6 +177,7 @@ def _retry_flagged(
             model=SIDE_EFFECTS_EMA.model,
             attempt=2,
             effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
         )
         for run, flagged_units in flagged.items()
         if flagged_units
@@ -267,7 +271,9 @@ def stage_side_effects(
             is unset.
     """
     params = settings.params()
-    metadata = SIDE_EFFECTS_EMA.metadata(params, settings.max_products, settings.extract_effort)
+    metadata = SIDE_EFFECTS_EMA.metadata(
+        params, settings.max_products, settings.extract_effort, settings.extract_prompt
+    )
     tag = metadata['tag']
     revision = metadata['model_revisions'][SIDE_EFFECTS_EMA.model]
 
@@ -302,6 +308,7 @@ def stage_side_effects(
             client=client,
             model=SIDE_EFFECTS_EMA.model,
             effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
         )
         for run in range(1, settings.runs + 1)
     ])

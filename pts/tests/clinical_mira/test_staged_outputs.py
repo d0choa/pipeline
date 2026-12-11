@@ -626,12 +626,12 @@ def test_side_effects_metadata_names_both_revisions_and_the_attribution() -> Non
     assert metadata['attribution'] == SIDE_EFFECTS_EMA_ATTRIBUTION
 
 
-def test_side_effects_revision_uses_the_v3_extraction_prompt() -> None:
+def test_side_effects_revision_uses_the_v4_extraction_prompt() -> None:
     from pts.transformers.clinical_mira.side_effects import extract, schemas, units
 
     expected = extract.side_effects_revision(
         SIDE_EFFECTS_EMA.model,
-        schemas.load_prompt('extract_v3'),
+        schemas.load_prompt('extract_v4'),
         units.UNIT_RENDER_VERSION,
         extract.EXTRACT_EFFORT,
         extract.EXTRACT_MAX_TOKENS,
@@ -650,3 +650,13 @@ def test_side_effects_revisions_and_tag_follow_the_extraction_effort() -> None:
         SIDE_EFFECTS_EMA.metadata(SIDE_EFFECTS_EMA.params, None, 'low')['model_revisions'][SIDE_EFFECTS_EMA.model]
         == low
     )
+
+
+def test_side_effects_revisions_and_tag_follow_the_extraction_prompt() -> None:
+    v3 = SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5', prompt='extract_v3')[SIDE_EFFECTS_EMA.model]
+
+    assert v3 != SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5')[SIDE_EFFECTS_EMA.model]
+    assert SIDE_EFFECTS_EMA.tag(SIDE_EFFECTS_EMA.params, None, prompt='extract_v3')[:12] == v3[:12]
+    assert SIDE_EFFECTS_EMA.tag(SIDE_EFFECTS_EMA.params, None) == SIDE_EFFECTS_EMA.release_tag()
+    metadata = SIDE_EFFECTS_EMA.metadata(SIDE_EFFECTS_EMA.params, None, prompt='extract_v3')
+    assert metadata['model_revisions'][SIDE_EFFECTS_EMA.model] == v3

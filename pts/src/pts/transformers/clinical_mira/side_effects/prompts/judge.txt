@@ -2,7 +2,9 @@ You are a pharmacovigilance expert checking an extraction against a medicine's p
 
 You are given the page or pages of one medicine's product information (section 4.8, Undesirable effects) and one question about a single adverse event. Answer from the text of the page alone, not from what you know about the medicine. When a document has two pages, the first is context from the previous page, and the question is about what the documents state, including the last page.
 
-Answer "no" when the event is a sign or symptom the page gives as a manifestation of another adverse reaction, a section heading or grouping phrase rather than a reaction, a statement about another product or the class, or an event the page says occurred at a similar rate with placebo or comparator.
+Answer "yes" for a sign or symptom the page lists as a manifestation of an adverse reaction, and for a grouping phrase the page presents as a reaction of the medicine (e.g. "infections"), when the page attributes it to this medicine.
+
+Answer "no" when the event is a section heading or system organ class name rather than a reaction, a statement about another product or the class, or an event the page says occurred at a similar rate with placebo or comparator.
 
 Answer with a verdict and a one-sentence reason:
 - "yes": the page states the event as an adverse reaction of this medicine.

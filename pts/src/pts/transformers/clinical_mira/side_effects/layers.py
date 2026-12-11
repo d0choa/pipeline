@@ -30,6 +30,8 @@ _OUTPUT_DTYPE = pl.Struct({
             'adverse_event': pl.String,
             'term_canonical': pl.String,
             'assertion': pl.String,
+            'role': pl.String,
+            'parent_event': pl.String,
             'contexts': pl.List(pl.Struct(dict.fromkeys(_CONTEXT_FIELDS, pl.String))),
         })
     )
@@ -39,6 +41,8 @@ _RENAMES = {
     'smpc_id': 'smpcId',
     'adverse_event': 'adverseEvent',
     'term_canonical': 'termCanonical',
+    'role': 'eventRole',
+    'parent_event': 'parentEvent',
     'frequency_prefix': 'frequencyPrefix',
     'frequency_unit': 'frequencyUnit',
     'frequency_word': 'frequencyWord',
@@ -50,7 +54,17 @@ _RENAMES = {
     'frequency_percent': 'frequencyPercent',
 }
 _CONTEXT_COLUMNS = [
-    *('emaProductNumber', 'smpcId', 'page', 'adverseEvent', 'termCanonical', 'assertion', 'source'),
+    *(
+        'emaProductNumber',
+        'smpcId',
+        'page',
+        'adverseEvent',
+        'termCanonical',
+        'assertion',
+        'eventRole',
+        'parentEvent',
+        'source',
+    ),
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
     *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys'),
@@ -132,6 +146,7 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         .rename(_RENAMES)
         .with_columns(
             pl.col('frequencyPercent').str.replace(',', '.').cast(pl.Float64, strict=False),
+            pl.col('eventRole').fill_null('reaction'),  # a record of a prompt before v4 has no role
             pl
             .struct('adverseEvent', 'evidenceQuote', 'termCanonical', 'page_text', 'page_text_alt', 'context_text')
             .map_elements(_ground, return_dtype=_GROUNDING, skip_nulls=False)
@@ -231,6 +246,17 @@ _NOT_KNOWN = _BAND_RANK['not known']
 _PERCENT_BANDS = ((10.0, 'very common'), (1.0, 'common'), (0.1, 'uncommon'), (0.01, 'rare'))
 
 
+_ROLES = ('reaction', 'manifestation', 'grouping')
+"""Event roles, the most specific first."""
+
+
+def _role_rank() -> pl.Expr:
+    """Rank of the context's role in :py:data:`_ROLES`; no role is a reaction."""
+    return pl.col('eventRole').replace_strict(
+        {role: rank for rank, role in enumerate(_ROLES)}, default=0, return_dtype=pl.Int64
+    )
+
+
 def _word_rank() -> pl.Expr:
     """Rank of the band a frequency word states; the unknown spellings are ``not known``."""
     word = pl.col('frequencyWord').str.strip_chars().str.to_lowercase()
@@ -302,6 +328,8 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             _percent_rank(top_percent).alias('derivedRank'),
             (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
+            _role_rank().min().alias('roleRank'),
+            pl.col('parentEvent').filter(pl.col('eventRole') == 'manifestation').drop_nulls().mode().sort().first(),
             pl.col('eventAgreement').max().alias('agreement'),
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
@@ -326,6 +354,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             .when(pl.col('derivedRank').is_not_null())
             .then(pl.lit('derived')),
             confidence=pl.lit(None, dtype=pl.Float64),
+            eventRole=pl.col('roleRank').replace_strict(dict(enumerate(_ROLES)), return_dtype=pl.String),
         )
         .with_columns(
             frequencyCategory=pl.col('rank').replace_strict(
@@ -350,5 +379,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             'frequencyCategorySource',
             'categoryVariesByPopulation',
             'tableContext',
+            'eventRole',
+            'parentEvent',
         )
     )

@@ -65,3 +65,25 @@ def test_assertion_accepts_other_product():
     })
 
     assert effect.assertion == 'other_product'
+
+
+def test_role_and_parent_event_default_to_reaction():
+    v3 = SideEffect.model_validate({'adverse_event': 'nausea', 'assertion': 'observed', 'contexts': []})
+    assert v3.role == 'reaction'
+    assert v3.parent_event is None
+
+    tagged = SideEffect.model_validate({
+        'adverse_event': 'tremor',
+        'assertion': 'observed',
+        'role': 'manifestation',
+        'parent_event': 'parkinsonism',
+        'contexts': [],
+    })
+    assert (tagged.role, tagged.parent_event) == ('manifestation', 'parkinsonism')
+
+
+def test_extract_v4_prompt_tags_roles():
+    prompt = load_prompt('extract_v4')
+    for phrase in ('"grouping"', '"manifestation"', 'parent_event', '"reaction"', 'system organ class'):
+        assert phrase in prompt
+    assert 'Do not extract signs or symptoms' not in prompt

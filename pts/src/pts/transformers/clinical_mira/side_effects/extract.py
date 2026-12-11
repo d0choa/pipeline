@@ -18,7 +18,7 @@ from otter.config.model import Config
 
 from pts.transformers.clinical_mira.moa.claude import CONTENT_ERRORS, run_batch_cached
 from pts.transformers.clinical_mira.record_store import ComputeAborted, map_texts, new_run_id
-from pts.transformers.clinical_mira.side_effects.schemas import SideEffectExtraction, load_prompt
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, SideEffectExtraction, load_prompt
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
 from pts.transformers.clinical_mira.staged_outputs import schema_digest
 
@@ -31,7 +31,7 @@ EXTRACT_MODEL = 'side_effects_extract'
 """Name of the model in the record store."""
 EXTRACT_EFFORT = 'medium'
 EXTRACT_MAX_TOKENS = 32000
-EXTRACT_PROMPT = 'extract_v3'
+EXTRACT_PROMPT: ExtractPrompt = 'extract_v4'
 PDF_TASK = (
     'The attached PDF holds part of section 4.8 "Undesirable effects" of an EU summary of product '
     'characteristics, cropped to the section. Extract the adverse events from the last page only. When the '
@@ -180,6 +180,7 @@ def extract_units(
     max_systemic_rounds: int = 3,
     attempt: int = 1,
     effort: str = EXTRACT_EFFORT,
+    prompt: ExtractPrompt = EXTRACT_PROMPT,
 ) -> pl.DataFrame:
     """Extract the side effects of ``units`` in run number ``run``.
 
@@ -199,6 +200,7 @@ def extract_units(
         max_systemic_rounds: Rounds of submissions, the first included, a unit may take for systemic failures.
         attempt: The attempt number; a retry (2) has its own records, batch and run tag.
         effort: The Claude effort, part of the records' revision.
+        prompt: The packaged extraction prompt, part of the records' revision.
 
     Returns:
         pl.DataFrame: ``unit_key``, ``run``, ``output`` (the JSON of a :py:class:`SideEffectExtraction`, or null)
@@ -207,7 +209,7 @@ def extract_units(
     Raises:
         ComputeAborted: If there is something to extract, no client is given and the workspace id variable is unset.
     """
-    system_prompt = load_prompt(EXTRACT_PROMPT)
+    system_prompt = load_prompt(prompt)
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, effort, EXTRACT_MAX_TOKENS)
     by_text = {record_text(unit, run, attempt): unit for unit in units}
     suffix = '' if attempt == 1 else '-retry'

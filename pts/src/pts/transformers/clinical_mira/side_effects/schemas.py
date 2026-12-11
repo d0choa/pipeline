@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+ExtractPrompt = Literal['extract_v2', 'extract_v3', 'extract_v4']
+"""The packaged extraction prompts."""
 PROMPTS_PACKAGE = 'pts.transformers.clinical_mira.side_effects.prompts'
 
 
@@ -143,6 +145,24 @@ class SideEffect(BaseModel):
             "'other_product': stated about another medicine, formulation or product."
         ),
     )
+    role: Literal['reaction', 'manifestation', 'grouping'] = Field(
+        default='reaction',
+        description=(
+            "'reaction': an adverse reaction of the medicine. "
+            "'manifestation': a sign or symptom the text lists as a manifestation of another reaction; "
+            'name that reaction in parent_event. '
+            "'grouping': a grouping phrase the text presents as a reaction of the medicine, such as "
+            "'infections' or 'haematologic adverse reactions'."
+        ),
+    )
+    parent_event: str | None = Field(
+        default=None,
+        description=(
+            "For role 'manifestation', the adverse reaction the text lists this sign or symptom under, "
+            'using its wording in the source; the reaction itself is extracted too with role reaction. '
+            'Return null for any other role.'
+        ),
+    )
     contexts: list[SideEffectContext] = Field(
         description=(
             'One or more contexts for this adverse event. Use multiple entries when the same event '
@@ -174,6 +194,6 @@ class JudgeVerdict(BaseModel):
     reason: str = Field(description='One sentence justifying the verdict.')
 
 
-def load_prompt(name: Literal['extract_v2', 'extract_v3', 'judge']) -> str:
+def load_prompt(name: ExtractPrompt | Literal['judge']) -> str:
     """Return a packaged system prompt."""
     return (resources.files(PROMPTS_PACKAGE) / f'{name}.txt').read_text(encoding='utf-8')
