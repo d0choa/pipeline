@@ -12,9 +12,27 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 _PREVIOUSLY = re.compile(r'\s*\((?:previously|formerly)[^)]*\)', re.IGNORECASE)
+
+
+# Normalised names of the 12 gold labels (first page of each gold PDF): the gold manifest's numbers are synthetic.
+GOLD_KEYS = frozenset({
+    'exelon',
+    'invega',
+    'thalidomidecelgene',
+    'sustiva',
+    'eliquis',
+    'rivastigmineactavis',
+    'docetaxelmylan',
+    'agamree',
+    'olanzapineapotex',
+    'palbociclibviatris',
+    'vaxchora',
+    'xerava',
+})
 
 
 def key(name: str) -> str:
@@ -37,8 +55,10 @@ def match_labels(annotations: list[dict], manifest: list[dict], excluded: set[st
         if len({c['emaProductNumber'] for c in candidates}) > 1:
             unmatched.append({'label': label, 'reason': 'ambiguous'})
             continue
-        product = candidates[0]
-        if product['emaProductNumber'] in excluded:
+        product = next((c for c in candidates if c.get('status') == 'downloaded'), candidates[0])
+        names = {key(product['medicineName']), key(label), key(_PREVIOUSLY.sub('', label))}
+        names |= {key(m) for m in re.findall(r'\((?:previously|formerly)\s+([^)]*)\)', label, re.IGNORECASE)}
+        if product['emaProductNumber'] in excluded or names & GOLD_KEYS:
             unmatched.append({'label': label, 'reason': 'gold'})
         elif product.get('status') != 'downloaded' or not product.get('pdfPath'):
             unmatched.append({'label': label, 'reason': 'not_downloaded'})
@@ -78,6 +98,8 @@ def main() -> None:
     reasons: dict[str, int] = {}
     for u in unmatched:
         reasons[u['reason']] = reasons.get(u['reason'], 0) + 1
+    if args.exclude_manifest and not excluded & {p['emaProductNumber'] for p in read_jsonl(args.ema_manifest)}:
+        print('warning: --exclude-manifest numbers match no EMA product; gold excluded by name only', file=sys.stderr)  # noqa: T201
     print(json.dumps({'matched': len(matched), 'unmatched': reasons}, indent=1))  # noqa: T201
 
 

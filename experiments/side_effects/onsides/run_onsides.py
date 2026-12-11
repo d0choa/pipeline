@@ -72,16 +72,26 @@ def events_by_product(contexts: pl.DataFrame, *, reactions_only: bool = False) -
 
 
 def score_arm(
-    rows: list[dict], ours: dict[str, set[str]], roles: dict[str, dict[str, set[str]]], vocabulary: dict
+    rows: list[dict],
+    ours: dict[str, set[str]],
+    roles: dict[str, dict[str, set[str]]],
+    vocabulary: dict,
+    no_section: frozenset[str] | set[str] = frozenset(),
 ) -> dict:
     """Pooled and per-label scores of one arm, and its missed and extra terms.
 
     ``roles`` maps a product to ``{eventRole: normalised events}`` of the full arm (including manifestations and
-    groupings) to say how many missed annotations our contexts hold under such a role.
+    groupings) to say how many missed annotations our contexts hold under such a role. A label whose product has
+    no 4.8 (``no_section``, from the products table, not from missing contexts) is listed under ``no_4_8`` and left
+    out of every count.
     """
     per_label, missed, extra = {}, Counter(), Counter()
     role_missed = Counter()
+    no_4_8 = []
     for row in rows:
+        if row['emaProductNumber'] in no_section:
+            no_4_8.append(row['label'])
+            continue
         mine = ours.get(row['emaProductNumber'], set())
         per_label[row['label']] = score_label(row['adverse_events'], mine, vocabulary)
         events = annotated_events(row['adverse_events'])
@@ -95,6 +105,7 @@ def score_arm(
         known = set().union(*(e.names for e in events)) if events else set()
         extra.update(mine - known)
     return {
+        'no_4_8': no_4_8,
         'pooled': pool(per_label),
         'per_label': per_label,
         'missed_total': sum(missed.values()),
@@ -173,9 +184,10 @@ def main() -> None:
             client=client(),
         )
         snapshot = out / 'side_effects' / stats['tag']
-        tables = {t: pl.read_parquet(snapshot / t / 'data.parquet') for t in ('summary', 'contexts')}
+        tables = {t: pl.read_parquet(snapshot / t / 'data.parquet') for t in ('contexts', 'products')}
     print(json.dumps(stats, indent=1), flush=True)  # noqa: T201
     contexts = tables['contexts']
+    no_section = set(tables['products'].filter(pl.col('status') == 'no_section')['emaProductNumber'])
 
     full = events_by_product(contexts)
     roles = {
@@ -193,9 +205,9 @@ def main() -> None:
     }
     report = {'stats': stats, 'cost': cost(config.work_path), 'prompt': args.prompt, 'effort': args.effort, 'arms': {}}
     for name, ours in arms.items():
-        report['arms'][name] = score_arm(rows, ours, roles, vocabulary)
+        report['arms'][name] = score_arm(rows, ours, roles, vocabulary, no_section)
     per_run = per_run_contexts(args, config, out, settings)
-    runs = [score_arm(rows, events_by_product(c), roles, vocabulary) for c in per_run]
+    runs = [score_arm(rows, events_by_product(c), roles, vocabulary, no_section) for c in per_run]
     report['arms']['per_run'] = [{'pooled': r['pooled'], 'missed_total': r['missed_total']} for r in runs]
     report['labels'] = len(rows)
     print(json.dumps({k: v['pooled'] for k, v in report['arms'].items() if k != 'per_run'}, indent=1))  # noqa: T201

@@ -59,9 +59,9 @@ def annotated_events(adverse_events: list[list]) -> list[Event]:
 
 
 def matches(event: Event, ours: set[str], vocabulary: dict[str, set[int]], *, concept: bool) -> bool:
-    if concept:
-        return any(vocabulary.get(name, set()) & event.ids for name in ours)
-    return bool(event.names & ours)
+    if bool(event.names & ours):  # a concept match relaxes the string match
+        return True
+    return concept and any(vocabulary.get(name, set()) & event.ids for name in ours)
 
 
 def score_label(
@@ -80,7 +80,8 @@ def score_label(
         found = sum(matches(e, ours, vocabulary, concept=concept) for e in events)
         if concept:
             ids = set().union(*(e.ids for e in events))
-            ours_hit = sum(bool(vocabulary.get(o, set()) & ids) for o in ours)
+            names = set().union(*(e.names for e in events))
+            ours_hit = sum(o in names or bool(vocabulary.get(o, set()) & ids) for o in ours)
         else:
             names = set().union(*(e.names for e in events))
             ours_hit = len(ours & names)
@@ -89,12 +90,8 @@ def score_label(
 
 
 def missed_events(adverse_events: list[list], ours: set[str], vocabulary: dict[str, set[int]]) -> list[Event]:
-    """Annotated events with no string match and no concept match among ``ours``."""
-    return [
-        e
-        for e in annotated_events(adverse_events)
-        if not matches(e, ours, vocabulary, concept=False) and not matches(e, ours, vocabulary, concept=True)
-    ]
+    """Annotated events with no concept match (which includes string matches) among ``ours``."""
+    return [e for e in annotated_events(adverse_events) if not matches(e, ours, vocabulary, concept=True)]
 
 
 def pool(per_label: dict[str, dict[str, dict[str, int]] | None]) -> dict[str, dict[str, float]]:

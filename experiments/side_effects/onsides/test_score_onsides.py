@@ -71,3 +71,11 @@ def test_missed_events() -> None:
         'fatigue',
         'infection nos',
     ]
+
+
+def test_concept_recall_is_a_superset_of_string_recall() -> None:
+    # 'infection nos' is not in the vocabulary: concept must still count the string match
+    ours = {e.key for e in annotated_events(ANNOTATIONS)}
+    score = score_label(ANNOTATIONS, ours, VOCAB)
+    assert score['concept'] == {'annotated': 4, 'found': 4, 'ours': 4, 'ours_matched': 4}
+    assert missed_events(ANNOTATIONS, ours, VOCAB) == []
