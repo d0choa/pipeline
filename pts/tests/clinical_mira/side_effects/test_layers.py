@@ -283,7 +283,7 @@ def test_summary_event_role_prefers_reaction():
 
     by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
     assert by_event['Tremor']['eventRole'] == 'reaction'
-    assert by_event['Tremor']['parentEvent'] == 'Parkinsonism'
+    assert by_event['Tremor']['parentEvent'] is None  # no context calls Tremor a reaction with a parent
     assert by_event['Infections']['eventRole'] == 'grouping'
     assert by_event['Infections']['parentEvent'] is None
     assert by_event['Ataxia']['eventRole'] == 'manifestation'
@@ -301,6 +301,15 @@ def test_contexts_carry_role_and_default_to_reaction():
     assert by_event['Nausea']['parentEvent'] == 'Gastric upset'
     assert by_event['Headache']['eventRole'] == 'reaction'
     assert by_event['Headache']['parentEvent'] is None
+
+
+def test_contexts_take_role_and_parent_from_one_run():
+    manifestation = event('Nausea', QUOTE_NAUSEA, 'common') | {'role': 'manifestation', 'parent_event': 'Gastric upset'}
+    reaction = event('Nausea', QUOTE_NAUSEA, 'common') | {'role': 'reaction', 'parent_event': None}
+    contexts, _ = layers([row('key-1-3', 1, [reaction]), row('key-1-3', 2, [manifestation])])
+
+    pairs = set(zip(contexts['eventRole'], contexts['parentEvent'], strict=True))
+    assert pairs <= {('reaction', None), ('manifestation', 'Gastric upset')}
 
 
 def test_summary_excludes_non_observed():
@@ -370,6 +379,36 @@ def test_summary_merges_marker_variants_and_agreement_after_merge():
 def test_summary_keys_on_term_canonical():
     contexts = frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Fever', termCanonical='Pyrexia')])
     assert summary_frame(contexts).height == 1
+
+
+def test_summary_missing_term_canonical_does_not_split_the_event():
+    contexts = frame([
+        ctx('1', 'Hepatocellular injury', termCanonical='Hepatotoxicity', eventAgreement=1 / 3),
+        ctx('2', 'Hepatocellular injury', eventAgreement=2 / 3),
+    ])
+    summary = summary_frame(contexts)
+    assert summary.height == 1
+    assert summary['termCanonical'][0] == 'Hepatotoxicity'
+
+
+def test_contexts_missing_term_canonical_does_not_split_the_event():
+    quote = 'Hepatocellular injury was reported as common'
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [event('Hepatocellular injury', quote, 'common', term_canonical='Hepatitis')]),
+            row('key-1-3', 2, [event('Hepatocellular injury', quote, 'common')]),
+            row('key-1-3', 3, [event('Hepatocellular injury', quote, 'common')]),
+        ],
+        [unit(text=f'{quote}.')],
+    )
+    assert contexts.height == 1
+    assert contexts['agreement'][0] == 1.0 and contexts['eventAgreement'][0] == 1.0
+    assert summary_frame(contexts).height == 1
+
+
+def test_summary_carries_the_event_key():
+    summary = summary_frame(frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Rash')]))
+    assert summary['eventKey'].n_unique() == summary.height == 2
 
 
 def test_summary_term_canonical_first_stated():

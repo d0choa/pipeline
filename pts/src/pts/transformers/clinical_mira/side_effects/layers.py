@@ -105,8 +105,19 @@ def units_frame(units: list[Unit]) -> pl.DataFrame:
     )
 
 
+def _filled_canonical() -> pl.Expr:
+    """``termCanonical``, or when null the most common one among the product's contexts stating the same event."""
+    stated = pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+    return pl.col('termCanonical').fill_null(
+        pl.col('termCanonical').drop_nulls().mode().sort().first().over('emaProductNumber', stated)
+    )
+
+
 def _event_key() -> pl.Expr:
-    """The merge key of the canonical term, or of the stated one when there is none."""
+    """The merge key of the canonical term, or of the stated one when there is none.
+
+    Fill ``termCanonical`` with :py:func:`_filled_canonical` first, so a context without one keys with the others.
+    """
     return pl.coalesce('termCanonical', 'adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
 
 
@@ -186,6 +197,7 @@ def contexts_frame(
     grounded = (
         grounded_all
         .filter(pl.col('dropReason').is_null())
+        .with_columns(termCanonical=_filled_canonical())
         .with_columns(eventKey=_event_key())
         .with_columns(
             pl.col(c).str.strip_chars().str.to_lowercase().fill_null('').alias(f'{c}Key')
@@ -224,6 +236,8 @@ def contexts_frame(
             'page',
             'frequencyPercent',
             'unitKeys',
+            'eventRole',
+            'parentEvent',
         }
     ]
     return (
@@ -234,9 +248,12 @@ def contexts_frame(
             pl.col('unit_key').unique().sort().alias('unitKeys'),
             pl.col('adverseEvent').mode().sort().first(),
             *first,
+            # role and parent from one run, so a context never pairs one run's role with another's parent
+            pl.struct('eventRole', 'parentEvent').first().alias('role'),
             pl.col('eventAgreement').first(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
         )
+        .unnest('role')
         .select(_CONTEXT_COLUMNS)
         .sort(_CONTEXT_COLUMNS, nulls_last=True)
     )
@@ -292,12 +309,15 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     stating different bands, ``categoryVariesByPopulation`` more than one stated band overall. ``tableContext`` flags
     a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are the sorted keys of
     the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement`` context with the
-    category (or its percentage), else the highest-``agreement`` context.
+    category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the most specific role of
+    the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is
+    ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
     no_comparator = pl.col('treatmentDescription').is_null()
     observed = (
         contexts
         .filter(pl.col('assertion') == 'observed')
+        .with_columns(termCanonical=_filled_canonical())
         .with_columns(
             eventKey=_event_key(),
             rank=_word_rank(),
@@ -329,7 +349,14 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
             _role_rank().min().alias('roleRank'),
-            pl.col('parentEvent').filter(pl.col('eventRole') == 'manifestation').drop_nulls().mode().sort().first(),
+            pl
+            .col('parentEvent')
+            .filter(pl.col('eventRole') == 'manifestation')
+            .drop_nulls()
+            .mode()
+            .sort()
+            .first()
+            .alias('manifestationParent'),
             pl.col('eventAgreement').max().alias('agreement'),
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
@@ -356,6 +383,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             confidence=pl.lit(None, dtype=pl.Float64),
             eventRole=pl.col('roleRank').replace_strict(dict(enumerate(_ROLES)), return_dtype=pl.String),
         )
+        .with_columns(parentEvent=pl.when(pl.col('eventRole') == 'manifestation').then('manifestationParent'))
         .with_columns(
             frequencyCategory=pl.col('rank').replace_strict(
                 dict(enumerate(BANDS)), default=None, return_dtype=pl.String
@@ -381,5 +409,6 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             'tableContext',
             'eventRole',
             'parentEvent',
+            'eventKey',
         )
     )
