@@ -344,7 +344,7 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
             pl.col('treatmentDescription').first(),
             pl.col('frequencyPercent').max(),
             pl.col('agreement').max(),
-            pl.col('derivedRank').max(),
+            pl.col('derivedRank').min(),
         )
         .join(_weighted_rank(contexts, keys, 'statedRank'), on=keys, how='left', nulls_equal=True)
         .with_columns(rank=pl.coalesce('statedRank', 'derivedRank'))

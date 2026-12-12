@@ -278,6 +278,14 @@ def test_summary_frequency_by_population_excludes_comparator():
     assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
 
 
+def test_summary_frequency_by_population_derives_from_highest_percent():
+    row = summary_frame(frame([ctx('1', frequencyPercent=12.0), ctx('2', frequencyPercent=0.5)])).row(0, named=True)
+    assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [
+        ('very common', 12.0)
+    ]
+    assert row['frequencyCategory'] == 'very common'
+
+
 @pytest.mark.parametrize(
     ('percent', 'prefix', 'band'),
     [
