@@ -418,6 +418,17 @@ def test_summary_carries_the_event_key():
     assert summary['eventKey'].n_unique() == summary.height == 2
 
 
+def test_summary_merges_prose_paraphrase():
+    contexts = frame([
+        ctx('1', 'Pain in extremity', frequencyWord='common', tableLocation='Table 1'),
+        ctx('2', 'Extremity pain'),
+    ])
+    summary = summary_frame(contexts)
+    assert summary.height == 1
+    assert summary['adverseEvent'][0] == 'Pain in extremity'
+    assert summary['frequencyCategory'][0] == 'common'
+
+
 def test_summary_term_canonical_first_stated():
     contexts = frame([ctx('1'), ctx('2', termCanonical='Nausea')])
     assert summary_frame(contexts)['termCanonical'][0] == 'Nausea'

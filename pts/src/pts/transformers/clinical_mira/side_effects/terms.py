@@ -9,6 +9,12 @@ _GLUED_DIGITS = re.compile(r'(?<=[a-z]{3})\d{1,2}$', re.IGNORECASE)
 _ABBREVIATION_IN_PARENTHESES = re.compile(r'\s*\([A-Z0-9-]{2,8}\)$')
 _PLURAL_SUFFIX = re.compile(r'\(s\)$')
 _SITE = re.compile(r'^(.+?)\s+at\s+(?:the\s+)?(injection|infusion|application)\s+site$')
+_LEADING_SITE = re.compile(r'^at\s+(?:the\s+)?(injection|infusion|application)\s+site:?\s+(.+)$')
+_DIRECTION = {
+    **dict.fromkeys(('increase', 'increased', 'elevated', 'elevation', 'elevations'), 'increased'),
+    **dict.fromkeys(('decrease', 'decreased', 'reduced', 'reduction'), 'decreased'),
+}
+_FUNCTION_WORDS = frozenset(('in', 'of', 'the', 'at', 'on'))
 _UK_SPELLING = (
     (re.compile(r'\bdiarrhea'), 'diarrhoea'),
     (re.compile(r'(?<!a)emia\b'), 'aemia'),
@@ -57,14 +63,15 @@ def display_term(term: str) -> str:
 
 
 def event_key(term: str) -> str:
-    """The merge key of a term: spelling, abbreviation, site order and plural variants of one event share it."""
+    """The merge key of a term: its sorted content words, so spelling, order and plural variants share it."""
     text = _ABBREVIATION_IN_PARENTHESES.sub('', display_term(term))
     text = _PLURAL_SUFFIX.sub('', text.casefold().replace('-', ' '))
     for pattern, replacement in _UK_SPELLING:
         text = pattern.sub(replacement, text)
     text = ' '.join(_ABBREVIATIONS.get(token, token) for token in text.split())
-    text = _SITE.sub(r'\2 site \1', text).replace('in the extremity', 'in extremity')
+    text = _LEADING_SITE.sub(r'\1 site \2', _SITE.sub(r'\2 site \1', text))
     tokens = text.split()
     if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
         tokens[-1] = tokens[-1][:-1]
-    return ' '.join(tokens)
+    words = (_DIRECTION.get(token, token) for token in tokens if token not in _FUNCTION_WORDS)
+    return ' '.join(sorted(words))

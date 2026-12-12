@@ -341,7 +341,13 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
         observed
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
-            pl.col('adverseEvent').map_elements(display_term, return_dtype=pl.String).mode().sort().first(),
+            pl
+            .col('adverseEvent')
+            .map_elements(display_term, return_dtype=pl.String)
+            .filter(pl.col('tableLocation').is_not_null() | ~pl.col('tableLocation').is_not_null().any())
+            .mode()
+            .sort()
+            .first(),
             pl.col('termCanonical').drop_nulls().first(),
             stated.alias('statedRank'),
             pl.when(postmarketing).then(pl.lit(_NOT_KNOWN)).alias('postmarketingRank'),
