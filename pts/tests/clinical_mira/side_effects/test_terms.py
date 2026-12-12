@@ -101,6 +101,9 @@ def test_label_key_folds_wording(a, b):
         ('paediatric patients', 'adults'),
         ('capecitabine monotherapy', 'capecitabine in combination therapy'),
         ('patients with mantle cell lymphoma', 'patients with mantle cell lymphoma treated with lenalidomide'),
+        ('patients <65 years', 'patients >65 years'),
+        ('patients ≥65 years', 'patients <65 years'),
+        ('0.5 mg/kg', '5.0 mg/kg'),
     ],
 )
 def test_label_key_keeps_distinct_labels(a, b):
