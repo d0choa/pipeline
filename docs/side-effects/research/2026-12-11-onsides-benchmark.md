@@ -53,3 +53,19 @@ release, so two LLTs of one PT do not match: concept scores are a lower bound. M
   Bemrist Breezhaler 0.38. Worth a look with the sample readers.
 - Two PDFs (EMEA/H/C/004697 Zirabev, EMEA/H/C/006027 Abrysvo) fail in pdfminer ("No /Root object") in both runs; the
   full run needs a fallback to pypdfium2 for these.
+
+## Prompt v6 on the plan 2c code (2026-12-12)
+
+Same 136 labels (the two PDFs pdfminer cannot open are now read through pdfium's rewrite; their 16 units were
+extracted under v4 for $0.10). v6 cost $4.02; `work/side-effects/onsides/2026-12-12-2c-extract_{v4,v6}/`.
+
+| Clean set, recall / precision | v4 (plan 2b code) | v4 (plan 2c code) | v6 |
+| --- | --- | --- | --- |
+| union, string | 0.79 / 0.83 | 0.80 / 0.82 | **0.83 / 0.82** |
+| union, concept | 0.81 / 0.85 | 0.82 / 0.85 | **0.85 / 0.84** |
+| union reactions only, concept | 0.77 / 0.86 | 0.78 / 0.85 | 0.76 / 0.86 |
+| majority, concept | 0.75 / 0.89 | 0.77 / 0.88 | 0.76 / 0.88 |
+
+v6 adds 2.6 points of concept recall at the same precision: OnSIDES annotates the terms footnotes list as included
+(Afinitor 86 → 101 found, Actraphane 31 → 42). Many footnote lists are still lost to grounding (no quote), so this is
+not the ceiling (`2026-12-12-sample-rerun-2c.md`).

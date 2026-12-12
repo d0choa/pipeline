@@ -23,6 +23,7 @@ from pts.transformers.clinical_mira.side_effects.terms import display_term, even
         ('ALT increased', 'Alanine aminotransferase increased'),
         ('Pain at the injection site', 'Injection site pain'),
         ('Redness at the injection site', 'Injection site redness'),
+        ('Injection site: pain', 'Injection site pain'),
         ('Bacterial infection(s)', 'Bacterial infection'),
         ('Anaphylactic reactions', 'Anaphylactic reaction'),
         ('pain in the extremity', 'Pain in extremity'),
@@ -39,15 +40,33 @@ def test_event_key_merges_variants(a, b):
         ('Hepatitis B', 'Hepatitis'),
         ('Neutropenia', 'Febrile neutropenia'),
         ('Grade 3 neutropenia', 'Neutropenia'),
+        ('Blood pressure increased', 'Blood pressure decreased'),
+        ('Pain in extremity', 'Pain'),
+        ('Leukaemia', 'Transformation to leukaemia'),
     ],
 )
 def test_event_key_keeps_distinct_events(a, b):
     assert event_key(a) != event_key(b)
 
 
+@pytest.mark.parametrize(
+    ('a', 'b'),
+    [
+        ('Extremity pain', 'Pain in extremity'),
+        ('increase in blood urea', 'Blood urea increased'),
+        ('increase in blood creatinine', 'Blood creatinine increased'),
+        ('decreased bone density', 'Bone density decreased'),
+        ('At the injection site: pain', 'Pain at the injection site'),
+        ('elevated blood pressure', 'Blood pressure increased'),
+    ],
+)
+def test_event_key_merges_paraphrases(a, b):
+    assert event_key(a) == event_key(b)
+
+
 def test_event_key_abbreviation_whole_token():
-    assert event_key('Malt allergy') == 'malt allergy'
-    assert event_key('AST increased') == 'aspartate aminotransferase increased'
+    assert event_key('Malt allergy') == 'allergy malt'
+    assert event_key('AST increased') == 'aminotransferase aspartate increased'
 
 
 def test_event_key_keeps_words_ending_in_s():

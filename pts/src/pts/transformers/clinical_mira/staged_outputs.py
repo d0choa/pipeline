@@ -636,5 +636,5 @@ SIDE_EFFECTS_EMA = SideEffectsEmaOutput(
         'judge_prose_share': 0.5,
         'judge_sample_reserve': 0.3,
     },
-    logic_version=3,
+    logic_version=4,
 )

@@ -229,3 +229,23 @@ keeps them and tags each event with a role (`reaction`, `manifestation` with its
 `grouping`); the summary carries the role and downstream users choose. OnSIDES-ANNOT EU (200
 EMA SmPCs, CC BY 4.0; 138 match our download by name) becomes the main events benchmark beside
 the 12 gold labels: events only, no frequencies. Plan 2b's budget rises from $20 to $30.
+
+## D31 — Summary frequency by agreement, listed by population
+
+2026-12-12 · David · The summary keeps one headline category (D26's main population), now the
+band with the largest maximum run agreement instead of the highest band, so one run's stray
+`very common` cannot outvote two runs' `common` (Arthralgia in Olanzapine), even when that run
+splits it over several contexts; summing would count contexts, not runs. `not known` counts only
+when no other band is stated. The page vote of Task 4 compares the maximum agreement of the
+observed contexts with that of the class-effect and other-product ones (observed wins ties). A percentage with
+`<` or `≤` derives the band just below it (`<1%` is `uncommon`). `frequencyByPopulation` lists
+the band of every population and regimen beside the headline, comparators aside, most agreed
+first. Manifestations inherit no frequency from their parent (plan 2c, Task 4).
+
+## D32 — Prompt v6: footnote manifestations, thresholds as percentages, narrow class effects
+
+2026-12-12 · David · After v5 tripped plan 2c's gold stop rule, David chose a v6 and to let the v5 sample run finish as
+evidence. v6 extracts each term a footnote lists as included in another ("X includes A, B, C") as a manifestation of X
+with no frequency of its own; stores a listing threshold ("≥ 1%", "≥ 20%") as a percentage with its `≥` prefix, as
+the gold and OnSIDES do; and sets `class_effect` only on paragraphs that name another product or the class and imply
+the event was not seen with this medicine. Plan 2c's budget rose from $15 to $22 for a sample rerun on v6.

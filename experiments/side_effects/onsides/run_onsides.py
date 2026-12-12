@@ -17,11 +17,13 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import get_args
 
 import polars as pl
 from otter.config.model import Config
-from pts.transformers.clinical_mira.side_effects.extract import extract_units
+from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_PROMPT, extract_units
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects_ema import (
     SideEffectsEmaSettings,
     _product_units,
@@ -207,7 +209,7 @@ def main() -> None:
     parser.add_argument('--max-compute', type=int, default=700)
     parser.add_argument('--max-judge', type=int, default=0)
     parser.add_argument('--effort', choices=['low', 'medium', 'high'], default='medium', help='Haiku extraction effort')
-    parser.add_argument('--prompt', choices=['extract_v2', 'extract_v3', 'extract_v4'], default='extract_v4')
+    parser.add_argument('--prompt', choices=get_args(ExtractPrompt), default=EXTRACT_PROMPT)
     parser.add_argument('--snapshot', default='onsides', help='the staging version')
     parser.add_argument('--unjudged', action='store_true', help='score the stored extractions only (no spend)')
     args = parser.parse_args()

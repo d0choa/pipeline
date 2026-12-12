@@ -51,3 +51,26 @@ v4 keeps v3's precision and recovers most of the recall: within 1 point of plan 
 better on events and category precision. Leaving out the rows tagged manifestation or grouping gives v3's trade-off
 (recall 0.83, precision 0.89), so downstream users can pick either from one extraction. The v2 and v3 records cannot be
 replayed with today's code: the schema change gives them new revisions.
+
+## Prompts v5 and v6 on the plan 2c code (2026-12-12)
+
+Plan 2c (`plans/2026-12-12-plan-2c-pre-full-run-fixes.md`) changed the layers (order-free event key, frequency by
+agreement, grounding, page vote on assertions), so v4 is rescored with the same code. Effort medium, no judge;
+`work/side-effects/parity/2026-12-12-2c-final-extract_{v4,v5,v6}/`. v5 and v6 cost $0.64 each.
+
+| Arm | v4 | v5 | v6 |
+| --- | --- | --- | --- |
+| union, events | 0.85 / 0.89 | 0.84 / 0.82 | 0.85 / 0.81 |
+| union, category | 0.91 / 0.87 | 0.91 / 0.88 | 0.91 / 0.88 |
+| union, percent | 0.88 / 0.89 | 0.81 / 0.90 | 0.87 / 0.91 |
+| union reactions only, events | 0.82 / 0.89 | 0.80 / 0.89 | 0.80 / 0.89 |
+| majority, percent | 0.71 / 0.93 | 0.58 / 0.93 | 0.61 / 0.93 |
+
+v5 tripped the plan's stop rule. Its new rows are footnote-included terms ("Extrapyramidal symptoms includes akinesia,
+athetosis, …", +42 in one olanzapine label; Palbociclib's stomatitis terms, +26), which the gold does not annotate:
+union precision falls, reactions-only precision does not. Its threshold rule ("seen in ≥ 1 %" is not a rate) removed
+percentages the gold counts (Olanzapine 30 → 5, Palbociclib 134 → 116), and its class-effect rule dropped Agamree's
+adrenal suppression. v6 (D32) keeps the footnote rule, stores thresholds again as `≥` percentages and needs another
+product or the class named for a class effect: percent recall is back to 0.87, reactions-only precision holds at 0.89.
+Union precision stays lower by the footnote terms the gold leaves out; OnSIDES, which annotates them, gains recall
+(`2026-12-11-onsides-benchmark.md`). Still lost on Agamree: "asymptomatic adrenal suppression".
