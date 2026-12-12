@@ -152,6 +152,7 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'assertion': 'observed',
         'frequencyWord': None,
         'frequencyPercent': None,
+        'frequencyPrefix': None,
         'patientPopulation': None,
         'treatmentDescription': None,
         'tableLocation': None,
@@ -179,6 +180,7 @@ def frame(rows: list[dict]) -> pl.DataFrame:
             'treatmentDescription': pl.String,
             'tableLocation': pl.String,
             'parentEvent': pl.String,
+            'frequencyPrefix': pl.String,
         },
     )
 
@@ -231,6 +233,66 @@ def test_summary_derived_category_ignores_comparator():
     assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
 
 
+def test_summary_category_agreement_weighted():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', agreement=0.67),
+            ctx('2', frequencyWord='very common', agreement=0.33),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'common'
+
+
+def test_summary_category_tie_takes_higher_band():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', agreement=0.67),
+            ctx('2', frequencyWord='uncommon', agreement=0.67),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'common'
+
+
+def test_summary_frequency_by_population():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='uncommon'),
+            ctx('2', frequencyWord='common', patientPopulation='paediatric patients', agreement=0.33),
+            ctx('3', frequencyWord='very common', treatmentDescription='in combination with docetaxel'),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'uncommon'
+    entries = row['frequencyByPopulation']
+    fields = ('frequencyCategory', 'patientPopulation', 'treatmentDescription', 'agreement')
+    assert [tuple(e[f] for f in fields) for e in entries] == [
+        ('very common', None, 'in combination with docetaxel', 1.0),
+        ('uncommon', None, None, 1.0),
+        ('common', 'paediatric patients', None, 0.33),
+    ]
+
+
+def test_summary_frequency_by_population_excludes_comparator():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription='Placebo')])
+    ).row(0, named=True)
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+
+
+@pytest.mark.parametrize(
+    ('percent', 'prefix', 'band'),
+    [
+        (1.0, '<', 'uncommon'),
+        (0.1, '<', 'rare'),
+        (1.0, '\u2264', 'uncommon'),
+        (1.0, '\u2265', 'common'),
+        (1.0, None, 'common'),
+    ],
+)
+def test_summary_derived_below_threshold(percent, prefix, band):
+    row = summary_frame(frame([ctx('1', frequencyPercent=percent, frequencyPrefix=prefix)])).row(0, named=True)
+    assert row['frequencyCategory'] == band and row['frequencyCategorySource'] == 'derived'
+
+
 @pytest.mark.parametrize('word', ['Unknown', 'Not known', 'frequency cannot be estimated from the available data'])
 def test_summary_unknown_word_is_not_known(word):
     row = summary_frame(frame([ctx('1', frequencyWord=word)])).row(0, named=True)
@@ -245,8 +307,8 @@ def test_summary_postmarketing_without_frequency_is_not_known():
 def test_summary_quote_from_the_category_context():
     row = summary_frame(
         frame([
-            ctx('1', frequencyWord='common', evidenceQuote='grade 3 or fatal', agreement=1.0),
-            ctx('2', frequencyWord='very common', evidenceQuote='the main quote', agreement=0.5),
+            ctx('1', frequencyWord='common', evidenceQuote='grade 3 or fatal', agreement=0.5),
+            ctx('2', frequencyWord='very common', evidenceQuote='the main quote', agreement=1.0),
         ])
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'very common' and row['evidenceQuote'] == 'the main quote'

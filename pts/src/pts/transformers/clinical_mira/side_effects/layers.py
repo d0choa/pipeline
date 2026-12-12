@@ -299,12 +299,85 @@ def _percent_rank(percent: pl.Expr) -> pl.Expr:
     return chain.otherwise(pl.lit(_BAND_RANK['very rare'])).cast(pl.Int64)
 
 
+_BELOW_PREFIXES = ('<', '\u2264')
+_BELOW = 0.999
+"""A percentage stated as ``<`` or ``≤`` derives the band of the value just below it."""
+
+_POPULATION_ENTRY = pl.Struct({
+    'patientPopulation': pl.String,
+    'treatmentDescription': pl.String,
+    'frequencyCategory': pl.String,
+    'frequencyPercent': pl.Float64,
+    'agreement': pl.Float64,
+})
+
+
+def _weighted_rank(frame: pl.DataFrame, keys: list[str], name: str) -> pl.DataFrame:
+    """Per ``keys``, the band of ``rank`` with the largest summed ``agreement``; ties go to the higher band."""
+    return (
+        frame
+        .filter(pl.col('rank').is_not_null())
+        .group_by(*keys, 'rank')
+        .agg(pl.col('agreement').sum().round(6).alias('weight'))
+        .sort('weight', 'rank', descending=[True, False])
+        .group_by(*keys, maintain_order=True)
+        .agg(pl.col('rank').first().alias(name))
+    )
+
+
+def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
+    """One list of frequency entries per product and event, one entry per population and treatment."""
+    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'treatmentKey']
+    treatment = pl.col('treatmentDescription').str.to_lowercase()
+    contexts = observed.filter(
+        ~(treatment.str.contains('placebo') | treatment.str.contains('comparator')).fill_null(False)
+    ).with_columns(
+        populationKey=pl.col('patientPopulation').str.to_lowercase(),
+        treatmentKey=treatment,
+        derivedRank=_percent_rank(pl.col('belowPercent')),
+    )
+    return (
+        contexts
+        .group_by(keys, maintain_order=True)
+        .agg(
+            pl.col('patientPopulation').first(),
+            pl.col('treatmentDescription').first(),
+            pl.col('frequencyPercent').max(),
+            pl.col('agreement').max(),
+            pl.col('derivedRank').max(),
+        )
+        .join(_weighted_rank(contexts, keys, 'statedRank'), on=keys, how='left', nulls_equal=True)
+        .with_columns(rank=pl.coalesce('statedRank', 'derivedRank'))
+        .filter(pl.col('rank').is_not_null())
+        .with_columns(
+            frequencyCategory=pl.col('rank').replace_strict(
+                dict(enumerate(BANDS)), default=None, return_dtype=pl.String
+            )
+        )
+        .sort(
+            ['agreement', 'rank', 'patientPopulation', 'treatmentDescription'],
+            descending=[True, False, False, False],
+            nulls_last=True,
+        )
+        .group_by('emaProductNumber', 'eventKey', maintain_order=True)
+        .agg(
+            pl
+            .struct(
+                'patientPopulation', 'treatmentDescription', 'frequencyCategory', 'frequencyPercent', 'agreement'
+            )
+            .alias('frequencyByPopulation')
+        )
+    )
+
+
 def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     """One row per product and event stated as observed in at least one context.
 
-    ``frequencyCategory`` is the highest band among the stated frequency words of the main contexts (no population
-    and no comparator), else among all contexts' words; ``not known`` when every context is post-marketing without a
-    percentage; else derived from the highest percentage of the contexts without a comparator.
+    ``frequencyCategory`` is the band with the largest summed ``agreement`` among the stated frequency words of the
+    main contexts (no population and no comparator), else among all contexts' words, ties to the higher band;
+    ``not known`` when every context is post-marketing without a percentage; else derived from the highest percentage
+    of the contexts without a comparator (a ``<`` or ``≤`` percentage derives the band just below it).
+    ``frequencyByPopulation`` lists one frequency per population and treatment, comparators aside, most agreed first.
     ``frequencyCategorySource`` is ``stated`` or ``derived``. ``categoryVariesBySmpc`` flags SmPCs of the product
     stating different bands, ``categoryVariesByPopulation`` more than one stated band overall, ``not known`` aside.
     ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
@@ -321,18 +394,26 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
         .with_columns(
             eventKey=_event_key(),
             rank=_word_rank(),
-            derivable=pl.when(no_comparator).then(pl.col('frequencyPercent')),
+            belowPercent=pl
+            .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))
+            .then(pl.col('frequencyPercent') * _BELOW)
+            .otherwise(pl.col('frequencyPercent')),
             main=no_comparator & pl.col('patientPopulation').is_null(),
         )
+        .with_columns(derivable=pl.when(no_comparator).then(pl.col('belowPercent')))
         .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
         .sort('agreement', descending=True, maintain_order=True)
     )
+    keys = ['emaProductNumber', 'eventKey']
+    observed = observed.join(
+        _weighted_rank(observed.filter(pl.col('main')), keys, 'mainRank'), on=keys, how='left'
+    ).join(_weighted_rank(observed, keys, 'anyRank'), on=keys, how='left')
     per_smpc = observed.group_by('emaProductNumber', 'eventKey', 'smpcId').agg(pl.col('rank').min())
     varies = per_smpc.group_by('emaProductNumber', 'eventKey').agg(
         (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesBySmpc')
     )
     main_rank = pl.col('rank').filter(pl.col('main')).min()
-    stated = pl.coalesce(main_rank, pl.col('rank').min())
+    stated = pl.coalesce(pl.col('mainRank').first(), pl.col('anyRank').first())
     postmarketing = (pl.col('source') == 'postmarketing').fill_null(False).all() & pl.col(
         'frequencyPercent'
     ).is_null().all()
@@ -379,7 +460,9 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             pl.col('documentDate').first(),
         )
         .join(varies, on=['emaProductNumber', 'eventKey'], how='left')
+        .join(_population_entries(observed), on=['emaProductNumber', 'eventKey'], how='left')
         .with_columns(
+            pl.col('frequencyByPopulation').fill_null(pl.lit([], dtype=pl.List(_POPULATION_ENTRY))),
             rank=pl.coalesce('statedRank', 'postmarketingRank', 'derivedRank'),
             frequencyCategorySource=pl
             .when(pl.col('statedRank').is_not_null() | pl.col('postmarketingRank').is_not_null())
@@ -401,6 +484,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             'adverseEvent',
             'termCanonical',
             'frequencyCategory',
+            'frequencyByPopulation',
             'categoryVariesBySmpc',
             'agreement',
             'smpcIds',
