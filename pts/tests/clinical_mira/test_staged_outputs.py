@@ -630,12 +630,12 @@ def test_side_effects_metadata_names_both_revisions_and_the_attribution() -> Non
     assert metadata['attribution'] == SIDE_EFFECTS_EMA_ATTRIBUTION
 
 
-def test_side_effects_revision_uses_the_v5_extraction_prompt() -> None:
+def test_side_effects_revision_uses_the_v6_extraction_prompt() -> None:
     from pts.transformers.clinical_mira.side_effects import extract, schemas, units
 
     expected = extract.side_effects_revision(
         SIDE_EFFECTS_EMA.model,
-        schemas.load_prompt('extract_v5'),
+        schemas.load_prompt('extract_v6'),
         units.UNIT_RENDER_VERSION,
         extract.EXTRACT_EFFORT,
         extract.EXTRACT_MAX_TOKENS,

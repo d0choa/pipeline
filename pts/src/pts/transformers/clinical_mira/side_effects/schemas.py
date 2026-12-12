@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ExtractPrompt = Literal['extract_v2', 'extract_v3', 'extract_v4', 'extract_v5']
+ExtractPrompt = Literal['extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6']
 """The packaged extraction prompts."""
 PROMPTS_PACKAGE = 'pts.transformers.clinical_mira.side_effects.prompts'
 
