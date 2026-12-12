@@ -78,10 +78,14 @@ def _linked_by_abbreviation(norm_event: str, norm_quote: str, texts: list[str]) 
     )
 
 
-def _named_by_known_abbreviation(event: str, norm_quote: str) -> bool:
-    """Whether a quote word is a known abbreviation whose expansion is the event."""
+def _named_by_known_abbreviation(event: str, quote: str) -> bool:
+    """Whether an uppercase token of the original quote is a known abbreviation whose expansion is the event."""
     key = event_key(event)
-    return any(event_key(ABBREVIATIONS[w]) == key for w in re.findall(r'\w+', norm_quote) if w in ABBREVIATIONS)
+    return any(
+        event_key(ABBREVIATIONS[w]) == key
+        for w in map(str.lower, re.findall(r'\b[A-Z]{2,6}\b', quote))
+        if w in ABBREVIATIONS
+    )
 
 
 def ground(
@@ -98,7 +102,7 @@ def ground(
     The quote may be on ``page_text``, on ``alt_text`` (the same page read in another order) or else on
     ``context_text`` (the previous page). The event is named when its words are in the quote, when every word of it
     or of ``term_canonical`` stemmed begins a quote word, when an abbreviation the page defines links the two, or
-    when the quote has a known abbreviation of the event.
+    when the quote has a known abbreviation of the event in capitals.
 
     Returns:
         The drop reason (None when grounded) and whether the quote was found on the context page only.
@@ -121,6 +125,6 @@ def ground(
         return None, context_only
     if _linked_by_abbreviation(norm_event, norm_quote, [page_text, alt_text, context_text]):
         return None, context_only
-    if _named_by_known_abbreviation(event, norm_quote):
+    if _named_by_known_abbreviation(event, quote):
         return None, context_only
     return 'event_not_in_quote', context_only

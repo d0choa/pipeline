@@ -233,8 +233,11 @@ the 12 gold labels: events only, no frequencies. Plan 2b's budget rises from $20
 ## D31 — Summary frequency by agreement, listed by population
 
 2026-12-12 · David · The summary keeps one headline category (D26's main population), now the
-band with the largest summed run agreement instead of the highest band, so one run's stray
-`very common` cannot outvote two runs' `common` (Arthralgia in Olanzapine). A percentage with
+band with the largest maximum run agreement instead of the highest band, so one run's stray
+`very common` cannot outvote two runs' `common` (Arthralgia in Olanzapine), even when that run
+splits it over several contexts; summing would count contexts, not runs. `not known` counts only
+when no other band is stated. The page vote of Task 4 compares the maximum agreement of the
+observed contexts with that of the class-effect and other-product ones (observed wins ties). A percentage with
 `<` or `≤` derives the band just below it (`<1%` is `uncommon`). `frequencyByPopulation` lists
 the band of every population and regimen beside the headline, comparators aside, most agreed
 first. Manifestations inherit no frequency from their parent (plan 2c, Task 4).

@@ -70,7 +70,7 @@ def event_key(term: str) -> str:
         text = pattern.sub(replacement, text)
     text = ' '.join(ABBREVIATIONS.get(token, token) for token in text.split())
     text = _LEADING_SITE.sub(r'\1 site \2', _SITE.sub(r'\2 site \1', text))
-    tokens = text.split()
+    tokens = [token.rstrip(':') or token for token in text.split()]
     if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
         tokens[-1] = tokens[-1][:-1]
     words = (_DIRECTION.get(token, token) for token in tokens if token not in _FUNCTION_WORDS)

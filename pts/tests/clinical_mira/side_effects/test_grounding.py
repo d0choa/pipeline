@@ -117,6 +117,12 @@ def test_ground_abbreviation_with_fewer_words_than_capitals():
     assert ground('Aminotransferase increased', 'ALT increased in 5%', page)[0] == 'event_not_in_quote'
 
 
+def test_ground_known_abbreviation_needs_capitals_in_the_quote():
+    page = 'Rash occurred in ten patients. TEN occurred rarely.'
+    assert ground('Toxic epidermal necrolysis', 'Rash occurred in ten patients.', page)[0] == 'event_not_in_quote'
+    assert ground('Toxic epidermal necrolysis', 'TEN occurred rarely.', page)[0] is None
+
+
 def test_ground_abbreviation_defined_on_the_alt_text():
     interleaved = 'Investigations Creatine (CPK) phosphokinase. CPK increased in 5%.'
     in_order = 'Investigations\r\nCreatine phosphokinase (CPK)\r\nCPK increased in 5%.'
@@ -151,7 +157,7 @@ YESCARTA_P14 = (
 
 
 def test_normalise_soft_hyphen_marks():
-    assert normalise('Thrombocyto￾penia') == 'thrombocytopenia'
+    assert normalise('Thrombocyto\ufffepenia') == 'thrombocytopenia'
     assert normalise('Thrombocyto\x02penia') == 'thrombocytopenia'
     assert normalise('Rash\npruritus') == 'rash pruritus'
 

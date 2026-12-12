@@ -253,6 +253,43 @@ def test_summary_category_tie_takes_higher_band():
     assert row['frequencyCategory'] == 'common'
 
 
+def test_summary_not_known_does_not_outvote_a_stated_band():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='rare', agreement=0.67),
+            ctx('2', frequencyWord='not known', source='postmarketing', agreement=1.0),
+        ])
+    ).row(0, named=True)
+    assert row['frequencyCategory'] == 'rare'
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['rare']
+    only = summary_frame(frame([ctx('1', frequencyWord='not known', source='postmarketing')])).row(0, named=True)
+    assert only['frequencyCategory'] == 'not known'
+
+
+def test_summary_category_weighs_a_band_by_its_maximum_agreement():
+    split = [ctx('1', frequencyWord='common', agreement=0.67)] + [
+        ctx('1', frequencyWord='very common', severity=severity, agreement=0.33) for severity in ('1', '2', '3')
+    ]
+    row = summary_frame(frame(split)).row(0, named=True)
+    assert row['frequencyCategory'] == 'common'
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+
+
+def test_summary_population_entry_weighs_bands_by_maximum_agreement():
+    contexts = [ctx('1', frequencyWord='common', patientPopulation='adults', agreement=0.67)] + [
+        ctx('1', frequencyWord='very common', patientPopulation='adults', severity=s, agreement=0.33)
+        for s in ('1', '2', '3')
+    ]
+    entries = summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation']
+    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [('adults', 'common')]
+
+
+def test_summary_entry_carries_the_prefix_of_its_percent():
+    contexts = [ctx('1', frequencyPercent=1.0, frequencyPrefix='<'), ctx('2', frequencyPercent=0.5)]
+    entry = summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation'][0]
+    assert (entry['frequencyPercent'], entry['frequencyPrefix'], entry['frequencyCategory']) == (1.0, '<', 'uncommon')
+
+
 def test_summary_frequency_by_population():
     row = summary_frame(
         frame([
@@ -412,6 +449,36 @@ def test_summary_assertion_majority():
     row = summary_frame(both).row(0, named=True)
     assert row['pages'] == [1] and row['smpcIds'] == ['P1#1']
     assert row['frequencyCategory'] == 'common' and row['frequencyByPopulation'][0]['frequencyCategory'] == 'common'
+
+
+def test_summary_assertion_majority_weighs_a_page_by_maximum_agreement():
+    spread = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.67),
+        *(
+            ctx('1', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', severity=s, agreement=0.33)
+            for s in ('1', '2', '3')
+        ),
+    ])
+    assert summary_frame(spread).height == 1
+    outvoted = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.33),
+        *(
+            ctx('1', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', severity=s, agreement=0.67)
+            for s in ('1', '2')
+        ),
+    ])
+    assert summary_frame(outvoted).height == 0
+
+
+def test_summary_losing_page_stays_out_of_the_category_and_entries():
+    contexts = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=1.0, page=1),
+        ctx('2', 'Hyperthermia', frequencyWord='very common', agreement=0.33, page=2),
+        ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67, page=2),
+    ])
+    row = summary_frame(contexts).row(0, named=True)
+    assert row['frequencyCategory'] == 'common' and row['pages'] == [1]
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
 
 
 def test_summary_assertion_majority_keys_on_canonical_of_any_assertion():

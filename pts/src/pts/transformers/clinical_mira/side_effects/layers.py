@@ -153,7 +153,7 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
     )
     return (
         parsed
-        .join(units, on='unit_key', how='inner')
+        .join(units, on='unit_key', how='inner', maintain_order='left')
         .rename(_RENAMES)
         .with_columns(
             pl.col('frequencyPercent').str.replace(',', '.').cast(pl.Float64, strict=False),
@@ -168,7 +168,7 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
             page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
         )
         .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly')
-        .join(document, on='emaProductNumber', how='left')
+        .join(document, on='emaProductNumber', how='left', maintain_order='left')
     )
 
 
@@ -308,17 +308,23 @@ _POPULATION_ENTRY = pl.Struct({
     'treatmentDescription': pl.String,
     'frequencyCategory': pl.String,
     'frequencyPercent': pl.Float64,
+    'frequencyPrefix': pl.String,
     'agreement': pl.Float64,
 })
 
 
 def _weighted_rank(frame: pl.DataFrame, keys: list[str], name: str) -> pl.DataFrame:
-    """Per ``keys``, the band of ``rank`` with the largest summed ``agreement``; ties go to the higher band."""
+    """Per ``keys``, the band of ``rank`` with the largest maximum ``agreement``; ties go to the higher band.
+
+    A band weighs the largest agreement of its contexts, not their sum, so one run splitting a statement into several
+    contexts cannot outvote two runs. ``not known`` counts only when the group states no other band.
+    """
     return (
         frame
         .filter(pl.col('rank').is_not_null())
         .group_by(*keys, 'rank')
-        .agg(pl.col('agreement').sum().round(6).alias('weight'))
+        .agg(pl.col('agreement').max().round(6).alias('weight'))
+        .with_columns(weight=pl.when(pl.col('rank') == _NOT_KNOWN).then(pl.lit(-1.0)).otherwise('weight'))
         .sort('weight', 'rank', descending=[True, False])
         .group_by(*keys, maintain_order=True)
         .agg(pl.col('rank').first().alias(name))
@@ -343,10 +349,13 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
             pl.col('patientPopulation').first(),
             pl.col('treatmentDescription').first(),
             pl.col('frequencyPercent').max(),
+            pl.col('frequencyPrefix').filter(pl.col('frequencyPercent') == pl.col('frequencyPercent').max()).first(),
             pl.col('agreement').max(),
             pl.col('derivedRank').min(),
         )
-        .join(_weighted_rank(contexts, keys, 'statedRank'), on=keys, how='left', nulls_equal=True)
+        .join(
+            _weighted_rank(contexts, keys, 'statedRank'), on=keys, how='left', nulls_equal=True, maintain_order='left'
+        )
         .with_columns(rank=pl.coalesce('statedRank', 'derivedRank'))
         .filter(pl.col('rank').is_not_null())
         .with_columns(
@@ -362,7 +371,8 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
             pl.struct(
-                'patientPopulation', 'treatmentDescription', 'frequencyCategory', 'frequencyPercent', 'agreement'
+                *('patientPopulation', 'treatmentDescription', 'frequencyCategory', 'frequencyPercent'),
+                *('frequencyPrefix', 'agreement'),
             ).alias('frequencyByPopulation')
         )
     )
@@ -371,16 +381,17 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
 def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     """The observed contexts of the pages where the event is observed by agreement.
 
-    On a page the event is observed when the summed ``agreement`` of its observed contexts is at least that of its
-    ``class_effect`` and ``other_product`` contexts there; other assertions do not count against it. The canonical
+    On a page the event is observed when the maximum ``agreement`` of its observed contexts is at least that of its
+    ``class_effect`` and ``other_product`` contexts there (observed wins ties); other assertions do not count against
+    it. The canonical
     term is filled over every assertion, so the vote and the kept rows share one event key.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
     assertion = pl.col('assertion')
     keyed = contexts.with_columns(termCanonical=_filled_canonical()).with_columns(eventKey=_event_key())
     votes = keyed.group_by(page).agg(
-        keep=pl.col('agreement').filter(assertion == 'observed').sum()
-        >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).sum()
+        keep=pl.col('agreement').filter(assertion == 'observed').max()
+        >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).max()
     )
     return (
         keyed
@@ -394,8 +405,10 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
 def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     """One row per product and event stated as observed in at least one context.
 
-    ``frequencyCategory`` is the band with the largest summed ``agreement`` among the stated frequency words of the
-    main contexts (no population and no comparator), else among all contexts' words, ties to the higher band;
+    Only the pages where the event is observed by agreement count (see :py:func:`_observed_pages`).
+    ``frequencyCategory`` is the band with the largest maximum ``agreement`` among the stated frequency words of the
+    main contexts (no population and no comparator), else among all contexts' words, ties to the higher band and
+    ``not known`` only when no other band is stated;
     ``not known`` when every context is post-marketing without a percentage; else derived from the highest percentage
     of the contexts without a comparator (a ``<`` or ``≤`` percentage derives the band just below it).
     ``frequencyByPopulation`` lists one frequency per population and treatment, comparators aside, most agreed first.
@@ -424,8 +437,8 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     )
     keys = ['emaProductNumber', 'eventKey']
     observed = observed.join(
-        _weighted_rank(observed.filter(pl.col('main')), keys, 'mainRank'), on=keys, how='left'
-    ).join(_weighted_rank(observed, keys, 'anyRank'), on=keys, how='left')
+        _weighted_rank(observed.filter(pl.col('main')), keys, 'mainRank'), on=keys, how='left', maintain_order='left'
+    ).join(_weighted_rank(observed, keys, 'anyRank'), on=keys, how='left', maintain_order='left')
     per_smpc = observed.group_by('emaProductNumber', 'eventKey', 'smpcId').agg(pl.col('rank').min())
     varies = per_smpc.group_by('emaProductNumber', 'eventKey').agg(
         (pl.col('rank').drop_nulls().n_unique() > 1).alias('categoryVariesBySmpc')

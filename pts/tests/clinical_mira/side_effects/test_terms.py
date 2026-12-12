@@ -23,6 +23,7 @@ from pts.transformers.clinical_mira.side_effects.terms import display_term, even
         ('ALT increased', 'Alanine aminotransferase increased'),
         ('Pain at the injection site', 'Injection site pain'),
         ('Redness at the injection site', 'Injection site redness'),
+        ('Injection site: pain', 'Injection site pain'),
         ('Bacterial infection(s)', 'Bacterial infection'),
         ('Anaphylactic reactions', 'Anaphylactic reaction'),
         ('pain in the extremity', 'Pain in extremity'),
