@@ -631,3 +631,38 @@ def test_layers_do_not_depend_on_the_order_of_the_inputs():
     for seed in (2, 3, 4):
         for a, b in zip(first, _shuffled_layers(seed), strict=True):
             assert a.equals(b)
+
+
+FOOTNOTE_PAGE = (
+    'Haemorrhages\nPetechiae, epistaxis\nª Haemorrhages includes contusion, haematoma,\n'
+    'haemorrhage intracranial and purpura.'
+)
+FOOTNOTE_QUOTE = 'haemorrhage intracranial and purpura.'
+
+
+def footnote(role: str, quote: str | None = None) -> dict:
+    return event('Purpura', quote, 'common') | {'role': role, 'parent_event': 'Haemorrhages'}
+
+
+def test_manifestation_without_quote_grounded_on_page():
+    contexts, dropped = layers([row('key-1-3', 1, [footnote('manifestation')])], [unit(text=FOOTNOTE_PAGE)])
+    assert dropped.height == 0
+    r = contexts.row(0, named=True)
+    assert r['evidenceQuote'] == FOOTNOTE_QUOTE and r['quoteFromPage'] is True
+
+
+def test_reaction_without_quote_stays_dropped():
+    contexts, dropped = layers([row('key-1-3', 1, [footnote('reaction')])], [unit(text=FOOTNOTE_PAGE)])
+    assert contexts.height == 0 and dropped['dropReason'].to_list() == ['no_quote']
+
+
+def test_quote_from_page_false_for_model_quotes():
+    model = event('Nausea', QUOTE_NAUSEA, 'common')
+    contexts, _ = layers([row('key-1-3', 1, [model])])
+    assert contexts['quoteFromPage'].to_list() == [False]
+
+    with_quote = footnote('manifestation', FOOTNOTE_QUOTE)
+    contexts, _ = layers(
+        [row('key-1-3', 1, [with_quote]), row('key-1-3', 2, [footnote('manifestation')])], [unit(text=FOOTNOTE_PAGE)]
+    )
+    assert contexts.height == 1 and contexts['quoteFromPage'].to_list() == [False]

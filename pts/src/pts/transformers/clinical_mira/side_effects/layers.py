@@ -2,7 +2,7 @@
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.grounding import ground
+from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page
 from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
@@ -67,13 +67,18 @@ _CONTEXT_COLUMNS = [
     ),
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
-    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys'),
+    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage'),
 ]
 _DROPPED_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
     *('documentUrl', 'documentDate'),
 ]
-_GROUNDING = pl.Struct({'dropReason': pl.String, 'contextOnly': pl.Boolean})
+_GROUNDING = pl.Struct({
+    'dropReason': pl.String,
+    'contextOnly': pl.Boolean,
+    'quoteFromPage': pl.Boolean,
+    'pageQuote': pl.String,
+})
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
 
 
@@ -130,7 +135,19 @@ def _ground(row: dict) -> dict:
         context_text=row['context_text'] or '',
         term_canonical=row['termCanonical'],
     )
-    return {'dropReason': reason, 'contextOnly': context_only}
+    from_page, page_quote = False, None
+    if reason == 'no_quote' and row['eventRole'] == 'manifestation' and row['parentEvent']:
+        found = quote_from_page(
+            row['adverseEvent'],
+            row['parentEvent'],
+            row['page_text'],
+            alt_text=row['page_text_alt'] or '',
+            context_text=row['context_text'] or '',
+            term_canonical=row['termCanonical'],
+        )
+        if found:
+            (page_quote, context_only), reason, from_page = found, None, True
+    return {'dropReason': reason, 'contextOnly': context_only, 'quoteFromPage': from_page, 'pageQuote': page_quote}
 
 
 def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
@@ -158,16 +175,22 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         .with_columns(
             pl.col('frequencyPercent').str.replace(',', '.').cast(pl.Float64, strict=False),
             pl.col('eventRole').fill_null('reaction'),  # a record of a prompt before v4 has no role
+        )
+        .with_columns(
             pl
-            .struct('adverseEvent', 'evidenceQuote', 'termCanonical', 'page_text', 'page_text_alt', 'context_text')
+            .struct(
+                *('adverseEvent', 'evidenceQuote', 'termCanonical', 'eventRole', 'parentEvent'),
+                *('page_text', 'page_text_alt', 'context_text'),
+            )
             .map_elements(_ground, return_dtype=_GROUNDING, skip_nulls=False)
             .alias('grounding'),
         )
         .unnest('grounding')
+        .with_columns(pl.coalesce('pageQuote', 'evidenceQuote').alias('evidenceQuote'))
         .with_columns(
             page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
         )
-        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly')
+        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly', 'pageQuote')
         .join(document, on='emaProductNumber', how='left', maintain_order='left')
     )
 
@@ -238,6 +261,7 @@ def contexts_frame(
             'unitKeys',
             'eventRole',
             'parentEvent',
+            'quoteFromPage',
         }
     ]
     return (
@@ -251,6 +275,7 @@ def contexts_frame(
             # role and parent from one run, so a context never pairs one run's role with another's parent
             pl.struct('eventRole', 'parentEvent').first().alias('role'),
             pl.col('eventAgreement').first(),
+            pl.col('quoteFromPage').all(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
         )
         .unnest('role')

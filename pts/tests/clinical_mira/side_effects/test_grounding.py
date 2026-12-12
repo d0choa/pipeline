@@ -1,4 +1,4 @@
-from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise
+from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise, quote_from_page
 
 PAGE = 'Adverse reactions. Very common: nausea, vomiting, diarrhoea. Common: dizziness'
 
@@ -187,3 +187,28 @@ def test_ground_known_abbreviation():
     assert ground('Cytokine release syndrome', quote, YESCARTA_P14) == (None, False)
     assert ground('Cytokine Release Syndrome', quote, YESCARTA_P14) == (None, False)
     assert ground('Cerebral oedema', quote, YESCARTA_P14) == ('event_not_in_quote', False)
+
+
+FOOTNOTE_PAGE = (
+    'Haemorrhages\nPetechiae, epistaxis\nª Haemorrhages includes contusion, haematoma,\n'
+    'haemorrhage intracranial and purpura.'
+)
+
+
+def test_quote_from_page_finds_footnote_line():
+    assert quote_from_page('Purpura', 'Haemorrhages', FOOTNOTE_PAGE) == ('haemorrhage intracranial and purpura.', False)
+
+
+def test_quote_from_page_from_context_page():
+    assert quote_from_page('Purpura', 'Haemorrhages', 'Unrelated text.', context_text=FOOTNOTE_PAGE) == (
+        'haemorrhage intracranial and purpura.',
+        True,
+    )
+
+
+def test_page_quote_needs_parent_on_page():
+    assert quote_from_page('Purpura', 'Thrombocytopenia', FOOTNOTE_PAGE) is None
+
+
+def test_quote_from_page_none_when_term_absent():
+    assert quote_from_page('Ecchymosis', 'Haemorrhages', FOOTNOTE_PAGE) is None

@@ -249,3 +249,11 @@ evidence. v6 extracts each term a footnote lists as included in another ("X incl
 with no frequency of its own; stores a listing threshold ("≥ 1%", "≥ 20%") as a percentage with its `≥` prefix, as
 the gold and OnSIDES do; and sets `class_effect` only on paragraphs that name another product or the class and imply
 the event was not seen with this medicine. Plan 2c's budget rose from $15 to $22 for a sample rerun on v6.
+
+## D33 — Ground a footnote manifestation without a quote on its page
+
+2026-12-12 · David · 88% of the v6 sample's no-quote contexts (1,421 of 1,588) are manifestations with a parent,
+mostly long footnote lists where the model names the term and leaves the quote empty. A manifestation without a quote is
+now kept when its term and its parent are both named on the unit's page (or its context page): its quote is the first
+page line, or adjacent pair of lines, that names the term, and the context carries `quoteFromPage`. Reactions without a
+quote stay dropped. `logic_version` of `SIDE_EFFECTS_EMA` 4 → 5.

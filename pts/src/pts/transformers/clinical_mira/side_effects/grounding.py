@@ -1,5 +1,6 @@
 """Check that an extracted side effect is backed by its quote and the quote by the page text."""
 
+import itertools
 import re
 import unicodedata
 
@@ -128,3 +129,39 @@ def ground(
     if _named_by_known_abbreviation(event, quote):
         return None, context_only
     return 'event_not_in_quote', context_only
+
+
+def _candidate_lines(text: str) -> list[str]:
+    """Every line of the text, then every pair of adjacent lines joined by a space."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return [*lines, *(f'{a} {b}' for a, b in itertools.pairwise(lines))]
+
+
+def quote_from_page(
+    event: str,
+    parent: str,
+    page_text: str,
+    *,
+    alt_text: str = '',
+    context_text: str = '',
+    term_canonical: str | None = None,
+) -> tuple[str, bool] | None:
+    """Find a line of the page that names a manifestation the model gave no quote for.
+
+    Searches ``page_text``, then ``alt_text``, then ``context_text``, each only when the parent is named on that same
+    text (every long word of it, stemmed, begins a word of the text). On each, the first line, or else pair of adjacent
+    lines, that :py:func:`ground` accepts as naming the event is the quote.
+
+    Returns:
+        The quote and whether it came from ``context_text``, or None when no line names the event.
+    """
+    for text in (page_text, alt_text, context_text):
+        if not text or not _stems_in_quote(parent, re.findall(r'\w+', normalise(text))):
+            continue
+        for candidate in _candidate_lines(text):
+            reason, context_only = ground(
+                event, candidate, page_text, alt_text=alt_text, context_text=context_text, term_canonical=term_canonical
+            )
+            if reason is None:
+                return candidate, context_only
+    return None
