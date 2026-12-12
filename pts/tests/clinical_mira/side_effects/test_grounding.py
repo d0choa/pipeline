@@ -212,3 +212,33 @@ def test_page_quote_needs_parent_on_page():
 
 def test_quote_from_page_none_when_term_absent():
     assert quote_from_page('Ecchymosis', 'Haemorrhages', FOOTNOTE_PAGE) is None
+
+
+def test_quote_from_page_cuts_a_long_line_at_sentences():
+    table = ' '.join(f'Row{i} Common Infusion related reaction' for i in range(25))
+    footnote = 'g. Encephalopathy includes agraphia, aphasia, confusional state, stupor, toxic encephalopathy h.'
+    text = f'{table} {footnote} Tremor includes tremor, head titubation'
+    assert '\n' not in text and len(text) > 700
+    found = quote_from_page('stupor', 'Encephalopathy', text)
+    assert found is not None
+    quote, from_context = found
+    assert 'Encephalopathy includes' in quote and 'stupor' in quote and len(quote) <= 600
+    assert not from_context
+
+
+def test_quote_from_page_prefers_segment_naming_parent():
+    text = 'Stupor was seen in some patients.\nHaemorrhages includes stupor and purpura.'
+    assert quote_from_page('Stupor', 'Haemorrhages', text) == ('Haemorrhages includes stupor and purpura.', False)
+
+
+def test_quote_from_page_joins_adjacent_segments():
+    text = 'Haemorrhages includes contusion,\nhaematoma and purpura.'
+    assert quote_from_page('Contusion haematoma', 'Haemorrhages', text) == (
+        'Haemorrhages includes contusion, haematoma and purpura.',
+        False,
+    )
+
+
+def test_quote_from_page_searches_alt_text():
+    found = quote_from_page('Purpura', 'Haemorrhages', 'Unrelated.', alt_text=FOOTNOTE_PAGE)
+    assert found == ('haemorrhage intracranial and purpura.', False)
