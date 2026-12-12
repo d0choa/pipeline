@@ -126,6 +126,24 @@ Add to `test_event_key_keeps_distinct_events`: `('Blood pressure increased', 'Bl
 - [ ] **Step 5: Commit** — `pts: side effects: prompt v5 (footnote includes, class-effect blocks, upper bounds) and assertion majority`.
 - [ ] **Step 6 (controller, spend at most $6):** `run_parity.py --snapshot parity-v5 --prompt extract_v5 --max-judge 0` on the 12 gold labels, and `run_onsides.py --prompt extract_v5` on the 134 OnSIDES products (effort medium, no judge). Append to `research/2026-12-11-gold-check-v3.md` and `research/2026-12-11-onsides-benchmark.md` the v5 rows beside v4 (union, majority, `union_reactions`; string and concept for OnSIDES), the share of new rows that are footnote manifestations, and cost. Stop and report to David if v5 union events recall or precision falls more than 2 points below v4 on either benchmark. Commit `docs: side-effects gold and OnSIDES check of prompt v5`.
 
+### Task 4b: Prompt v6 (amendment, 2026-12-12)
+
+The gold check of v5 tripped the stop rule (union events precision 0.886 → 0.816, % recall 0.882 → 0.810). Causes:
+footnote-included terms the gold does not annotate (kept: tagged manifestations, reactions-only precision unchanged);
+the listing-threshold rule nulling "≥ 1%" / "≥ 20%", which the gold and OnSIDES count as percentages; the class-effect
+rule over-applied on Agamree (adrenal suppression, Cushingoid features). David chose a v6 and to let the v5 sample DAG
+finish as evidence.
+
+**Files:**
+- Create: `side_effects/prompts/extract_v6.txt` (v5 with the two changes below)
+- Modify: `side_effects/schemas.py` (`ExtractPrompt` adds `'extract_v6'`), `side_effects/extract.py` (`EXTRACT_PROMPT = 'extract_v6'`)
+- Test: `test_extract.py` (`test_prompt_changes_revision` covers v2–v6; `test_extract_v6_prompt_rules`), `test_staged_outputs.py` (default prompt)
+
+- [ ] **Step 1: Failing tests:** `test_extract_v6_prompt_rules` asserts `load_prompt('extract_v6')` contains `includes`, `"<"`, `names another medicine, product or the class` and `was not seen with this medicine`, and does not contain `is not a frequency of any one event`.
+- [ ] **Step 2: Write v6.** Replace v5's class-effect rule by: `A paragraph that names another medicine, product or the class as the source of the reactions (e.g. "observed rarely with factor VIII products", "with treatment of other haemophilias") and says or implies the event was not seen with this medicine is a class effect: set assertion "class_effect" on every event it names, including the signs it lists. Reactions the label lists for this medicine, even if typical of its class (e.g. adrenal suppression with a corticosteroid), are "observed".` Replace v5's upper-bound rule by: `For "<1%" or "less than 1%", set frequency_percent to "1" and frequency_prefix to "<"; for "≥ 1%", frequency_percent "1" and frequency_prefix "≥".` (the threshold sentence is removed). The footnote rule stays as in v5.
+- [ ] **Step 3: Run the side_effects and experiment tests** — pass. **Step 4: Commit** — `pts: side effects: prompt v6 (class effects need another product named; thresholds kept as percentages)`.
+- [ ] **Step 5 (controller, at most $1 gold, $5 OnSIDES):** as Task 4 Step 6 with `extract_v6`, against v4 and v5 on the plan 2c code. Stop rule as Task 4, but compare `union_reactions` precision and all-roles recall (union precision is expected to fall by the footnote terms the gold does not annotate).
+
 ### Task 5: Rerun the sample and compare
 
 **Files:**
