@@ -414,6 +414,15 @@ def test_summary_assertion_majority():
     assert row['frequencyCategory'] == 'common' and row['frequencyByPopulation'][0]['frequencyCategory'] == 'common'
 
 
+def test_summary_assertion_majority_keys_on_canonical_of_any_assertion():
+    contexts = frame([
+        ctx('1', 'Pyrexia', frequencyWord='common'),
+        ctx('1', 'pyrexia', assertion='class_effect', termCanonical='Fever', agreement=0.33),
+    ])
+    row = summary_frame(contexts).row(0, named=True)
+    assert row['eventKey'] == 'fever' and row['frequencyCategory'] == 'common'
+
+
 def test_agreement_two_of_three_runs():
     contexts = frame([
         ctx('1', agreement=2 / 3, eventAgreement=2 / 3),

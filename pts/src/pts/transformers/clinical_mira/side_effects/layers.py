@@ -372,27 +372,21 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     """The observed contexts of the pages where the event is observed by agreement.
 
     On a page the event is observed when the summed ``agreement`` of its observed contexts is at least that of its
-    ``class_effect`` and ``other_product`` contexts there; other assertions do not count against it.
+    ``class_effect`` and ``other_product`` contexts there; other assertions do not count against it. The canonical
+    term is filled over every assertion, so the vote and the kept rows share one event key.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
     assertion = pl.col('assertion')
-    votes = (
-        contexts
-        .with_columns(termCanonical=_filled_canonical())
-        .with_columns(eventKey=_event_key())
-        .group_by(page)
-        .agg(
-            keep=pl.col('agreement').filter(assertion == 'observed').sum()
-            >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).sum()
-        )
+    keyed = contexts.with_columns(termCanonical=_filled_canonical()).with_columns(eventKey=_event_key())
+    votes = keyed.group_by(page).agg(
+        keep=pl.col('agreement').filter(assertion == 'observed').sum()
+        >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).sum()
     )
     return (
-        contexts
+        keyed
         .filter(assertion == 'observed')
-        .with_columns(termCanonical=_filled_canonical())
-        .with_columns(eventKey=_event_key())
         .join(votes, on=page, how='left')
-        .filter(pl.col('keep'))
+        .filter(pl.col('keep').fill_null(True))
         .drop('keep')
     )
 
