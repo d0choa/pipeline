@@ -356,13 +356,27 @@ def _weighted_rank(frame: pl.DataFrame, keys: list[str], name: str) -> pl.DataFr
     )
 
 
+def _comparator() -> pl.Expr:
+    """True when the context's treatment is a comparator arm."""
+    pattern = r'placebo|comparator|\bsoct?\b|standard of care|best supportive care|\bvehicle\b'
+    return pl.col('treatmentDescription').str.strip_chars().str.to_lowercase().str.contains(pattern).fill_null(False)
+
+
+def _subset() -> pl.Expr:
+    """True when the context's rate counts a subset: a severity beyond all grades, or patients with another event."""
+    severity = pl.col('severity').str.strip_chars().str.to_lowercase()
+    population = pl.col('patientPopulation').str.strip_chars().str.to_lowercase()
+    pattern = r'\b(who|that) (experienced|developed|had)\b|\bamong\b|\bwith (a|an) [\w -]*\b(reaction|event)s?\b'
+    return (severity.is_not_null() & ~severity.str.contains(r'^(all|any)( grades?)?$')) | population.str.contains(
+        pattern
+    ).fill_null(False)
+
+
 def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
     """One list of frequency entries per product and event, one entry per population and treatment."""
     keys = ['emaProductNumber', 'eventKey', 'populationKey', 'treatmentKey']
     treatment = pl.col('treatmentDescription').str.to_lowercase()
-    contexts = observed.filter(
-        ~(treatment.str.contains('placebo') | treatment.str.contains('comparator')).fill_null(False)
-    ).with_columns(
+    contexts = observed.filter(~_subset() & ~_comparator()).with_columns(
         populationKey=pl.col('patientPopulation').str.to_lowercase(),
         treatmentKey=treatment,
         derivedRank=_percent_rank(pl.col('belowPercent')),
@@ -432,11 +446,12 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
 
     Only the pages where the event is observed by agreement count (see :py:func:`_observed_pages`).
     ``frequencyCategory`` is the band with the largest maximum ``agreement`` among the stated frequency words of the
-    main contexts (no population and no comparator), else among all contexts' words, ties to the higher band and
-    ``not known`` only when no other band is stated;
+    main contexts (no population, no treatment, not a subset), else among all contexts' words, ties to the higher band
+    and ``not known`` only when no other band is stated;
     ``not known`` when every context is post-marketing without a percentage; else derived from the highest percentage
-    of the contexts without a comparator (a ``<`` or ``≤`` percentage derives the band just below it).
-    ``frequencyByPopulation`` lists one frequency per population and treatment, comparators aside, most agreed first.
+    of the contexts without a treatment that are not a subset (a ``<`` or ``≤`` percentage derives the band just below
+    it). ``frequencyByPopulation`` lists one frequency per population and treatment, subset rates (a severity other than
+    all grades, patients with another event) and comparator arms aside, most agreed first.
     ``frequencyCategorySource`` is ``stated`` or ``derived``. ``categoryVariesBySmpc`` flags SmPCs of the product
     stating different bands, ``categoryVariesByPopulation`` more than one stated band overall, ``not known`` aside.
     ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
@@ -445,7 +460,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     specific role of the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the
     role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
-    no_comparator = pl.col('treatmentDescription').is_null()
+    no_treatment = pl.col('treatmentDescription').is_null()
     observed = (
         _observed_pages(contexts)
         .with_columns(
@@ -454,9 +469,9 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))
             .then(pl.col('frequencyPercent') * _BELOW)
             .otherwise(pl.col('frequencyPercent')),
-            main=no_comparator & pl.col('patientPopulation').is_null(),
+            main=no_treatment & pl.col('patientPopulation').is_null() & ~_subset(),
         )
-        .with_columns(derivable=pl.when(no_comparator).then(pl.col('belowPercent')))
+        .with_columns(derivable=pl.when(no_treatment & ~_subset()).then(pl.col('belowPercent')))
         .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
         .sort('agreement', descending=True, maintain_order=True)
     )

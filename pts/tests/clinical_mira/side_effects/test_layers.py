@@ -153,6 +153,7 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'frequencyWord': None,
         'frequencyPercent': None,
         'frequencyPrefix': None,
+        'severity': None,
         'patientPopulation': None,
         'treatmentDescription': None,
         'tableLocation': None,
@@ -181,6 +182,7 @@ def frame(rows: list[dict]) -> pl.DataFrame:
             'tableLocation': pl.String,
             'parentEvent': pl.String,
             'frequencyPrefix': pl.String,
+            'severity': pl.String,
         },
     )
 
@@ -313,6 +315,53 @@ def test_summary_frequency_by_population_excludes_comparator():
         frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription='Placebo')])
     ).row(0, named=True)
     assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+
+
+def test_population_excludes_subsets():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyPercent=40.0, severity='all grades'),
+            ctx('2', frequencyPercent=5.0, severity='grade ≥3'),
+        ])
+    ).row(0, named=True)
+    assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [
+        ('very common', 40.0)
+    ]
+    assert row['frequencyCategory'] == 'very common'
+
+
+@pytest.mark.parametrize('severity', ['All grades', 'any grade'])
+def test_population_keeps_all_grades(severity):
+    row = summary_frame(frame([ctx('1', frequencyPercent=12.0, severity=severity)])).row(0, named=True)
+    assert len(row['frequencyByPopulation']) == 1
+
+
+def test_serious_only_rate_gives_no_entry():
+    row = summary_frame(frame([ctx('1', 'Arrhythmia', frequencyPercent=3.0, severity='serious')])).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
+    assert row['frequencyCategory'] is None
+
+
+@pytest.mark.parametrize('treatment', ['SOCT', 'standard of care', 'comparator: chemotherapy alone'])
+def test_population_excludes_comparator_arms(treatment):
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription=treatment)])
+    ).row(0, named=True)
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+
+
+def test_population_keeps_combination_arm():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common', treatmentDescription='Combination with chemotherapy')])
+    ).row(0, named=True)
+    assert len(row['frequencyByPopulation']) == 1
+
+
+def test_population_excludes_patients_who_had_another_reaction():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common', patientPopulation='patients who experienced CRS')])
+    ).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
 
 
 def test_summary_frequency_by_population_derives_from_highest_percent():
