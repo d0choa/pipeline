@@ -118,8 +118,66 @@ def test_ground_abbreviation_with_fewer_words_than_capitals():
 
 
 def test_ground_abbreviation_defined_on_the_alt_text():
-    interleaved = 'Investigations Alanine (ALT) aminotransferase. ALT increased in 5%.'
-    in_order = 'Investigations\r\nAlanine aminotransferase (ALT)\r\nALT increased in 5%.'
-    quote = 'ALT increased in 5%'
-    assert ground('Alanine aminotransferase', quote, interleaved)[0] == 'event_not_in_quote'
-    assert ground('Alanine aminotransferase', quote, interleaved, alt_text=in_order)[0] is None
+    interleaved = 'Investigations Creatine (CPK) phosphokinase. CPK increased in 5%.'
+    in_order = 'Investigations\r\nCreatine phosphokinase (CPK)\r\nCPK increased in 5%.'
+    quote = 'CPK increased in 5%'
+    assert ground('Creatine phosphokinase', quote, interleaved)[0] == 'event_not_in_quote'
+    assert ground('Creatine phosphokinase', quote, interleaved, alt_text=in_order)[0] is None
+
+
+# Excerpts from the plan 2b sample's pdfium text (Filgrastim EMEA/H/C/000918, Capecitabine EMEA/H/C/002568,
+# Yescarta EMEA/H/C/004480). The alt text carries the soft hyphen as U+0002; pdfium's own mark is U+FFFE.
+FILGRASTIM_P13 = 'Blood and \r\nlymphatic \r\nsystem \r\ndisorders\r\nThrombocyto\x02penia\r\nAnaemiae\r\n'
+FILGRASTIM_P13_TEXT = 'Blood and Thrombocyto- Splenomegalya Leukocytosisa Splenic rupturea lymphatic penia Haemoglobin'
+FILGRASTIM_P14 = 'Hepatomegaly\r\nBlood alkaline \r\nphosphatase \r\nAspartate ami\x02notransferase \r\nincreased\r\n'
+FILGRASTIM_P14_TEXT = 'Constipatione Nauseaa Hepatobiliary Hepatomegaly Aspartate ami- disorders Blood notransferase'
+FILGRASTIM_P14_PAIR = (FILGRASTIM_P14_TEXT, FILGRASTIM_P14)
+CAPECITABINE_P15_ALT = (
+    'Rash, Alopecia, \r\nErythema, Dry \r\nskin, Pruritus, Skin \r\nhyper\x02pigmentation, Rash \r\nmacular, Skin \r\n'
+    'desquamation, \r\nDermatitis, \r\nPigmentation \r\ndisorder, Nail \r\ndisorder\r\n'
+)
+CAPECITABINE_P15_TEXT = (
+    'erythematosus tissue ia syndrome** skin, Pruritus, Skin Photosensitivity (rare), Severe skin disorders hyper- '
+    'reaction, Palmar reactions such as pigmentation, Rash erythema, Swelling Stevens-Johnson macular, Skin face'
+)
+CAPECITABINE_SKIN_CELL = (
+    'Rash, Alopecia, Erythema, Dry skin, Pruritus, Skin hyperpigmentation, Rash macular, Skin desquamation, '
+    'Dermatitis, Pigmentation disorder, Nail disorder'
+)
+YESCARTA_P14 = (
+    'Description of selected adverse reactions Cytokine release syndrome In ZUMA-1 and ZUMA-7, CRS occurred in 92% of '
+    'patients. Eight percent (8%) of patients experienced Grade 3 or higher'
+)
+
+
+def test_normalise_soft_hyphen_marks():
+    assert normalise('Thrombocyto￾penia') == 'thrombocytopenia'
+    assert normalise('Thrombocyto\x02penia') == 'thrombocytopenia'
+    assert normalise('Rash\npruritus') == 'rash pruritus'
+
+
+def test_ground_pdfium_soft_hyphen():
+    for event, quote, text, alt in [
+        ('Thrombocytopenia', 'Thrombocytopenia', FILGRASTIM_P13_TEXT, FILGRASTIM_P13),
+        ('Aspartate aminotransferase increased', 'Aspartate aminotransferase increased', *FILGRASTIM_P14_PAIR),
+    ]:
+        assert ground(event, quote, text, alt_text=alt) == (None, False)
+
+
+def test_ground_capecitabine_skin_cell():
+    page = CAPECITABINE_P15_TEXT
+    for event in ('Skin hyperpigmentation', 'Rash macular', 'Nail disorder'):
+        assert ground(event, CAPECITABINE_SKIN_CELL, page, alt_text=CAPECITABINE_P15_ALT) == (None, False)
+
+
+def test_ground_glued_footnote_letter():
+    # the page word is the quote word plus its footnote letter; a different letter is not tolerated
+    assert ground('Constipation', 'Constipation', FILGRASTIM_P14_TEXT) == (None, False)
+    assert ground('Constipation', 'Constipationc', FILGRASTIM_P14_TEXT) == ('quote_not_on_page', False)
+
+
+def test_ground_known_abbreviation():
+    quote = 'In ZUMA-1 and ZUMA-7, CRS occurred in 92% of patients.'
+    assert ground('Cytokine release syndrome', quote, YESCARTA_P14) == (None, False)
+    assert ground('Cytokine Release Syndrome', quote, YESCARTA_P14) == (None, False)
+    assert ground('Cerebral oedema', quote, YESCARTA_P14) == ('event_not_in_quote', False)

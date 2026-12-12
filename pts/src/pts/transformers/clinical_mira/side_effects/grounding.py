@@ -3,16 +3,17 @@
 import re
 import unicodedata
 
-from pts.transformers.clinical_mira.side_effects.terms import display_term
+from pts.transformers.clinical_mira.side_effects.terms import ABBREVIATIONS, display_term, event_key
 
 MIN_WORD = 4  # event words shorter than this are ignored when matching word by word
 DEFINITION = re.compile(r'([A-Za-z][A-Za-z -]{3,80}?)\s*\(([A-Z][A-Za-z0-9-]{1,7})\)')
 QUOTES = str.maketrans({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'})
+SOFT_HYPHENS = str.maketrans('', '', '\xad\ufffe\x02')  # soft hyphen, pdfium's mark for it, and its U+0002 in page text
 
 
 def normalise(text: str) -> str:
-    """Fold typography, join words hyphenated over a line break, collapse whitespace and lowercase."""
-    text = unicodedata.normalize('NFKC', text).replace('­', '').translate(QUOTES)
+    """Fold typography, drop soft hyphens, join words hyphenated over a line break, collapse space and lowercase."""
+    text = unicodedata.normalize('NFKC', text).translate(SOFT_HYPHENS).translate(QUOTES)
     return ' '.join(re.sub(r'-\s*\n\s*', '', text).split()).lower()
 
 
@@ -77,6 +78,12 @@ def _linked_by_abbreviation(norm_event: str, norm_quote: str, texts: list[str]) 
     )
 
 
+def _named_by_known_abbreviation(event: str, norm_quote: str) -> bool:
+    """Whether a quote word is a known abbreviation whose expansion is the event."""
+    key = event_key(event)
+    return any(event_key(ABBREVIATIONS[w]) == key for w in re.findall(r'\w+', norm_quote) if w in ABBREVIATIONS)
+
+
 def ground(
     event: str,
     quote: str | None,
@@ -90,7 +97,8 @@ def ground(
 
     The quote may be on ``page_text``, on ``alt_text`` (the same page read in another order) or else on
     ``context_text`` (the previous page). The event is named when its words are in the quote, when every word of it
-    or of ``term_canonical`` stemmed begins a quote word, or when an abbreviation the page defines links the two.
+    or of ``term_canonical`` stemmed begins a quote word, when an abbreviation the page defines links the two, or
+    when the quote has a known abbreviation of the event.
 
     Returns:
         The drop reason (None when grounded) and whether the quote was found on the context page only.
@@ -112,5 +120,7 @@ def ground(
     if any(_stems_in_quote(term, quote_words) for term in (display_term(event), term_canonical) if term):
         return None, context_only
     if _linked_by_abbreviation(norm_event, norm_quote, [page_text, alt_text, context_text]):
+        return None, context_only
+    if _named_by_known_abbreviation(event, norm_quote):
         return None, context_only
     return 'event_not_in_quote', context_only

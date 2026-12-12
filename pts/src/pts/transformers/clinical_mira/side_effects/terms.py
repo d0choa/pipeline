@@ -27,7 +27,7 @@ _UK_SPELLING = (
     (re.compile(r'\bfetal'), 'foetal'),
     (re.compile(r'gastro\s*o?e(?=sophag)'), 'gastrooe'),
 )
-_ABBREVIATIONS = {
+ABBREVIATIONS = {
     'crs': 'cytokine release syndrome',
     'ards': 'acute respiratory distress syndrome',
     'onj': 'osteonecrosis of the jaw',
@@ -68,7 +68,7 @@ def event_key(term: str) -> str:
     text = _PLURAL_SUFFIX.sub('', text.casefold().replace('-', ' '))
     for pattern, replacement in _UK_SPELLING:
         text = pattern.sub(replacement, text)
-    text = ' '.join(_ABBREVIATIONS.get(token, token) for token in text.split())
+    text = ' '.join(ABBREVIATIONS.get(token, token) for token in text.split())
     text = _LEADING_SITE.sub(r'\1 site \2', _SITE.sub(r'\2 site \1', text))
     tokens = text.split()
     if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
