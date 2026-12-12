@@ -53,6 +53,10 @@ ABBREVIATIONS = {
     'ppe': 'palmar plantar erythrodysaesthesia',
 }
 _NOT_PLURAL_ENDINGS = ('ss', 'us', 'is', 'es')
+_LABEL_STOP_WORDS = frozenset((
+    *('patients', 'patient', 'people', 'subjects', 'individuals', 'in', 'with', 'the', 'of', 'and', 'a', 'an'),
+    *('treated', 'treatment', 'therapy', 'regimen', 'aged', 'years', 'year', 'age'),
+))
 
 
 def display_term(term: str) -> str:
@@ -75,3 +79,14 @@ def event_key(term: str) -> str:
         tokens[-1] = tokens[-1][:-1]
     words = (_DIRECTION.get(token, token) for token in tokens if token not in _FUNCTION_WORDS)
     return ' '.join(sorted(words))
+
+
+def label_key(text: str | None) -> str:
+    """The merge key of a population or regimen label: its sorted content words, so wording variants share it."""
+    if text is None:
+        return ''
+    words = re.findall(r'\w+', unicodedata.normalize('NFKC', text).casefold())
+    words = (
+        word[:-1] if len(word) > 3 and word.endswith('s') else word for word in words if word not in _LABEL_STOP_WORDS
+    )
+    return ' '.join(sorted(set(words)))

@@ -257,3 +257,13 @@ mostly long footnote lists where the model names the term and leaves the quote e
 now kept when its term and its parent are both named on the unit's page (or its context page): its quote is the first
 page line, or adjacent pair of lines, that names the term, and the context carries `quoteFromPage`. Reactions without a
 quote stay dropped. `logic_version` of `SIDE_EFFECTS_EMA` 4 → 5.
+
+## D34 — Population list without subsets and comparators; labels fold by their words
+
+2026-12-12 · David · `frequencyByPopulation` and the derived headline leave out rates that count a subset (a severity
+other than all grades, `any grade` and `all grades` being overall; a population of patients who experienced, developed
+or had another reaction or event, or `among` them) and comparator arms (placebo, comparator, SOC/SOCT, standard of care,
+best supportive care, vehicle). Entries whose population or treatment labels differ only in wording share one entry
+(`label_key`: sorted content words, stop words and a final plural `s` dropped), labelled as the most agreed context, with
+the maximum agreement. The entry with neither label folds into a labelled one with the same band and percentage; with a
+different value it stays.

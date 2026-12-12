@@ -3,7 +3,7 @@
 import polars as pl
 
 from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page
-from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
+from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key, label_key
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 BANDS = ('very common', 'common', 'uncommon', 'rare', 'very rare', 'not known')
@@ -373,14 +373,26 @@ def _subset() -> pl.Expr:
 
 
 def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
-    """One list of frequency entries per product and event, one entry per population and treatment."""
+    """One list of frequency entries per product and event, one entry per population and treatment.
+
+    Labels that differ only in wording share an entry (see :py:func:`label_key`), labelled as its most agreed context.
+    The entry with neither label folds into a labelled one with the same band and percentage.
+    """
     keys = ['emaProductNumber', 'eventKey', 'populationKey', 'treatmentKey']
-    treatment = pl.col('treatmentDescription').str.to_lowercase()
-    contexts = observed.filter(~_subset() & ~_comparator()).with_columns(
-        populationKey=pl.col('patientPopulation').str.to_lowercase(),
-        treatmentKey=treatment,
-        derivedRank=_percent_rank(pl.col('belowPercent')),
+    value = ['emaProductNumber', 'eventKey', 'frequencyCategory', 'frequencyPercent']
+    contexts = (
+        observed
+        .filter(~_subset() & ~_comparator())
+        .with_columns(
+            populationKey=pl.col('patientPopulation').map_elements(label_key, return_dtype=pl.String),
+            treatmentKey=pl.col('treatmentDescription').map_elements(label_key, return_dtype=pl.String),
+            derivedRank=_percent_rank(pl.col('belowPercent')),
+        )
+        .sort(
+            ['agreement', 'patientPopulation', 'treatmentDescription'], descending=[True, False, False], nulls_last=True
+        )
     )
+    unlabelled = pl.col('patientPopulation').is_null() & pl.col('treatmentDescription').is_null()
     return (
         contexts
         .group_by(keys, maintain_order=True)
@@ -401,6 +413,14 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
             frequencyCategory=pl.col('rank').replace_strict(
                 dict(enumerate(BANDS)), default=None, return_dtype=pl.String
             )
+        )
+        .with_columns(
+            folded=unlabelled & (~unlabelled).any().over(value),
+            bareAgreement=pl.col('agreement').filter(unlabelled).max().over(value),
+        )
+        .filter(~pl.col('folded'))
+        .with_columns(
+            agreement=pl.when(unlabelled).then('agreement').otherwise(pl.max_horizontal('agreement', 'bareAgreement'))
         )
         .sort(
             ['agreement', 'rank', 'patientPopulation', 'treatmentDescription'],

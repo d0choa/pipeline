@@ -1,6 +1,6 @@
 import pytest
 
-from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
+from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key, label_key
 
 
 @pytest.mark.parametrize(
@@ -79,3 +79,33 @@ def test_display_term_strips_markers_keeps_case():
     assert display_term('Acute myeloid leukaemia1') == 'Acute myeloid leukaemia'
     assert display_term('Abdominal pain* (see section 4.4)') == 'Abdominal pain'
     assert display_term('Vitamin B12') == 'Vitamin B12'
+
+
+@pytest.mark.parametrize(
+    ('a', 'b'),
+    [
+        ('capecitabine in combination treatment', 'Capecitabine in combination therapy'),
+        ('patients with follicular lymphoma', 'follicular lymphoma'),
+        ('adults', 'Adults'),
+        ('adults', 'adult patients'),
+        ('adolescents aged 13-17', 'adolescent patients (aged 13-17 years)'),
+    ],
+)
+def test_label_key_folds_wording(a, b):
+    assert label_key(a) == label_key(b)
+
+
+@pytest.mark.parametrize(
+    ('a', 'b'),
+    [
+        ('paediatric patients', 'adults'),
+        ('capecitabine monotherapy', 'capecitabine in combination therapy'),
+        ('patients with mantle cell lymphoma', 'patients with mantle cell lymphoma treated with lenalidomide'),
+    ],
+)
+def test_label_key_keeps_distinct_labels(a, b):
+    assert label_key(a) != label_key(b)
+
+
+def test_label_key_of_none_is_empty():
+    assert label_key(None) == ''

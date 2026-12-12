@@ -715,3 +715,45 @@ def test_quote_from_page_false_for_model_quotes():
         [row('key-1-3', 1, [with_quote]), row('key-1-3', 2, [footnote('manifestation')])], [unit(text=FOOTNOTE_PAGE)]
     )
     assert contexts.height == 1 and contexts['quoteFromPage'].to_list() == [False]
+
+
+def _entries(contexts):
+    return summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation']
+
+
+def test_population_labels_fold():
+    entries = _entries([
+        ctx('1', frequencyWord='common', treatmentDescription='capecitabine in combination treatment', agreement=0.33),
+        ctx('2', frequencyWord='common', treatmentDescription='Capecitabine in combination therapy', agreement=0.67),
+    ])
+    assert [(e['treatmentDescription'], e['agreement']) for e in entries] == [
+        ('Capecitabine in combination therapy', 0.67)
+    ]
+
+
+def test_population_main_entry_folded():
+    entries = _entries([
+        ctx('1', frequencyWord='very common', frequencyPercent=12.0, agreement=0.33),
+        ctx(
+            '2',
+            frequencyWord='very common',
+            frequencyPercent=12.0,
+            treatmentDescription='capecitabine monotherapy',
+            agreement=0.67,
+        ),
+    ])
+    assert [(e['treatmentDescription'], e['agreement']) for e in entries] == [('capecitabine monotherapy', 0.67)]
+
+
+def test_population_main_entry_kept_when_values_differ():
+    entries = _entries([
+        ctx('1', frequencyWord='common', frequencyPercent=5.0, agreement=0.33),
+        ctx(
+            '2',
+            frequencyWord='very common',
+            frequencyPercent=12.0,
+            treatmentDescription='capecitabine monotherapy',
+            agreement=0.67,
+        ),
+    ])
+    assert len(entries) == 2
