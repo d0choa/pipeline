@@ -241,3 +241,11 @@ observed contexts with that of the class-effect and other-product ones (observed
 `<` or `≤` derives the band just below it (`<1%` is `uncommon`). `frequencyByPopulation` lists
 the band of every population and regimen beside the headline, comparators aside, most agreed
 first. Manifestations inherit no frequency from their parent (plan 2c, Task 4).
+
+## D32 — Prompt v6: footnote manifestations, thresholds as percentages, narrow class effects
+
+2026-12-12 · David · After v5 tripped plan 2c's gold stop rule, David chose a v6 and to let the v5 sample run finish as
+evidence. v6 extracts each term a footnote lists as included in another ("X includes A, B, C") as a manifestation of X
+with no frequency of its own; stores a listing threshold ("≥ 1%", "≥ 20%") as a percentage with its `≥` prefix, as
+the gold and OnSIDES do; and sets `class_effect` only on paragraphs that name another product or the class and imply
+the event was not seen with this medicine. Plan 2c's budget rose from $15 to $22 for a sample rerun on v6.
