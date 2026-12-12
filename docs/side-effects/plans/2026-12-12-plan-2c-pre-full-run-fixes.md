@@ -21,7 +21,7 @@ Task 2) in `docs/side-effects/decision-log.md`.
 ## Global Constraints
 
 - All of plan 1's Global Constraints hold (Haiku 5.5 extraction, Sonnet 5.5 judge, batches only through `AnthropicGoogleCloud` as `clinical-staging-llm`, no MedDRA in any output, `gs://side_effects_staging`, provenance columns, commit prefixes `pts:` / `orchestration:` / `docs:` / `chore:`, `--frozen` on every uv command).
-- Budget for the whole plan: $15 of Claude spend. Gold check at most $1; OnSIDES v5 run at most $5; sample rerun at most $8; recall judge $2. Each script stops before a batch that would pass its share.
+- Budget for the whole plan: $22 of Claude spend (raised from $15 on 2026-12-12 for the v6 rerun). Gold check at most $1; OnSIDES v5 run at most $5; sample rerun at most $8; recall judge $2. Each script stops before a batch that would pass its share.
 - The rerun uses the same sample manifest (`input/ema/sample-100.jsonl`), the same 300 recall units' seed and the same 20 read products, so the numbers compare like for like with plan 2b.
 - Test pages and terms are the sample's own (the reader appendices, or text pulled from the snapshot's `units` table); no invented medical terms where a real one is quoted.
 - `staged_outputs.SIDE_EFFECTS_EMA.logic_version` 3 → 4, once, in Task 1 (Tasks 1–4 all change the layers; one bump covers the plan).
