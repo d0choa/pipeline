@@ -267,3 +267,14 @@ best supportive care, vehicle). Entries whose population or treatment labels dif
 (`label_key`: sorted content words, stop words and a final plural `s` dropped), labelled as the most agreed context, with
 the maximum agreement. The entry with neither label folds into a labelled one with the same band and percentage; with a
 different value it stays.
+
+## D35 — Prompt v7: footnote quotes, sub-rows, including lists, split terms, comparator arms, subset rates
+
+2026-12-12 · David · v7 is v6 with the class-effect clause dropped from the other-product rule (the class-effect rule
+covers it) and six rules added: a footnote manifestation's quote is the grouped and the included term, never empty;
+a term indented under another, or listed after a colon, is its manifestation with its own row's frequency; terms a
+sentence lists as making up a reaction ("reports of X included A and B") are manifestations of X; a term joining two
+conditions with "and", "or" or "/" is two events with the same frequency and quote; an arm the medicine is compared
+against goes in a context whose treatment_description starts "comparator: " (`placebo_only` when the incidence was
+the same); a percentage counting only serious, severe, grade ≥ 3, fatal or prolonged cases sets severity, and one
+among patients with another reaction makes the event a manifestation of that reaction.

@@ -123,7 +123,7 @@ def test_effort_changes_revision(tmp_path: Path) -> None:
 
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
     low, medium = (
-        side_effects_revision('claude-haiku-5-5', load_prompt('extract_v6'), UNIT_RENDER_VERSION, e, EXTRACT_MAX_TOKENS)
+        side_effects_revision('claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, e, EXTRACT_MAX_TOKENS)
         for e in ('low', 'medium')
     )
     assert low != medium
@@ -133,28 +133,28 @@ def test_effort_changes_revision(tmp_path: Path) -> None:
 
 def test_prompt_changes_revision(tmp_path: Path) -> None:
     store = str(tmp_path / 'store')
-    for prompt in ('extract_v3', 'extract_v4', 'extract_v5', 'extract_v6'):
+    for prompt in ('extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7'):
         extract_units(
             UNITS, run=0, store_uri=store, snapshot='v1', config=_config(tmp_path), client=_client(FakeBatches()),
             prompt=prompt,
         )  # fmt: skip
 
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
-    v2, v3, v4, v5, v6 = (
+    v2, v3, v4, v5, v6, v7 = (
         side_effects_revision(
             'claude-haiku-5-5', load_prompt(p), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
         )
-        for p in ('extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6')
+        for p in ('extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7')
     )
-    assert len({v2, v3, v4, v5, v6}) == 5
-    assert set(records['model_revision'].unique().to_list()) == {v3, v4, v5, v6}
+    assert len({v2, v3, v4, v5, v6, v7}) == 6
+    assert set(records['model_revision'].unique().to_list()) == {v3, v4, v5, v6, v7}
 
 
-def test_extract_units_uses_v6_by_default(tmp_path: Path) -> None:
+def test_extract_units_uses_v7_by_default(tmp_path: Path) -> None:
     _extract(tmp_path, FakeBatches(), 0)
 
     expected = side_effects_revision(
-        'claude-haiku-5-5', load_prompt('extract_v6'), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
+        'claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
     )
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
     revisions = records['model_revision'].unique().to_list()
@@ -250,3 +250,12 @@ def test_extract_v6_prompt_rules() -> None:
         assert phrase in prompt
 
     assert 'is not a frequency of any one event' not in prompt
+
+
+def test_extract_v7_prompt_rules() -> None:
+    prompt = load_prompt('extract_v7')
+    phrases = ('never leave it empty', 'indented under another', 'reports of', 'is two events', '"comparator: "')
+    for phrase in (*phrases, 'among patients with'):
+        assert phrase in prompt
+
+    assert 'when it is about the pharmacological class, "class_effect"' not in prompt

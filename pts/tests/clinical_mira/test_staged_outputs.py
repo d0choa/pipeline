@@ -613,8 +613,8 @@ def test_side_effects_tag_follows_the_extraction_model_and_logic_version() -> No
     other_model = dataclasses.replace(SIDE_EFFECTS_EMA, model='claude-sonnet-5-5').release_tag()
 
     assert other_model[:12] != SIDE_EFFECTS_EMA.release_tag()[:12]
-    assert SIDE_EFFECTS_EMA.logic_version == 4
-    for version in (3, 5):
+    assert SIDE_EFFECTS_EMA.logic_version == 5
+    for version in (4, 6):
         other = dataclasses.replace(SIDE_EFFECTS_EMA, logic_version=version).release_tag()
         assert other != SIDE_EFFECTS_EMA.release_tag()
         assert other[:12] == SIDE_EFFECTS_EMA.release_tag()[:12]
@@ -630,12 +630,12 @@ def test_side_effects_metadata_names_both_revisions_and_the_attribution() -> Non
     assert metadata['attribution'] == SIDE_EFFECTS_EMA_ATTRIBUTION
 
 
-def test_side_effects_revision_uses_the_v6_extraction_prompt() -> None:
+def test_side_effects_revision_uses_the_v7_extraction_prompt() -> None:
     from pts.transformers.clinical_mira.side_effects import extract, schemas, units
 
     expected = extract.side_effects_revision(
         SIDE_EFFECTS_EMA.model,
-        schemas.load_prompt('extract_v6'),
+        schemas.load_prompt('extract_v7'),
         units.UNIT_RENDER_VERSION,
         extract.EXTRACT_EFFORT,
         extract.EXTRACT_MAX_TOKENS,
