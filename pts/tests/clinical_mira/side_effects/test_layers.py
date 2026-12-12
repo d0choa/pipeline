@@ -394,6 +394,26 @@ def test_summary_excludes_non_observed():
     assert summary_frame(contexts)['adverseEvent'].to_list() == ['Headache']
 
 
+def test_summary_assertion_majority():
+    minority = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.33),
+        ctx('1', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67),
+    ])
+    assert summary_frame(minority).height == 0
+    tied = frame([
+        ctx('1', 'Hyperthermia', agreement=0.5),
+        ctx('1', 'Hyperthermia', assertion='other_product', frequencyWord='rare', agreement=0.5),
+    ])
+    assert summary_frame(tied).height == 1
+    both = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', tableLocation='Table 1'),
+        ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare'),
+    ])
+    row = summary_frame(both).row(0, named=True)
+    assert row['pages'] == [1] and row['smpcIds'] == ['P1#1']
+    assert row['frequencyCategory'] == 'common' and row['frequencyByPopulation'][0]['frequencyCategory'] == 'common'
+
+
 def test_agreement_two_of_three_runs():
     contexts = frame([
         ctx('1', agreement=2 / 3, eventAgreement=2 / 3),

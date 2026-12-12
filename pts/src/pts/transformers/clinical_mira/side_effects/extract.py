@@ -31,7 +31,7 @@ EXTRACT_MODEL = 'side_effects_extract'
 """Name of the model in the record store."""
 EXTRACT_EFFORT = 'medium'
 EXTRACT_MAX_TOKENS = 32000
-EXTRACT_PROMPT: ExtractPrompt = 'extract_v4'
+EXTRACT_PROMPT: ExtractPrompt = 'extract_v5'
 PDF_TASK = (
     'The attached PDF holds part of section 4.8 "Undesirable effects" of an EU summary of product '
     'characteristics, cropped to the section. Extract the adverse events from the last page only. When the '

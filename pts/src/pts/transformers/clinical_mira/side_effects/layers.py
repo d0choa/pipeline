@@ -361,12 +361,39 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
         )
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
-            pl
-            .struct(
+            pl.struct(
                 'patientPopulation', 'treatmentDescription', 'frequencyCategory', 'frequencyPercent', 'agreement'
-            )
-            .alias('frequencyByPopulation')
+            ).alias('frequencyByPopulation')
         )
+    )
+
+
+def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
+    """The observed contexts of the pages where the event is observed by agreement.
+
+    On a page the event is observed when the summed ``agreement`` of its observed contexts is at least that of its
+    ``class_effect`` and ``other_product`` contexts there; other assertions do not count against it.
+    """
+    page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
+    assertion = pl.col('assertion')
+    votes = (
+        contexts
+        .with_columns(termCanonical=_filled_canonical())
+        .with_columns(eventKey=_event_key())
+        .group_by(page)
+        .agg(
+            keep=pl.col('agreement').filter(assertion == 'observed').sum()
+            >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).sum()
+        )
+    )
+    return (
+        contexts
+        .filter(assertion == 'observed')
+        .with_columns(termCanonical=_filled_canonical())
+        .with_columns(eventKey=_event_key())
+        .join(votes, on=page, how='left')
+        .filter(pl.col('keep'))
+        .drop('keep')
     )
 
 
@@ -388,11 +415,8 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     """
     no_comparator = pl.col('treatmentDescription').is_null()
     observed = (
-        contexts
-        .filter(pl.col('assertion') == 'observed')
-        .with_columns(termCanonical=_filled_canonical())
+        _observed_pages(contexts)
         .with_columns(
-            eventKey=_event_key(),
             rank=_word_rank(),
             belowPercent=pl
             .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))

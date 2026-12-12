@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import get_args
 
 import google.auth
 import polars as pl
@@ -21,7 +22,7 @@ from anthropic import AnthropicGoogleCloud
 from google.auth import impersonated_credentials
 from otter.config.model import Config
 from pts.transformers.clinical_mira.moa.claude import read_usage
-from pts.transformers.clinical_mira.side_effects.extract import extract_units
+from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_PROMPT, extract_units
 from pts.transformers.clinical_mira.side_effects.layers import (
     _grounded,
     contexts_frame,
@@ -29,6 +30,7 @@ from pts.transformers.clinical_mira.side_effects.layers import (
     summary_frame,
     units_frame,
 )
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects_ema import (
     SideEffectsEmaSettings,
     _product_units,
@@ -253,9 +255,7 @@ def main() -> None:
     parser.add_argument('--max-compute', type=int, default=700)
     parser.add_argument('--max-judge', type=int, default=300)
     parser.add_argument('--effort', choices=['low', 'medium', 'high'], default='medium', help='Haiku extraction effort')
-    parser.add_argument(
-        '--prompt', choices=['extract_v2', 'extract_v3', 'extract_v4'], default='extract_v4', help='extraction prompt'
-    )
+    parser.add_argument('--prompt', choices=get_args(ExtractPrompt), default=EXTRACT_PROMPT, help='extraction prompt')
     parser.add_argument('--snapshot', default='parity', help='the staging version')
     parser.add_argument('--score-only', action='store_true')
     parser.add_argument(
