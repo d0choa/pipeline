@@ -229,3 +229,12 @@ keeps them and tags each event with a role (`reaction`, `manifestation` with its
 `grouping`); the summary carries the role and downstream users choose. OnSIDES-ANNOT EU (200
 EMA SmPCs, CC BY 4.0; 138 match our download by name) becomes the main events benchmark beside
 the 12 gold labels: events only, no frequencies. Plan 2b's budget rises from $20 to $30.
+
+## D31 — Summary frequency by agreement, listed by population
+
+2026-12-12 · David · The summary keeps one headline category (D26's main population), now the
+band with the largest summed run agreement instead of the highest band, so one run's stray
+`very common` cannot outvote two runs' `common` (Arthralgia in Olanzapine). A percentage with
+`<` or `≤` derives the band just below it (`<1%` is `uncommon`). `frequencyByPopulation` lists
+the band of every population and regimen beside the headline, comparators aside, most agreed
+first. Manifestations inherit no frequency from their parent (plan 2c, Task 4).
