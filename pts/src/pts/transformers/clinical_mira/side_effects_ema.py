@@ -24,13 +24,14 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_MODEL,
     EXTRACT_PROMPT,
     extract_units,
+    merge_halves,
     needs_retry,
     record_text,
 )
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
-from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
+from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
@@ -199,6 +200,82 @@ def _retry_flagged(
     )
 
 
+def _retry_capped(
+    extractions: pl.DataFrame,
+    units: list[Unit],
+    settings: SideEffectsEmaSettings,
+    revision: str,
+    pending: int,
+    config: Config,
+    client: Any,
+) -> tuple[pl.DataFrame, int]:
+    """Extract as two half-pages each unit-run that stopped at ``max_tokens``, and merge the halves into its row.
+
+    A row whose halves do not both answer keeps its output and error.
+
+    Returns:
+        The extractions and the number of unit-runs whose row the halves replaced.
+
+    Raises:
+        ComputeTooLarge: If the first pass and the half extractions still to compute pass ``max_compute``.
+    """
+    by_key = {unit.unit_key: unit for unit in units}
+    capped = {
+        run: [
+            by_key[key]
+            for key in extractions.filter((pl.col('run') == run) & (pl.col('error') == 'max_tokens'))['unit_key']
+        ]
+        for run in range(1, settings.runs + 1)
+    }
+    halves = {run: [half for unit in capped_units for half in half_units(unit)] for run, capped_units in capped.items()}
+    total = sum(len(capped_units) for capped_units in capped.values())
+    if not total:
+        return extractions, 0
+    texts = {record_text(half, run, 3) for run, run_halves in halves.items() for half in run_halves}
+    to_compute = _missing(texts, settings.store_uri, revision, config)
+    if settings.max_compute is not None and pending + to_compute > settings.max_compute:
+        msg = (
+            f'{total} unit runs stopped at max_tokens; {to_compute} half-page extractions and {pending} '
+            f'extractions to compute, more than max_compute {settings.max_compute}'
+        )
+        raise ComputeTooLarge(msg)
+    logger.info(f'extracting {total} unit runs that stopped at max_tokens as two half-pages')
+    answered = pl.concat([
+        extract_units(
+            run_halves,
+            run=run,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=client,
+            model=SIDE_EFFECTS_EMA.model,
+            attempt=3,
+            effort=settings.extract_effort,
+            prompt=settings.extract_prompt,
+        )
+        for run, run_halves in halves.items()
+        if run_halves
+    ])
+    outputs = {(key, run): output for key, run, output in answered.select('unit_key', 'run', 'output').iter_rows()}
+    merged = {}
+    for run, capped_units in capped.items():
+        for unit in capped_units:
+            first, second = (outputs[(half.unit_key, run)] for half in half_units(unit))
+            if first is not None and second is not None:
+                merged[(unit.unit_key, run)] = merge_halves(first, second)
+    logger.info(f'{len(merged)} of {total} unit runs that stopped at max_tokens replaced by their halves')
+    output = [
+        merged.get((key, run), old) for key, run, old in extractions.select('unit_key', 'run', 'output').iter_rows()
+    ]
+    error = [
+        None if (key, run) in merged else old
+        for key, run, old in extractions.select('unit_key', 'run', 'error').iter_rows()
+    ]
+    return extractions.with_columns(
+        output=pl.Series(output, dtype=pl.String), error=pl.Series(error, dtype=pl.String)
+    ), len(merged)
+
+
 def _products(
     manifest: pl.DataFrame, units: list[Unit], extractions: pl.DataFrame, pdf_errors: dict[str, str]
 ) -> pl.DataFrame:
@@ -271,7 +348,8 @@ def stage_side_effects(
     Raises:
         ValueError: If a product appears on more than one manifest row.
         ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision,
-            counting the retries of mostly unquoted unit runs (checked after the first pass, before publishing).
+            counting the retries of mostly unquoted unit runs and the half-page extractions of those that stopped at
+            ``max_tokens`` (each checked after the first pass, before publishing).
         ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
             is unset.
     """
@@ -318,6 +396,7 @@ def stage_side_effects(
         for run in range(1, settings.runs + 1)
     ])
     extractions, retried = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
+    extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending, config, client)
     unit_rows = units_frame(units)
     contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
     summary = summary_frame(contexts)
@@ -369,6 +448,7 @@ def stage_side_effects(
         'summary': summary.height,
         'judged': judged.height,
         'retried': retried,
+        'halved': halved,
     }
     judge_counts = {
         'max_judge': settings.max_judge,

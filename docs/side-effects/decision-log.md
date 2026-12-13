@@ -290,3 +290,11 @@ conditions with "and", "or" or "/" is two events with the same frequency and quo
 against goes in a context whose treatment_description starts "comparator: " (`placebo_only` when the incidence was
 the same); a percentage counting only serious, severe, grade ≥ 3, fatal or prolonged cases sets severity, and one
 among patients with another reaction makes the event a manifestation of that reaction.
+
+## D36 — A unit-run that stops at max_tokens is extracted again as two half-pages
+
+2026-12-13 · David · A unit-run that stops at max_tokens is extracted again as two overlapping half-pages and the
+outputs concatenated; a half that also stops leaves the product failed. The page is cut at its vertical midpoint and each
+half reaches 18 points past the cut, so a line on the cut is whole in one half (an event named by both halves merges to
+one context, with agreement counted over runs). Half 1 follows the unit's context page; half 2 follows half 1's top half.
+Seven unit-runs stopped in the plan 2d sample: Yescarta's footnote page in all three runs, and Tecentriq.

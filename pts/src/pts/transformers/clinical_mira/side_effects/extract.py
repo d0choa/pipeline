@@ -67,6 +67,13 @@ def record_text(unit: Unit, run: int, attempt: int = 1) -> str:
     return text if attempt == 1 else f'{text}|attempt={attempt}'
 
 
+def merge_halves(first: str, second: str) -> str:
+    """One extraction JSON holding the adverse events of ``first`` followed by those of ``second``."""
+    events = [*SideEffectExtraction.model_validate_json(first).adverse_events]
+    events += SideEffectExtraction.model_validate_json(second).adverse_events
+    return SideEffectExtraction(adverse_events=events).model_dump_json()
+
+
 def needs_retry(output: str | None, *, min_contexts: int = 4, max_unquoted: float = 0.5) -> bool:
     """Whether an extraction output has at least ``min_contexts`` contexts and more than ``max_unquoted`` unquoted."""
     if output is None:
@@ -198,7 +205,7 @@ def extract_units(
         client: The Anthropic client, ``AnthropicGoogleCloud()`` when ``None``.
         model: The Claude model, part of the records' revision.
         max_systemic_rounds: Rounds of submissions, the first included, a unit may take for systemic failures.
-        attempt: The attempt number; a retry (2) has its own records, batch and run tag.
+        attempt: The attempt number; a retry (2) and a half-page extraction (3) have their own records and tags.
         effort: The Claude effort, part of the records' revision.
         prompt: The packaged extraction prompt, part of the records' revision.
 
@@ -212,7 +219,7 @@ def extract_units(
     system_prompt = load_prompt(prompt)
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, effort, EXTRACT_MAX_TOKENS)
     by_text = {record_text(unit, run, attempt): unit for unit in units}
-    suffix = '' if attempt == 1 else '-retry'
+    suffix = {1: '', 2: '-retry'}.get(attempt, '-half')
     outputs, errors = run_records(
         {text: _content(unit) for text, unit in by_text.items()},
         response_model=SideEffectExtraction,
