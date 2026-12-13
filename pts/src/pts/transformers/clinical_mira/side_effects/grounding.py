@@ -144,10 +144,11 @@ def _candidates(text: str) -> list[str]:
 
 
 def _words_start(term: str, candidate_words: set[str]) -> bool:
-    """Whether every word of the term starts a candidate word; a word under four letters must equal one."""
+    """Whether every word of the term, stemmed, starts a candidate word; a word under four letters must equal one."""
     words = re.findall(r'\w+', normalise(display_term(term)))
     return bool(words) and all(
-        w in candidate_words if len(w) < MIN_WORD else any(c.startswith(w) for c in candidate_words) for w in words
+        w in candidate_words if len(w) < MIN_WORD else any(c.startswith(_stem(w)) for c in candidate_words)
+        for w in words
     )
 
 

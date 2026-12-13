@@ -252,3 +252,8 @@ def test_quote_from_page_needs_every_word_of_the_term():
 
 def test_ground_dotted_v7_quote():
     assert ground('Purpura', 'Haemorrhages includes ... purpura', FOOTNOTE_PAGE) == (None, False)
+
+
+def test_quote_from_page_finds_plural_term():
+    found = quote_from_page('Contusions', 'Haemorrhages', 'Haemorrhages includes contusion and purpura.')
+    assert found == ('Haemorrhages includes contusion and purpura.', False)
