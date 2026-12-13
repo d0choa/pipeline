@@ -299,6 +299,12 @@ half reaches 18 points past the cut, so a line on the cut is whole in one half (
 one context, with agreement counted over runs). Half 1 follows the unit's context page; half 2 follows half 1's top half.
 Seven unit-runs stopped in the plan 2d sample: Yescarta's footnote page in all three runs, and Tecentriq.
 
+A unit-run that stops at max_tokens gets one attempt, not three: resubmitted at the same 32,000-token cap it mostly stops
+again, so it is halved right after its first failure (`final_errors` in the record store; other errors keep their three
+attempts, and the extraction revision is unchanged, so stored records stay valid). A unit-run whose max_tokens failure
+an earlier run stored is halved too: the record store reports the latest stored error of a text it no longer computes, so
+a rerun, and the plan 2d records, are not read as a plain `failed`.
+
 ## D37 — The summary role is the one with the largest summed agreement
 
 2026-12-13 · David · The summary's `eventRole` is the role whose observed contexts sum the largest `agreement` for the
@@ -309,8 +315,11 @@ role is `manifestation`. `logic_version` of the EMA side effects output goes 5 �
 
 ## D38 — A manifestation follows its parent's page vote
 
-2026-12-13 · David · In the page vote (`_observed_pages`) a manifestation context is dropped when its `parentEvent` is an
-event on the same product, SmPC and page whose vote is not observed. Afstyla's class paragraph (EMEA/H/C/004075, page
+2026-12-13 · David · In the page vote (`_observed_pages`) a manifestation context is dropped when its `parentEvent` is not
+observed on the same product, SmPC and page. The parent is voted on its stated term (`event_key(adverseEvent)`), not its
+merge key: it is not observed when its `class_effect` and `other_product` contexts there reach a higher agreement than its
+observed ones, or it is there only as `class_effect` or `other_product`. Keyed on the merge key, Afstyla's parent (canonical
+"Hypersensitivity") merged with a separate observed "Hypersensitivity" at 1.0 on the same page and kept its symptoms. Afstyla's class paragraph (EMEA/H/C/004075, page
 7): "Hypersensitivity or allergic reactions" is `class_effect` at agreement 0.67 and `observed` at 0.33, so the page vote
 drops it, yet each symptom (Angioedema, Wheezing) is `observed` and `class_effect` at 0.33 and the tie went to observed.
 The symptoms now follow the parent. A parent that is not an event on the page (named only on the previous page) leaves its
