@@ -478,22 +478,40 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
 
     On a page the event is observed when the maximum ``agreement`` of its observed contexts is at least that of its
     ``class_effect`` and ``other_product`` contexts there (observed wins ties); other assertions do not count against
-    it. The canonical
-    term is filled over every assertion, so the vote and the kept rows share one event key.
+    it. The canonical term is filled over every assertion, so the vote and the kept rows share one event key.
+
+    A manifestation context also drops when its parent is not observed on the same page. The parent is voted on its
+    stated term, not its merge key: it is not observed when its ``class_effect`` and ``other_product`` contexts there
+    have a maximum ``agreement`` above its observed ones, or it has no observed context there.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
     assertion = pl.col('assertion')
+    observed_max = pl.col('agreement').filter(assertion == 'observed').max()
+    class_max = pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).max()
     keyed = contexts.with_columns(termCanonical=_filled_canonical()).with_columns(eventKey=_event_key())
-    votes = keyed.group_by(page).agg(
-        keep=pl.col('agreement').filter(assertion == 'observed').max()
-        >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).max()
+    votes = keyed.group_by(page).agg(keep=observed_max >= class_max)
+    parents = (
+        contexts
+        .with_columns(parentKey=pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True))
+        .group_by(*page[:-1], 'parentKey')
+        .agg(
+            parentDropped=((observed_max.is_null() & class_max.is_not_null()) | (observed_max < class_max)).fill_null(
+                value=False
+            )
+        )
     )
     return (
         keyed
         .filter(assertion == 'observed')
         .join(votes, on=page, how='left')
-        .filter(pl.col('keep').fill_null(True))
-        .drop('keep')
+        .with_columns(
+            parentKey=pl.when(pl.col('eventRole') == 'manifestation').then(
+                pl.col('parentEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+            )
+        )
+        .join(parents, on=[*page[:-1], 'parentKey'], how='left')
+        .filter(pl.col('keep').fill_null(value=True) & ~pl.col('parentDropped').fill_null(value=False))
+        .drop('keep', 'parentKey', 'parentDropped')
     )
 
 
@@ -512,9 +530,10 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     stating different bands, ``categoryVariesByPopulation`` more than one stated band overall, ``not known`` aside.
     ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
     the sorted keys of the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement``
-    context with the category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the most
-    specific role of the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the
-    role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
+    context with the category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the role
+    with the largest single-context ``agreement``, ties to the more specific role;
+    ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is
+    ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
     no_treatment = pl.col('treatmentDescription').is_null()
     observed = (
@@ -562,7 +581,12 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             _percent_rank(top_percent).alias('derivedRank'),
             (pl.col('rank').filter(pl.col('rank') != _NOT_KNOWN).n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
-            _role_rank().min().alias('roleRank'),
+            pl
+            .concat_list([
+                pl.col('agreement').filter(_role_rank() == rank).max().fill_null(0.0) for rank in range(len(_ROLES))
+            ])
+            .list.arg_max()
+            .alias('roleRank'),
             pl
             .col('parentEvent')
             .filter(pl.col('eventRole') == 'manifestation')

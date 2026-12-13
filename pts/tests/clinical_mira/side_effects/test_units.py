@@ -2,16 +2,19 @@ import re
 from pathlib import Path
 
 import pypdfium2 as pdfium
+import pytest
 from pdfplumber.utils.exceptions import PdfminerException
 
 from pts.transformers.clinical_mira.side_effects import units
 from pts.transformers.clinical_mira.side_effects.units import (
+    HALF_OVERLAP,
     MAX_SECTION_PAGES,
     Located,
     build_units,
     clamp_vertical,
     distinct_sections,
     find_sections,
+    half_units,
     locate_sections,
     near_duplicate,
     normalise,
@@ -228,3 +231,63 @@ def test_pdf_pdfminer_cannot_open_is_read_through_pdfium(monkeypatch):
     built = build_units(pdf, 'EMEA/H/C/000001')
 
     assert [(u.page, u.page_text, u.page_text_alt, u.context_text) for u in built] == expected
+
+
+def _last_box(pdf: bytes) -> tuple[float, float, float, float]:
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        return tuple(doc[len(doc) - 1].get_cropbox())
+    finally:
+        doc.close()
+
+
+def _pages(pdf: bytes) -> int:
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
+def _page_box(pdf: bytes, index: int) -> tuple[float, float, float, float]:
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        return tuple(doc[index].get_cropbox())
+    finally:
+        doc.close()
+
+
+def test_half_units_cut_at_midpoint():
+    unit = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')[0]
+    left, bottom, right, top = _last_box(unit.pdf)
+    mid = (bottom + top) / 2
+
+    first, second = half_units(unit)
+
+    assert HALF_OVERLAP == 18.0
+    assert _last_box(first.pdf) == pytest.approx((left, mid - 18, right, top))
+    assert _last_box(second.pdf) == pytest.approx((left, bottom, right, mid + 18))
+
+
+def test_half_units_context_pages():
+    unit = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')[1]
+    assert unit.has_context
+    left, bottom, right, top = _last_box(unit.pdf)
+    mid = (bottom + top) / 2
+
+    first, second = half_units(unit)
+
+    assert _pages(first.pdf) == _pages(second.pdf) == 2
+    assert _page_box(first.pdf, 0) == pytest.approx(_page_box(unit.pdf, 0))
+    assert _page_box(second.pdf, 0) == pytest.approx((left, mid - 18, right, top))
+
+
+def test_half_units_keys():
+    unit = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')[1]
+
+    first, second = half_units(unit)
+
+    assert first.unit_key == f'{unit.unit_key}|half=1'
+    assert second.unit_key == f'{unit.unit_key}|half=2'
+    assert first.page_text == second.page_text == unit.page_text
+    assert (first.page, first.smpc_id, first.has_context) == (unit.page, unit.smpc_id, unit.has_context)

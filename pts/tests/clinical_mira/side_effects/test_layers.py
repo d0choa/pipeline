@@ -451,6 +451,48 @@ def test_summary_event_role_prefers_reaction():
     assert by_event['Ataxia']['parentEvent'] == 'Neurotoxicity'
 
 
+def _role_of(rows: list[dict]) -> dict:
+    return summary_frame(frame(rows)).row(0, named=True)
+
+
+def test_role_by_largest_agreement():
+    manifestation = {'eventRole': 'manifestation', 'parentEvent': 'Bruising'}
+    row = _role_of([
+        ctx('1', 'Contusion', **manifestation),
+        ctx('2', 'Contusion', **manifestation),
+        ctx('3', 'Contusion', **manifestation, agreement=0.67, eventAgreement=0.67),
+        ctx('4', 'Contusion', eventRole='reaction', agreement=0.67, eventAgreement=0.67),
+    ])
+    assert (row['eventRole'], row['parentEvent']) == ('manifestation', 'Bruising')
+
+
+def test_role_table_reaction_not_outvoted_by_repeated_prose():
+    manifestation = {'eventRole': 'manifestation', 'parentEvent': 'Cytokine release syndrome'}
+    row = _role_of([
+        ctx('1', 'Hypotension', eventRole='reaction'),
+        ctx('2', 'Hypotension', **manifestation),
+        ctx('3', 'Hypotension', **manifestation),
+    ])
+    assert (row['eventRole'], row['parentEvent']) == ('reaction', None)
+
+
+def test_role_tie_keeps_reaction():
+    tied = {'agreement': 0.67, 'eventAgreement': 0.67}
+    row = _role_of([
+        ctx('1', 'Contusion', eventRole='reaction', **tied),
+        ctx('2', 'Contusion', eventRole='manifestation', parentEvent='Bruising', **tied),
+    ])
+    assert (row['eventRole'], row['parentEvent']) == ('reaction', None)
+
+
+def test_role_majority_grouping():
+    row = _role_of([
+        *(ctx(str(i), 'infections', eventRole='grouping') for i in (1, 2, 3)),
+        ctx('4', 'infections', eventRole='reaction', agreement=0.33, eventAgreement=0.33),
+    ])
+    assert row['eventRole'] == 'grouping'
+
+
 def test_contexts_carry_role_and_default_to_reaction():
     quote = QUOTE_NAUSEA
     tagged = event('Nausea', quote, 'common') | {'role': 'manifestation', 'parent_event': 'Gastric upset'}
@@ -828,3 +870,61 @@ def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
         ])
     ).row(0, named=True)
     assert row['evidenceQuote'] == 'z model quote'
+
+
+PARENT = 'Hypersensitivity or allergic reactions'
+
+
+def _afstyla(parent_observed: float, parent_class: float) -> list[dict]:
+    child = {'eventRole': 'manifestation', 'parentEvent': PARENT, 'agreement': 0.33, 'eventAgreement': 0.33}
+    return [
+        ctx('7', PARENT, agreement=parent_observed, eventAgreement=parent_observed, page=7),
+        ctx('7', PARENT, assertion='class_effect', agreement=parent_class, page=7),
+        ctx('7', 'Angioedema', **child),
+        ctx('7', 'Angioedema', assertion='class_effect', agreement=0.33, page=7),
+        ctx('7', 'Wheezing', **child),
+        ctx('7', 'wheezing', assertion='class_effect', agreement=0.33, page=7),
+    ]
+
+
+def test_manifestation_dropped_with_class_effect_parent():
+    rows = summary_frame(frame(_afstyla(0.33, 0.67)))
+    assert rows.height == 0
+
+
+def test_manifestation_kept_with_observed_parent():
+    rows = summary_frame(frame(_afstyla(0.67, 0.33)))
+    by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+    assert by_event['Angioedema']['eventRole'] == 'manifestation'
+    assert by_event['Angioedema']['parentEvent'] == PARENT
+    assert PARENT in by_event
+
+
+def test_manifestation_dropped_with_class_parent_whose_canonical_term_is_observed():
+    # Afstyla: the parent's canonical term merges it with an observed Hypersensitivity on the same page
+    hypersensitivity = {'termCanonical': 'Hypersensitivity'}
+    rows = _afstyla(0.33, 0.67)
+    rows[0] |= hypersensitivity
+    rows[1] |= hypersensitivity
+    rows.append(ctx('7', 'Hypersensitivity', termCanonical='Hypersensitivity'))
+    events = summary_frame(frame(rows))['adverseEvent'].to_list()
+    assert 'Angioedema' not in events
+    assert 'Wheezing' not in events
+
+
+def test_manifestation_dropped_with_parent_only_a_class_effect():
+    rows = summary_frame(frame(_afstyla(0.33, 0.67)[1:]))
+    assert rows.height == 0
+
+
+def test_manifestation_without_parent_on_page_kept():
+    # the parent is named only on the previous page
+    child = {'eventRole': 'manifestation', 'parentEvent': PARENT, 'agreement': 0.33, 'eventAgreement': 0.33}
+    rows = summary_frame(
+        frame([
+            ctx('6', PARENT, assertion='class_effect', agreement=0.67, page=6),
+            ctx('7', 'Angioedema', **child),
+            ctx('7', 'Angioedema', assertion='class_effect', agreement=0.33),
+        ])
+    )
+    assert rows['adverseEvent'].to_list() == ['Angioedema']

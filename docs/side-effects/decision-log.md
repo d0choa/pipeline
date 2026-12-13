@@ -290,3 +290,51 @@ conditions with "and", "or" or "/" is two events with the same frequency and quo
 against goes in a context whose treatment_description starts "comparator: " (`placebo_only` when the incidence was
 the same); a percentage counting only serious, severe, grade ≥ 3, fatal or prolonged cases sets severity, and one
 among patients with another reaction makes the event a manifestation of that reaction.
+
+## D36 — A unit-run that stops at max_tokens is extracted again as two half-pages
+
+2026-12-13 · David · A unit-run that stops at max_tokens is extracted again as two overlapping half-pages and the
+outputs concatenated; a half that also stops leaves the product failed. The page is cut at its vertical midpoint and each
+half reaches 18 points past the cut, so a line on the cut is whole in one half (an event named by both halves merges to
+one context, with agreement counted over runs). Half 1 follows the unit's context page; half 2 follows half 1's top half.
+Seven unit-runs stopped in the plan 2d sample: Yescarta's footnote page in all three runs, and Tecentriq.
+
+A unit-run that stops at max_tokens gets one attempt, not three: resubmitted at the same 32,000-token cap it mostly stops
+again, so it is halved right after its first failure (`final_errors` in the record store; other errors keep their three
+attempts, and the extraction revision is unchanged, so stored records stay valid). A unit-run whose max_tokens failure
+an earlier run stored is halved too: the record store reports the latest stored error of a text it no longer computes, so
+a rerun, and the plan 2d records, are not read as a plain `failed`.
+
+## D37 — The summary role is the one with the largest single-context agreement
+
+2026-12-13 · David · The summary's `eventRole` is the role whose observed contexts reach the largest single `agreement`
+for the product and event, ties to the more specific role (reaction, manifestation, grouping). Taking the most specific
+role of any context let one reaction context beat many manifestation contexts (Brukinsa Contusion: 13 manifestation
+contexts, 2 reaction contexts). Summing the agreement of a role's contexts fixed that but let repeated prose outvote a
+single table row: Tecartus (EMEA/H/C/005102) Hypotension, Hypoxia, Pyrexia and Tachycardias are Table 1 reactions and
+each also appears twice in CRS prose as a manifestation of "Cytokine release syndrome", so all four were demoted. The max
+counts a role once however many contexts repeat it, which restores Hypotension and Tachycardias. Hypoxia and Pyrexia stay
+manifestation: their table contexts split over two `tableLocation` wordings (0.33 and 0.67), so the prose context at 1.0
+wins. Fixing them needs a per-run role vote (run ids in contexts), left to a later plan. `parentEvent` is unchanged: the commonest parent of the manifestation
+contexts, set only when the role is `manifestation`. `logic_version` of the EMA side effects output goes 5 → 6 and stays 6:
+no v6 snapshot was used for anything but the sample check.
+
+## D38 — A manifestation follows its parent's page vote
+
+2026-12-13 · David · In the page vote (`_observed_pages`) a manifestation context is dropped when its `parentEvent` is not
+observed on the same product, SmPC and page. The parent is voted on its stated term (`event_key(adverseEvent)`), not its
+merge key: it is not observed when its `class_effect` and `other_product` contexts there reach a higher agreement than its
+observed ones, or it is there only as `class_effect` or `other_product`. Keyed on the merge key, Afstyla's parent (canonical
+"Hypersensitivity") merged with a separate observed "Hypersensitivity" at 1.0 on the same page and kept its symptoms. Afstyla's class paragraph (EMEA/H/C/004075, page
+7): "Hypersensitivity or allergic reactions" is `class_effect` at agreement 0.67 and `observed` at 0.33, so the page vote
+drops it, yet each symptom (Angioedema, Wheezing) is `observed` and `class_effect` at 0.33 and the tie went to observed.
+The symptoms now follow the parent. A parent that is not an event on the page (named only on the previous page) leaves its
+symptoms with today's vote.
+
+## D39 — Rows the judge rejects go to a rejected table
+
+2026-12-13 · David · The summary kept the rows the judge answered `no` to: Afstyla's 15 rows, Ziextenzo "serious adverse
+reactions", Pavblu "Arterial thromboembolic events". They now go to a fifth snapshot table, `rejected`, with the summary's
+schema and judge columns, and `summary` keeps every other row. `counts['rejected']` counts them and `counts['summary']`
+counts the split summary. `evaluate.py` concatenates `rejected` to `summary` for the judge section only, so judged
+precision still counts the `no` verdicts; a snapshot without `rejected` reads as before.

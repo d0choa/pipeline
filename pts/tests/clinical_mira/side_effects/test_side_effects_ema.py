@@ -10,14 +10,16 @@ import yaml
 from otter.config.model import Config
 
 from pts.transformers.clinical_mira import side_effects_ema as module
+from pts.transformers.clinical_mira.moa.claude import custom_id
 from pts.transformers.clinical_mira.record_store import ComputeAborted
 from pts.transformers.clinical_mira.side_effects import extract
+from pts.transformers.clinical_mira.side_effects.units import build_units, half_units
 from pts.transformers.clinical_mira.side_effects_ema import SideEffectsEmaSettings, stage_side_effects
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA, SIDE_EFFECTS_EMA_ATTRIBUTION
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
 FIXTURES = Path(__file__).parent / 'fixtures'
-TABLES = ('summary', 'contexts', 'dropped', 'products')
+TABLES = ('summary', 'rejected', 'contexts', 'dropped', 'products')
 TEST_PARAMS = {**SIDE_EFFECTS_EMA.params, 'judge_sample_share': 1.0}
 EXTRACTION = {
     'adverse_events': [
@@ -34,7 +36,8 @@ EXTRACTION = {
 class FakeBatches:
     """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``.
 
-    Extraction batches from the ``errored_from``-th on fail with a transient error.
+    Extraction batches from the ``errored_from``-th on fail with a transient error. A record text in ``capped`` stops
+    at ``max_tokens``; one in ``by_text`` gets its own extraction. The first ``judge_no`` judge questions get ``no``.
     """
 
     def __init__(
@@ -42,12 +45,18 @@ class FakeBatches:
         extraction: dict = EXTRACTION,
         by_extraction_batch: dict[int, dict] | None = None,
         errored_from: int | None = None,
+        capped: set[str] | None = None,
+        by_text: dict[str, dict] | None = None,
+        judge_no: int = 0,
     ) -> None:
+        self.judge_no = judge_no
         self.created: list[list[dict]] = []
         self.extraction = extraction
         self.by_extraction_batch = by_extraction_batch or {}
         self.errored_from = errored_from
         self.extraction_batches: list[int] = []
+        self.capped = {custom_id(text) for text in capped or ()}
+        self.by_text = {custom_id(text): answer for text, answer in (by_text or {}).items()}
 
     def create(self, *, requests: list[dict]) -> SimpleNamespace:
         self.created.append(requests)
@@ -69,14 +78,23 @@ class FakeBatches:
             extraction = self.by_extraction_batch.get(order, extraction)
             errored = self.errored_from is not None and order >= self.errored_from
         for request in requests:
+            if judging and self.judge_no > 0:
+                self.judge_no -= 1
+                verdict = 'no'
+            else:
+                verdict = 'yes'
             if errored:
                 error = SimpleNamespace(type='error', error=SimpleNamespace(type='overloaded_error'))
                 result = SimpleNamespace(type='errored', error=error)
                 yield SimpleNamespace(custom_id=request['custom_id'], result=result)
                 continue
-            answer = {'verdict': 'yes', 'reason': 'Stated.'} if judging else extraction
+            answer = (
+                {'verdict': verdict, 'reason': 'Stated.'}
+                if judging
+                else self.by_text.get(request['custom_id'], extraction)
+            )
             message = SimpleNamespace(
-                stop_reason='end_turn',
+                stop_reason='max_tokens' if request['custom_id'] in self.capped else 'end_turn',
                 content=[SimpleNamespace(type='text', text=json.dumps(answer))],
                 usage=SimpleNamespace(
                     input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
@@ -186,6 +204,8 @@ def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
     assert set(summary['emaProductNumber']) == {'EMEA/H/C/000001', 'EMEA/H/C/000002'}
     assert summary['adverseEvent'].unique().to_list() == ['headache']
     assert summary['judgeVerdict'].to_list() == ['yes'] * summary.height
+    assert frames['rejected'].height == 0
+    assert frames['rejected'].schema == summary.schema
     assert summary['documentUrl'].str.starts_with('https://www.ema.europa.eu/').all()
     for column in ('emaProductNumber', 'smpcId', 'documentUrl', 'documentDate', 'page', 'evidenceQuote', 'unitKeys'):
         assert column in frames['contexts'].columns
@@ -452,3 +472,172 @@ def test_judge_join_is_one_to_one_when_runs_name_different_canonical_terms(tmp_p
     assert summary.height == 2 * 2  # two products, two canonical keys each (run 3 takes the first of the modes)
     assert metadata['counts']['summary'] == summary.height
     assert summary['judgeVerdict'].drop_nulls().len() == metadata['counts']['judged']
+
+
+def _capped_page() -> tuple[Any, Any]:
+    """The vaxchora unit with a context page (page 6), and its two halves."""
+    unit = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')[1]
+    return unit, half_units(unit)
+
+
+def _event(term: str, quote: str) -> dict:
+    context = {'frequency_word': 'common', 'evidence_quote': quote, 'source': 'clinical_trial'}
+    return {
+        'adverse_events': [
+            {'adverse_event': term, 'term_canonical': None, 'assertion': 'observed', 'contexts': [context]}
+        ]
+    }
+
+
+def _stage_capped(tmp_path: Path, batches: FakeBatches, **overrides: Any) -> dict[str, Any]:
+    return stage_side_effects(
+        _source(tmp_path, [ROWS[1]]),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path, **overrides),
+        _config(tmp_path),
+        client=_client(batches),
+    )
+
+
+def _read(tmp_path: Path, stats: dict[str, Any], table: str) -> pl.DataFrame:
+    return pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / table / 'data.parquet')
+
+
+def test_capped_unit_run_retried_as_halves(tmp_path: Path) -> None:
+    unit, (first, second) = _capped_page()
+    batches = FakeBatches(
+        capped={extract.record_text(unit, 1)},
+        by_text={
+            extract.record_text(first, 1, 3): _event('headache', 'headache'),
+            extract.record_text(second, 1, 3): _event('vomiting', 'vomiting (3.8% vs 0.2%)'),
+        },
+    )
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert stats['halved'] == 1
+    assert stats['products'] == {'extracted': 1, 'no_section': 0, 'failed': 0}
+    contexts = _read(tmp_path, stats, 'contexts')
+    vomiting = contexts.filter(pl.col('adverseEvent') == 'vomiting')
+    assert vomiting['page'].to_list() == [unit.page]
+    assert vomiting['unitKeys'].to_list() == [[unit.unit_key]]
+    assert vomiting['agreement'].to_list() == [pytest.approx(1 / 3)]
+    metadata = json.loads((tmp_path / 'side_effects' / stats['tag'] / 'summary' / 'metadata.json').read_text())
+    assert metadata['counts']['halved'] == 1
+
+
+def test_half_retry_still_capped_stays_failed(tmp_path: Path) -> None:
+    unit, (first, _) = _capped_page()
+    batches = FakeBatches(capped={extract.record_text(unit, 1), extract.record_text(first, 1, 3)})
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert stats['halved'] == 0
+    assert stats['products'] == {'extracted': 0, 'no_section': 0, 'failed': 1}
+    products = _read(tmp_path, stats, 'products')
+    assert products['status'].to_list() == ['failed']
+    assert products['error'].to_list() == ['max_tokens']
+
+
+def test_halves_merge_duplicate_event_once(tmp_path: Path) -> None:
+    unit, (first, second) = _capped_page()
+    both = _event('vomiting', 'vomiting (3.8% vs 0.2%)')
+    batches = FakeBatches(
+        capped={extract.record_text(unit, 1)},
+        by_text={extract.record_text(first, 1, 3): both, extract.record_text(second, 1, 3): both},
+    )
+
+    stats = _stage_capped(tmp_path, batches)
+
+    vomiting = _read(tmp_path, stats, 'contexts').filter(pl.col('adverseEvent') == 'vomiting')
+    assert vomiting.height == 1
+    assert vomiting['agreement'].to_list() == [pytest.approx(1 / 3)]
+
+
+def test_half_retries_count_towards_max_compute(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    batches = FakeBatches(capped={extract.record_text(unit, 1)})
+
+    with pytest.raises(ComputeTooLarge, match='max_compute 6'):
+        _stage_capped(tmp_path, batches, max_compute=6)
+    assert not (tmp_path / 'side_effects').exists()
+
+
+def _halves_answer(unit: Any) -> dict[str, dict]:
+    first, second = half_units(unit)
+    return {
+        extract.record_text(first, 1, 3): _event('headache', 'headache'),
+        extract.record_text(second, 1, 3): _event('vomiting', 'vomiting (3.8% vs 0.2%)'),
+    }
+
+
+def test_capped_unit_run_stored_by_an_earlier_run_is_halved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    unit, _ = _capped_page()
+    batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=_halves_answer(unit))
+    with monkeypatch.context() as patched:
+        # plan 2d's code: a capped unit-run is not halved
+        patched.setattr(module, '_retry_capped', lambda extractions, *_: (extractions, 0))
+        first = stage_side_effects(
+            _source(tmp_path, [ROWS[1]]),
+            str(tmp_path / 'first'),
+            _settings(tmp_path),
+            _config(tmp_path),
+            client=_client(batches),
+        )
+    assert first['halved'] == 0
+    assert first['products'] == {'extracted': 0, 'no_section': 0, 'failed': 1}
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert stats['halved'] == 1
+    assert stats['products'] == {'extracted': 1, 'no_section': 0, 'failed': 0}
+
+
+def test_capped_text_is_sent_once_per_run(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    capped = custom_id(extract.record_text(unit, 1))
+    batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=_halves_answer(unit))
+
+    def sent() -> int:
+        return sum(r['custom_id'] == capped for requests in batches.created for r in requests)
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert sent() == 1
+    assert stats['halved'] == 1
+    halves = {custom_id(text) for text in _halves_answer(unit)}
+    assert sum(r['custom_id'] in halves for requests in batches.created for r in requests) == 2
+    _stage_capped(tmp_path, batches)
+    assert sent() == 1
+
+
+def test_retries_and_half_retries_count_towards_max_compute(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    unquoted = {extract.record_text(u, 1): _unquoted(6, 10) for u in units if u.unit_key != unit.unit_key}
+    batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=unquoted)
+    first_pass, retries, halves = 3 * len(units), len(unquoted), 2
+
+    with pytest.raises(ComputeTooLarge, match='half-page'):
+        _stage_capped(tmp_path, batches, max_compute=first_pass + retries + halves - 1)
+
+    stats = _stage_capped(tmp_path, batches, max_compute=first_pass + retries + halves)
+
+    assert stats['retried'] == retries
+    assert stats['published'] is True
+
+
+def test_judged_no_rows_rejected(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(judge_no=1))
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    rejected = pl.read_parquet(root / 'rejected' / 'data.parquet')
+    assert rejected['judgeVerdict'].to_list() == ['no']
+    assert 'no' not in summary['judgeVerdict'].to_list()
+    assert rejected.schema == summary.schema
+    assert stats['rejected'] == 1
+    assert stats['summary'] == summary.height
+    counts = json.loads((root / 'rejected' / 'metadata.json').read_text())['counts']
+    assert counts['rejected'] == 1
+    assert counts['summary'] == summary.height

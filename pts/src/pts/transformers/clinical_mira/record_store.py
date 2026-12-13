@@ -14,7 +14,8 @@ Runs are never rewritten. The current state of a record is derived from every
 manifested run: the newest ``ok`` record of its key, else the newest ``failed``
 one. "Newest" is the latest ``computed_at``, ties broken by ``run_id`` descending.
 A failed record is retried by later runs until ``max_attempts`` failures have
-accumulated; a text with an ``ok`` record is never computed again.
+accumulated, or one failed with a final error; a text with an ``ok`` record is never
+computed again.
 
 A finished store is published as a snapshot under a version directory::
 
@@ -30,7 +31,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -40,7 +41,7 @@ from otter.storage.synchronous.handle import StorageHandle
 from otter.util.errors import NotFoundError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from otter.config.model import Config
 
@@ -100,11 +101,14 @@ class Mapped:
     ``frame`` has ``text``, ``text_sha256`` and ``output`` per distinct text, sorted by
     text. ``computed`` is the number of texts sent to the model, a text retried within the
     run counting once. ``failed`` is the number of texts left without an ok record.
+    ``errors`` holds the error of the current failed record of each of them that has one,
+    stored by an earlier run or this one.
     """
 
     frame: pl.DataFrame
     computed: int
     failed: int
+    errors: dict[str, str] = field(default_factory=dict)
 
 
 def text_sha256(text: str) -> str:
@@ -274,8 +278,11 @@ def _compute_with_retries(
     run_id: str,
     schema: pl.Schema,
     max_attempts: int,
+    final_errors: Collection[str] = (),
 ) -> pl.DataFrame:
     """Compute ``todo``, recomputing failures, one call per round, until each text reaches ``max_attempts``.
+
+    A failure with an error in ``final_errors`` is not recomputed.
 
     Raises:
         ComputeAborted: If ``compute`` raises it, carrying the records of the finished rounds.
@@ -290,7 +297,9 @@ def _compute_with_retries(
                 exc.finished = pl.concat(rounds)
             raise
         rounds.append(fresh)
-        failed = fresh.filter(pl.col('status') == 'failed').select('text_sha256')
+        failed = fresh.filter(
+            (pl.col('status') == 'failed') & ~pl.col('error').is_in(list(final_errors)).fill_null(value=False)
+        ).select('text_sha256')
         pending = (
             pending
             .join(failed, on='text_sha256')
@@ -312,6 +321,7 @@ def map_texts(
     output_dtype: pl.DataType = LIST_OUTPUT,
     allow_failures: bool = False,
     shard_size: int | None = None,
+    final_errors: Collection[str] = (),
 ) -> Mapped:
     """Return the model output for every distinct text, computing only what the store lacks.
 
@@ -333,6 +343,9 @@ def map_texts(
     shards of that size. Each is computed and written as the run
     ``<run_id>-<n:04d>`` before the next starts, so a crash keeps the finished ones.
 
+    A text with a failed record whose error is in ``final_errors`` is not computed again,
+    in this run or a later one, whatever its number of attempts.
+
     Args:
         texts: The texts to map. Must not contain nulls.
         compute: Maps a list of texts to one ``(output, None)``, ``(None, error)`` or
@@ -346,10 +359,11 @@ def map_texts(
         output_dtype: Dtype of the store's ``output`` column.
         allow_failures: Whether texts that keep failing are left out instead of raising.
         shard_size: Number of texts per run, or None for a single run.
+        final_errors: Errors after which a text is no longer computed.
 
     Returns:
         Mapped: The ``text``, ``text_sha256`` and ``output`` of every distinct text with an ok record,
-            sorted by text, with the number of texts computed and the number left without one.
+            sorted by text, with the number of texts computed, the number left without one and their errors.
 
     Raises:
         ValueError: If ``texts`` contains nulls, or ``shard_size`` is not positive.
@@ -384,14 +398,15 @@ def map_texts(
         .filter(pl.col('status') == 'failed')
         .join(ok_hashes, on='text_sha256', how='anti')
         .group_by('text_sha256')
-        .agg(attempts=pl.len())
+        .agg(attempts=pl.len(), final=pl.col('error').is_in(list(final_errors)).any())
     )
     todo = (
         wanted
         .join(ok_hashes, on='text_sha256', how='anti')
         .join(attempts, on='text_sha256', how='left')
         .with_columns(pl.col('attempts').fill_null(0))
-        .filter(pl.col('attempts') < max_attempts)
+        .filter((pl.col('attempts') < max_attempts) & ~pl.col('final').fill_null(value=False))
+        .drop('final')
     )
     logger.info(f'{wanted.height} distinct texts, {todo.height} to compute')
 
@@ -404,7 +419,9 @@ def map_texts(
         shard_run_id = run_id if shard_size is None else f'{run_id}-{n:04d}'
         if allow_failures:
             try:
-                fresh = _compute_with_retries(shard, compute, model, model_revision, shard_run_id, schema, max_attempts)
+                fresh = _compute_with_retries(
+                    shard, compute, model, model_revision, shard_run_id, schema, max_attempts, final_errors
+                )
             except ComputeAborted as exc:
                 if exc.finished is not None:
                     write_run(exc.finished, store_uri, shard_run_id, config, output_dtype)
@@ -418,6 +435,14 @@ def map_texts(
     current = _current(pl.concat([existing, *written]))
     done = wanted.join(current.filter(pl.col('status') == 'ok').select('text_sha256', 'output'), on='text_sha256')
     failed = wanted.height - done.height
+    errors = dict(
+        wanted
+        .join(done.select('text_sha256'), on='text_sha256', how='anti')
+        .join(current.filter(pl.col('status') == 'failed').select('text_sha256', 'error'), on='text_sha256')
+        .filter(pl.col('error').is_not_null())
+        .select('text', 'error')
+        .iter_rows()
+    )
     if failed:
         missing = wanted.join(done.select('text_sha256'), on='text_sha256', how='anti')['text'].to_list()
         examples = ', '.join(repr(t) for t in missing[:MAX_EXAMPLES])
@@ -426,7 +451,7 @@ def map_texts(
             raise RecordStoreError(msg)
         logger.warning(f'{len(missing)} texts have no ok record for {model}@{model_revision}, e.g. {examples}')
 
-    return Mapped(done.select('text', 'text_sha256', 'output').sort('text'), computed, failed)
+    return Mapped(done.select('text', 'text_sha256', 'output').sort('text'), computed, failed, errors)
 
 
 def import_run(

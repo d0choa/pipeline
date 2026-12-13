@@ -9,7 +9,7 @@ import io
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pdfplumber
 import pypdfium2 as pdfium
@@ -22,6 +22,7 @@ MAX_SECTION_PAGES = 40
 NEAR_DUPLICATE_THRESHOLD = 0.90  # word 5-gram Jaccard; one changed header line in 300 words gives ~0.92
 SHINGLE_WORDS = 5
 MIN_BOX_HEIGHT = 1.0  # points
+HALF_OVERLAP = 18.0  # points each half of a page reaches past the cut, so a line on it is whole in one half
 
 SMPC_START = re.compile(r'^1\.\s+NAME OF THE MEDICINAL PRODUCT', re.IGNORECASE)
 SECTION_START = re.compile(r'^4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
@@ -258,3 +259,32 @@ def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
     finally:
         source.close()
     return units
+
+
+def half_units(unit: Unit) -> tuple[Unit, Unit]:
+    """The unit's page cut at its vertical midpoint into two units, each reaching ``HALF_OVERLAP`` past the cut.
+
+    Half 1 is the top half, preceded by the unit's context page when it has one; half 2 is the bottom half, preceded
+    by the top half as its context page. Both end in the page to extract, as the extraction prompt expects.
+    """
+    source = pdfium.PdfDocument(unit.pdf)
+    try:
+        last = len(source) - 1
+        left, bottom, right, top = source[last].get_cropbox()
+        mid = (bottom + top) / 2
+        upper: Box = (left, max(bottom, mid - HALF_OVERLAP), right, top)
+        lower: Box = (left, bottom, right, min(top, mid + HALF_OVERLAP))
+        first_pages = [*([(0, source[0].get_cropbox())] if unit.has_context else []), (last, upper)]
+        halves = []
+        for n, pages in enumerate((first_pages, [(last, upper), (last, lower)]), start=1):
+            # has_context and context_text stay the unit's: they do not describe the half's PDF, and nothing reads them
+            halves.append(
+                replace(
+                    unit,
+                    unit_key=f'{unit.unit_key}|half={n}',
+                    pdf=_cropped_pdf(source, pages),
+                )
+            )
+    finally:
+        source.close()
+    return halves[0], halves[1]

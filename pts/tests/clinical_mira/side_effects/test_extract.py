@@ -14,11 +14,12 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_EFFORT,
     EXTRACT_MAX_TOKENS,
     extract_units,
+    merge_halves,
     needs_retry,
     record_text,
     side_effects_revision,
 )
-from pts.transformers.clinical_mira.side_effects.schemas import load_prompt
+from pts.transformers.clinical_mira.side_effects.schemas import SideEffectExtraction, load_prompt
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
 
 
@@ -259,3 +260,35 @@ def test_extract_v7_prompt_rules() -> None:
         assert phrase in prompt
 
     assert 'when it is about the pharmacological class, "class_effect"' not in prompt
+
+
+def _event_output(term: str) -> str:
+    context = {'frequency_word': 'common', 'evidence_quote': term, 'source': 'clinical_trial'}
+    event = {'adverse_event': term, 'term_canonical': None, 'assertion': 'observed', 'contexts': [context]}
+    return json.dumps({'adverse_events': [event]})
+
+
+def test_merge_halves_concatenates_events() -> None:
+    merged = SideEffectExtraction.model_validate_json(
+        merge_halves(_event_output('Contusion'), _event_output('Angioedema'))
+    )
+
+    assert [event.adverse_event for event in merged.adverse_events] == ['Contusion', 'Angioedema']
+
+
+def test_extract_units_half_attempt_names(tmp_path: Path) -> None:
+    batches = FakeBatches()
+
+    extract_units(
+        UNITS,
+        run=1,
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(batches),
+        attempt=3,
+    )
+
+    assert [p.name.endswith('-run1-half.json') for p in (tmp_path / 'store' / 'batches').iterdir()] == [True]
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert sorted(records['text'].to_list()) == ['u1|run=1|attempt=3', 'u2|run=1|attempt=3']

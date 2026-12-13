@@ -1461,7 +1461,7 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
-        max_compute: 3000
+        max_compute: 100
         max_judge: 600
   ##################################################################################################
 

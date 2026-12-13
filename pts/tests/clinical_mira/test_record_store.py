@@ -548,3 +548,25 @@ def test_a_text_compute_leaves_out_records_nothing_and_is_not_retried_in_the_run
         'skip',
     ]
     assert rerun.calls == [['skip']]
+
+
+def test_a_final_error_ends_the_attempts_in_the_run_and_later_ones(store_uri):
+    compute = Recorder(fails={'bad'})
+
+    mapped = run_mapped(['a', 'bad'], compute, store_uri, 'r1', allow_failures=True, final_errors=('bad text',))
+
+    assert compute.calls == [['a', 'bad']]
+    assert mapped.failed == 1
+    rerun = Recorder()
+    assert run(['a', 'bad'], rerun, store_uri, 'r2', allow_failures=True, final_errors=('bad text',)).height == 1
+    assert rerun.calls == []
+
+
+def test_map_texts_reports_the_stored_error_of_a_text_it_no_longer_computes(store_uri):
+    run_mapped(['a', 'bad'], Recorder(fails={'bad'}), store_uri, 'r1', allow_failures=True, max_attempts=1)
+
+    rerun = Recorder()
+    mapped = run_mapped(['a', 'bad'], rerun, store_uri, 'r2', allow_failures=True, max_attempts=1)
+
+    assert rerun.calls == []
+    assert mapped.errors == {'bad': 'bad text'}
