@@ -143,6 +143,14 @@ def _candidates(text: str) -> list[str]:
     return [*segments, *(p for p in pairs if len(p) <= MAX_PAGE_QUOTE)]
 
 
+def _words_start(term: str, candidate_words: set[str]) -> bool:
+    """Whether every word of the term starts a candidate word; a word under four letters must equal one."""
+    words = re.findall(r'\w+', normalise(display_term(term)))
+    return bool(words) and all(
+        w in candidate_words if len(w) < MIN_WORD else any(c.startswith(w) for c in candidate_words) for w in words
+    )
+
+
 def quote_from_page(
     event: str,
     parent: str,
@@ -157,21 +165,26 @@ def quote_from_page(
     Searches ``page_text``, then ``alt_text``, then ``context_text``, each only when the parent is named on that same
     text (every long word of it, stemmed, begins a word of the text). On each, the quote is the first segment, or else
     pair of adjacent segments, that :py:func:`ground` accepts as naming the event; one that also names the parent wins
-    over one that names the event only.
+    over one that names the event only. A passage is a candidate only when every word of the event (or of
+    ``term_canonical``) starts one of its words, a word under four letters being one of them.
 
     Returns:
         The quote and whether it came from ``context_text``, or None when no passage names the event.
     """
+    terms = [t for t in (event, term_canonical) if t]
     for text in (page_text, alt_text, context_text):
         if not text or not _stems_in_quote(parent, re.findall(r'\w+', normalise(text))):
             continue
         accepted = []
         for candidate in _candidates(text):
+            words = set(re.findall(r'\w+', normalise(candidate)))
+            if not any(_words_start(term, words) for term in terms):
+                continue
             reason, context_only = ground(
                 event, candidate, page_text, alt_text=alt_text, context_text=context_text, term_canonical=term_canonical
             )
             if reason is None:
-                if _stems_in_quote(parent, re.findall(r'\w+', normalise(candidate))):
+                if _stems_in_quote(parent, list(words)):
                     return candidate, context_only
                 accepted.append((candidate, context_only))
         if accepted:

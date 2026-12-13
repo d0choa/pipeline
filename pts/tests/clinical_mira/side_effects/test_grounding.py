@@ -242,3 +242,13 @@ def test_quote_from_page_joins_adjacent_segments():
 def test_quote_from_page_searches_alt_text():
     found = quote_from_page('Purpura', 'Haemorrhages', 'Unrelated.', alt_text=FOOTNOTE_PAGE)
     assert found == ('haemorrhage intracranial and purpura.', False)
+
+
+def test_quote_from_page_needs_every_word_of_the_term():
+    assert quote_from_page('AST increased', 'Hepatotoxicity', 'Hepatotoxicity includes ALT increased.') is None
+    assert quote_from_page('Flu', 'Reactions', 'Reactions include Fluid retention.') is None
+    assert quote_from_page('Hives', 'Reactions', 'Reactions include Archives of data.') is None
+
+
+def test_ground_dotted_v7_quote():
+    assert ground('Purpura', 'Haemorrhages includes ... purpura', FOOTNOTE_PAGE) == (None, False)
