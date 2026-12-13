@@ -313,7 +313,9 @@ role of any context let one reaction context beat many manifestation contexts (B
 contexts, 2 reaction contexts). Summing the agreement of a role's contexts fixed that but let repeated prose outvote a
 single table row: Tecartus (EMEA/H/C/005102) Hypotension, Hypoxia, Pyrexia and Tachycardias are Table 1 reactions and
 each also appears twice in CRS prose as a manifestation of "Cytokine release syndrome", so all four were demoted. The max
-counts a role once however many contexts repeat it. `parentEvent` is unchanged: the commonest parent of the manifestation
+counts a role once however many contexts repeat it, which restores Hypotension and Tachycardias. Hypoxia and Pyrexia stay
+manifestation: their table contexts split over two `tableLocation` wordings (0.33 and 0.67), so the prose context at 1.0
+wins. Fixing them needs a per-run role vote (run ids in contexts), left to a later plan. `parentEvent` is unchanged: the commonest parent of the manifestation
 contexts, set only when the role is `manifestation`. `logic_version` of the EMA side effects output goes 5 → 6 and stays 6:
 no v6 snapshot was used for anything but the sample check.
 
