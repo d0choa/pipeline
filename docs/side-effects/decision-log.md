@@ -256,7 +256,10 @@ the event was not seen with this medicine. Plan 2c's budget rose from $15 to $22
 mostly long footnote lists where the model names the term and leaves the quote empty. A manifestation without a quote is
 now kept when its term and its parent are both named on the unit's page (or its context page): its quote is the first
 page line, or adjacent pair of lines, that names the term, and the context carries `quoteFromPage`. Reactions without a
-quote stay dropped. `logic_version` of `SIDE_EFFECTS_EMA` 4 → 5.
+quote stay dropped. `logic_version` of `SIDE_EFFECTS_EMA` 4 → 5. A page line is a candidate only when every word of
+the term starts one of its words (a word under four letters must equal one), so `AST increased` is not found in `ALT
+increased` nor `Flu` in `Fluid retention`. A merged context shows the model's quote over a page quote, and the summary's
+quote choices prefer a model quote at equal agreement.
 
 ## D34 — Population list without subsets and comparators; labels fold by their words
 
@@ -267,6 +270,15 @@ best supportive care, vehicle). Entries whose population or treatment labels dif
 (`label_key`: sorted content words, stop words and a final plural `s` dropped), labelled as the most agreed context, with
 the maximum agreement. The entry with neither label folds into a labelled one with the same band and percentage; with a
 different value it stays.
+
+Refined the same day after the final review: a comparator is a treatment that *starts* with comparator, placebo,
+vehicle, SOC/SOCT, standard of care or best supportive care (so `sildenafil compared to placebo` and `Benlysta plus
+standard of care` are active arms). A manifestation whose quote reads `among patients with/who …` is a subset, whatever
+its population. `patients who had undergone/received/been/normal …` is no subset. The overall severities also include
+`any severity`, `all severities`, `overall`, `total` and a leading hedge (`mostly`, `generally`, `usually`,
+`predominantly`, `majority`). `label_key` binds each number, with its comparison sign and unit, to the content word
+before it (`nivolumab 1 mg/kg … ipilimumab 3 mg/kg` ≠ the swapped doses), and drops `treated` only in `treated with` and
+`-treated`.
 
 ## D35 — Prompt v7: footnote quotes, sub-rows, including lists, split terms, comparator arms, subset rates
 
