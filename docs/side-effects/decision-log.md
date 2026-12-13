@@ -306,3 +306,12 @@ product and event, ties to the more specific role (reaction, manifestation, grou
 any context let one reaction context beat many manifestation contexts (Brukinsa Contusion: 13 manifestation contexts, 2
 reaction contexts). `parentEvent` is unchanged: the commonest parent of the manifestation contexts, set only when the
 role is `manifestation`. `logic_version` of the EMA side effects output goes 5 → 6.
+
+## D38 — A manifestation follows its parent's page vote
+
+2026-12-13 · David · In the page vote (`_observed_pages`) a manifestation context is dropped when its `parentEvent` is an
+event on the same product, SmPC and page whose vote is not observed. Afstyla's class paragraph (EMEA/H/C/004075, page
+7): "Hypersensitivity or allergic reactions" is `class_effect` at agreement 0.67 and `observed` at 0.33, so the page vote
+drops it, yet each symptom (Angioedema, Wheezing) is `observed` and `class_effect` at 0.33 and the tie went to observed.
+The symptoms now follow the parent. A parent that is not an event on the page (named only on the previous page) leaves its
+symptoms with today's vote.

@@ -860,3 +860,44 @@ def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
         ])
     ).row(0, named=True)
     assert row['evidenceQuote'] == 'z model quote'
+
+
+PARENT = 'Hypersensitivity or allergic reactions'
+
+
+def _afstyla(parent_observed: float, parent_class: float, parent_page: str = '7') -> list[dict]:
+    child = {'eventRole': 'manifestation', 'parentEvent': PARENT, 'agreement': 0.33, 'eventAgreement': 0.33}
+    return [
+        ctx(parent_page, PARENT, agreement=parent_observed, eventAgreement=parent_observed, page=7),
+        ctx(parent_page, PARENT, assertion='class_effect', agreement=parent_class, page=7),
+        ctx('7', 'Angioedema', **child),
+        ctx('7', 'Angioedema', assertion='class_effect', agreement=0.33, page=7),
+        ctx('7', 'Wheezing', **child),
+        ctx('7', 'wheezing', assertion='class_effect', agreement=0.33, page=7),
+    ]
+
+
+def test_manifestation_dropped_with_class_effect_parent():
+    rows = summary_frame(frame(_afstyla(0.33, 0.67)))
+    assert rows.height == 0
+
+
+def test_manifestation_kept_with_observed_parent():
+    rows = summary_frame(frame(_afstyla(0.67, 0.33)))
+    by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+    assert by_event['Angioedema']['eventRole'] == 'manifestation'
+    assert by_event['Angioedema']['parentEvent'] == PARENT
+    assert PARENT in by_event
+
+
+def test_manifestation_without_parent_on_page_kept():
+    # the parent is named only on the previous page
+    child = {'eventRole': 'manifestation', 'parentEvent': PARENT, 'agreement': 0.33, 'eventAgreement': 0.33}
+    rows = summary_frame(
+        frame([
+            ctx('6', PARENT, assertion='class_effect', agreement=0.67, page=6),
+            ctx('7', 'Angioedema', **child),
+            ctx('7', 'Angioedema', assertion='class_effect', agreement=0.33),
+        ])
+    )
+    assert rows['adverseEvent'].to_list() == ['Angioedema']

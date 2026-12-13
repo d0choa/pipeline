@@ -478,8 +478,8 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
 
     On a page the event is observed when the maximum ``agreement`` of its observed contexts is at least that of its
     ``class_effect`` and ``other_product`` contexts there (observed wins ties); other assertions do not count against
-    it. The canonical
-    term is filled over every assertion, so the vote and the kept rows share one event key.
+    it. A manifestation context also drops when its parent is an event on the same page whose vote is not observed.
+    The canonical term is filled over every assertion, so the vote and the kept rows share one event key.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
     assertion = pl.col('assertion')
@@ -488,12 +488,19 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
         keep=pl.col('agreement').filter(assertion == 'observed').max()
         >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).max()
     )
+    parents = votes.rename({'eventKey': 'parentKey', 'keep': 'parentKept'})
     return (
         keyed
         .filter(assertion == 'observed')
         .join(votes, on=page, how='left')
-        .filter(pl.col('keep').fill_null(True))
-        .drop('keep')
+        .with_columns(
+            parentKey=pl.when(pl.col('eventRole') == 'manifestation').then(
+                pl.col('parentEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+            )
+        )
+        .join(parents, on=[*page[:-1], 'parentKey'], how='left')
+        .filter(pl.col('keep').fill_null(True) & pl.col('parentKept').fill_null(True))
+        .drop('keep', 'parentKey', 'parentKept')
     )
 
 
