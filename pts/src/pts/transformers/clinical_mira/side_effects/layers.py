@@ -478,17 +478,28 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
 
     On a page the event is observed when the maximum ``agreement`` of its observed contexts is at least that of its
     ``class_effect`` and ``other_product`` contexts there (observed wins ties); other assertions do not count against
-    it. A manifestation context also drops when its parent is an event on the same page whose vote is not observed.
-    The canonical term is filled over every assertion, so the vote and the kept rows share one event key.
+    it. The canonical term is filled over every assertion, so the vote and the kept rows share one event key.
+
+    A manifestation context also drops when its parent is not observed on the same page. The parent is voted on its
+    stated term, not its merge key: it is not observed when its ``class_effect`` and ``other_product`` contexts there
+    have a maximum ``agreement`` above its observed ones, or it has no observed context there.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
     assertion = pl.col('assertion')
+    observed_max = pl.col('agreement').filter(assertion == 'observed').max()
+    class_max = pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).max()
     keyed = contexts.with_columns(termCanonical=_filled_canonical()).with_columns(eventKey=_event_key())
-    votes = keyed.group_by(page).agg(
-        keep=pl.col('agreement').filter(assertion == 'observed').max()
-        >= pl.col('agreement').filter(assertion.is_in(['class_effect', 'other_product'])).max()
+    votes = keyed.group_by(page).agg(keep=observed_max >= class_max)
+    parents = (
+        contexts
+        .with_columns(parentKey=pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True))
+        .group_by(*page[:-1], 'parentKey')
+        .agg(
+            parentDropped=((observed_max.is_null() & class_max.is_not_null()) | (observed_max < class_max)).fill_null(
+                value=False
+            )
+        )
     )
-    parents = votes.rename({'eventKey': 'parentKey', 'keep': 'parentKept'})
     return (
         keyed
         .filter(assertion == 'observed')
@@ -499,8 +510,8 @@ def _observed_pages(contexts: pl.DataFrame) -> pl.DataFrame:
             )
         )
         .join(parents, on=[*page[:-1], 'parentKey'], how='left')
-        .filter(pl.col('keep').fill_null(True) & pl.col('parentKept').fill_null(True))
-        .drop('keep', 'parentKey', 'parentKept')
+        .filter(pl.col('keep').fill_null(value=True) & ~pl.col('parentDropped').fill_null(value=False))
+        .drop('keep', 'parentKey', 'parentDropped')
     )
 
 

@@ -865,11 +865,11 @@ def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
 PARENT = 'Hypersensitivity or allergic reactions'
 
 
-def _afstyla(parent_observed: float, parent_class: float, parent_page: str = '7') -> list[dict]:
+def _afstyla(parent_observed: float, parent_class: float) -> list[dict]:
     child = {'eventRole': 'manifestation', 'parentEvent': PARENT, 'agreement': 0.33, 'eventAgreement': 0.33}
     return [
-        ctx(parent_page, PARENT, agreement=parent_observed, eventAgreement=parent_observed, page=7),
-        ctx(parent_page, PARENT, assertion='class_effect', agreement=parent_class, page=7),
+        ctx('7', PARENT, agreement=parent_observed, eventAgreement=parent_observed, page=7),
+        ctx('7', PARENT, assertion='class_effect', agreement=parent_class, page=7),
         ctx('7', 'Angioedema', **child),
         ctx('7', 'Angioedema', assertion='class_effect', agreement=0.33, page=7),
         ctx('7', 'Wheezing', **child),
@@ -888,6 +888,23 @@ def test_manifestation_kept_with_observed_parent():
     assert by_event['Angioedema']['eventRole'] == 'manifestation'
     assert by_event['Angioedema']['parentEvent'] == PARENT
     assert PARENT in by_event
+
+
+def test_manifestation_dropped_with_class_parent_whose_canonical_term_is_observed():
+    # Afstyla: the parent's canonical term merges it with an observed Hypersensitivity on the same page
+    hypersensitivity = {'termCanonical': 'Hypersensitivity'}
+    rows = _afstyla(0.33, 0.67)
+    rows[0] |= hypersensitivity
+    rows[1] |= hypersensitivity
+    rows.append(ctx('7', 'Hypersensitivity', termCanonical='Hypersensitivity'))
+    events = summary_frame(frame(rows))['adverseEvent'].to_list()
+    assert 'Angioedema' not in events
+    assert 'Wheezing' not in events
+
+
+def test_manifestation_dropped_with_parent_only_a_class_effect():
+    rows = summary_frame(frame(_afstyla(0.33, 0.67)[1:]))
+    assert rows.height == 0
 
 
 def test_manifestation_without_parent_on_page_kept():
