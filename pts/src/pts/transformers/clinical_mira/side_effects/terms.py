@@ -53,6 +53,31 @@ ABBREVIATIONS = {
     'ppe': 'palmar plantar erythrodysaesthesia',
 }
 _NOT_PLURAL_ENDINGS = ('ss', 'us', 'is', 'es')
+_LABEL_TOKEN = re.compile(r'[<>≤≥]=?|\d+(?:[.,]\d+)?|[^\W\d_]+')
+_LABEL_SIGN = re.compile(r'[<>≤≥]=?')
+_LABEL_NUMBER = re.compile(r'\d')
+_LABEL_TREATED = re.compile(r'\btreated with\b|-treated\b')
+_LABEL_UNITS = frozenset((
+    'mg',
+    'kg',
+    'g',
+    'ml',
+    'mcg',
+    'ug',
+    'µg',
+    'iu',
+    'mmol',
+    'mm',
+    'cm',
+    'hours',
+    'days',
+    'weeks',
+    'months',
+))
+_LABEL_STOP_WORDS = frozenset((
+    *('patients', 'patient', 'people', 'subjects', 'individuals', 'in', 'with', 'the', 'of', 'and', 'a', 'an'),
+    *('treatment', 'therapy', 'regimen', 'aged', 'years', 'year', 'age'),
+))
 
 
 def display_term(term: str) -> str:
@@ -74,4 +99,33 @@ def event_key(term: str) -> str:
     if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
         tokens[-1] = tokens[-1][:-1]
     words = (_DIRECTION.get(token, token) for token in tokens if token not in _FUNCTION_WORDS)
+    return ' '.join(sorted(words))
+
+
+def label_key(text: str | None) -> str:
+    """The merge key of a population or regimen label: its sorted content words, so wording variants share it.
+
+    A number, with its comparison sign and unit, is bound to the content word before it (``nivolumab 1 mg/kg`` gives
+    ``nivolumab1mg/kg``), so regimens that differ in which drug gets which dose do not share a key.
+    """
+    if text is None:
+        return ''
+    tokens = _LABEL_TOKEN.findall(_LABEL_TREATED.sub(' ', unicodedata.normalize('NFKC', text).casefold()))
+    words: set[str] = set()
+    last, i = '', 0
+    while i < len(tokens):
+        token = tokens[i]
+        sign = ''
+        if _LABEL_SIGN.fullmatch(token) and i + 1 < len(tokens) and _LABEL_NUMBER.match(tokens[i + 1]):
+            sign, i = token, i + 1
+            token = tokens[i]
+        if _LABEL_NUMBER.match(token):
+            unit = ''
+            while i + 1 < len(tokens) and tokens[i + 1] in _LABEL_UNITS:
+                unit, i = f'{unit}/{tokens[i + 1]}' if unit else tokens[i + 1], i + 1
+            words.add(f'{last}{sign}{token}{unit}')
+        elif token not in _LABEL_STOP_WORDS:
+            last = token[:-1] if len(token) > 3 and token.endswith('s') and not _LABEL_SIGN.fullmatch(token) else token
+            words.add(last)
+        i += 1
     return ' '.join(sorted(words))

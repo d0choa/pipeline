@@ -153,6 +153,7 @@ def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
         'frequencyWord': None,
         'frequencyPercent': None,
         'frequencyPrefix': None,
+        'severity': None,
         'patientPopulation': None,
         'treatmentDescription': None,
         'tableLocation': None,
@@ -181,6 +182,7 @@ def frame(rows: list[dict]) -> pl.DataFrame:
             'tableLocation': pl.String,
             'parentEvent': pl.String,
             'frequencyPrefix': pl.String,
+            'severity': pl.String,
         },
     )
 
@@ -313,6 +315,51 @@ def test_summary_frequency_by_population_excludes_comparator():
         frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription='Placebo')])
     ).row(0, named=True)
     assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+
+
+def test_population_excludes_subsets():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyPercent=5.0, severity='all grades'),
+            ctx('2', frequencyPercent=40.0, severity='grade ≥3'),
+        ])
+    ).row(0, named=True)
+    assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [('common', 5.0)]
+    assert row['frequencyCategory'] == 'common'
+
+
+@pytest.mark.parametrize('severity', ['All grades', 'any grade'])
+def test_population_keeps_all_grades(severity):
+    row = summary_frame(frame([ctx('1', frequencyPercent=12.0, severity=severity)])).row(0, named=True)
+    assert len(row['frequencyByPopulation']) == 1
+
+
+def test_serious_only_rate_gives_no_entry():
+    row = summary_frame(frame([ctx('1', 'Arrhythmia', frequencyPercent=3.0, severity='serious')])).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
+    assert row['frequencyCategory'] is None
+
+
+@pytest.mark.parametrize('treatment', ['SOCT', 'standard of care', 'comparator: chemotherapy alone'])
+def test_population_excludes_comparator_arms(treatment):
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription=treatment)])
+    ).row(0, named=True)
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+
+
+def test_population_keeps_combination_arm():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common', treatmentDescription='Combination with chemotherapy')])
+    ).row(0, named=True)
+    assert len(row['frequencyByPopulation']) == 1
+
+
+def test_population_excludes_patients_who_had_another_reaction():
+    row = summary_frame(
+        frame([ctx('1', frequencyWord='common', patientPopulation='patients who experienced CRS')])
+    ).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
 
 
 def test_summary_frequency_by_population_derives_from_highest_percent():
@@ -631,3 +678,153 @@ def test_layers_do_not_depend_on_the_order_of_the_inputs():
     for seed in (2, 3, 4):
         for a, b in zip(first, _shuffled_layers(seed), strict=True):
             assert a.equals(b)
+
+
+FOOTNOTE_PAGE = (
+    'Haemorrhages\nPetechiae, epistaxis\nª Haemorrhages includes contusion, haematoma,\n'
+    'haemorrhage intracranial and purpura.'
+)
+FOOTNOTE_QUOTE = 'haemorrhage intracranial and purpura.'
+
+
+def footnote(role: str, quote: str | None = None) -> dict:
+    return event('Purpura', quote, 'common') | {'role': role, 'parent_event': 'Haemorrhages'}
+
+
+def test_manifestation_without_quote_grounded_on_page():
+    contexts, dropped = layers([row('key-1-3', 1, [footnote('manifestation')])], [unit(text=FOOTNOTE_PAGE)])
+    assert dropped.height == 0
+    r = contexts.row(0, named=True)
+    assert r['evidenceQuote'] == FOOTNOTE_QUOTE and r['quoteFromPage'] is True
+
+
+def test_reaction_without_quote_stays_dropped():
+    contexts, dropped = layers([row('key-1-3', 1, [footnote('reaction')])], [unit(text=FOOTNOTE_PAGE)])
+    assert contexts.height == 0 and dropped['dropReason'].to_list() == ['no_quote']
+
+
+def test_quote_from_page_false_for_model_quotes():
+    model = event('Nausea', QUOTE_NAUSEA, 'common')
+    contexts, _ = layers([row('key-1-3', 1, [model])])
+    assert contexts['quoteFromPage'].to_list() == [False]
+
+    with_quote = footnote('manifestation', FOOTNOTE_QUOTE)
+    contexts, _ = layers(
+        [row('key-1-3', 1, [with_quote]), row('key-1-3', 2, [footnote('manifestation')])], [unit(text=FOOTNOTE_PAGE)]
+    )
+    assert contexts.height == 1 and contexts['quoteFromPage'].to_list() == [False]
+
+
+def _entries(contexts):
+    return summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation']
+
+
+def test_population_labels_fold():
+    entries = _entries([
+        ctx('1', frequencyWord='common', treatmentDescription='capecitabine in combination treatment', agreement=0.33),
+        ctx('2', frequencyWord='common', treatmentDescription='Capecitabine in combination therapy', agreement=0.67),
+    ])
+    assert [(e['treatmentDescription'], e['agreement']) for e in entries] == [
+        ('Capecitabine in combination therapy', 0.67)
+    ]
+
+
+def test_population_main_entry_folded():
+    entries = _entries([
+        ctx('1', frequencyWord='very common', frequencyPercent=12.0, agreement=0.33),
+        ctx(
+            '2',
+            frequencyWord='very common',
+            frequencyPercent=12.0,
+            treatmentDescription='capecitabine monotherapy',
+            agreement=0.67,
+        ),
+    ])
+    assert [(e['treatmentDescription'], e['agreement']) for e in entries] == [('capecitabine monotherapy', 0.67)]
+
+
+def test_population_main_entry_kept_when_values_differ():
+    entries = _entries([
+        ctx('1', frequencyWord='common', frequencyPercent=5.0, agreement=0.33),
+        ctx(
+            '2',
+            frequencyWord='very common',
+            frequencyPercent=12.0,
+            treatmentDescription='capecitabine monotherapy',
+            agreement=0.67,
+        ),
+    ])
+    assert len(entries) == 2
+
+
+def test_population_excludes_manifestation_among_patients_with_another_reaction():
+    quote = 'Pyrexia occurred in 99% among patients with CRS.'
+    entries = _entries([
+        ctx('1', frequencyPercent=5.0),
+        ctx('2', frequencyPercent=99.0, eventRole='manifestation', parentEvent='CRS', evidenceQuote=quote),
+    ])
+    assert [e['frequencyPercent'] for e in entries] == [5.0]
+
+
+@pytest.mark.parametrize('treatment', ['sildenafil compared to placebo', 'Benlysta plus standard of care'])
+def test_population_keeps_active_arm_against_placebo(treatment):
+    assert len(_entries([ctx('1', frequencyWord='common', treatmentDescription=treatment)])) == 1
+
+
+@pytest.mark.parametrize('treatment', ['comparator: chemotherapy alone', 'placebo', 'SOCT'])
+def test_population_drops_comparator_arm_by_prefix(treatment):
+    assert _entries([ctx('1', frequencyWord='common', treatmentDescription=treatment)]) == []
+
+
+@pytest.mark.parametrize(
+    'population',
+    [
+        'newly diagnosed multiple myeloma patients who had undergone ASCT',
+        'Sprycel-treated patients who had normal baseline levels',
+    ],
+)
+def test_population_keeps_patients_who_had_undergone_something(population):
+    assert len(_entries([ctx('1', frequencyWord='common', patientPopulation=population)])) == 1
+
+
+@pytest.mark.parametrize('severity', ['mostly mild or moderate', 'any severity', 'Overall', 'generally mild'])
+def test_population_keeps_overall_severity_wording(severity):
+    assert len(_entries([ctx('1', frequencyPercent=12.0, severity=severity)])) == 1
+
+
+def test_population_agreement_raised_by_folded_unlabelled_entry():
+    entries = _entries([
+        ctx('1', frequencyWord='very common', frequencyPercent=12.0, agreement=1.0),
+        ctx(
+            '2',
+            frequencyWord='very common',
+            frequencyPercent=12.0,
+            treatmentDescription='capecitabine monotherapy',
+            agreement=0.33,
+        ),
+    ])
+    assert [(e['treatmentDescription'], e['agreement']) for e in entries] == [('capecitabine monotherapy', 1.0)]
+
+
+def test_contexts_prefer_a_model_quote_to_a_page_quote():
+    model = footnote('manifestation', 'Haemorrhages includes purpura (model quote).')
+    page = (
+        'Haemorrhages\nPetechiae\nª Haemorrhages includes contusion, haematoma,\n'
+        'haemorrhage intracranial and purpura. Haemorrhages includes purpura (model quote).'
+    )
+    contexts, _ = layers(
+        [row('key-1-3', 1, [footnote('manifestation')]), row('key-1-3', 2, [model])], [unit(text=page)]
+    )
+    assert contexts.height == 1
+    assert contexts['evidenceQuote'].to_list() == ['Haemorrhages includes purpura (model quote).']
+    assert contexts['quoteFromPage'].to_list() == [False]
+
+
+def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', evidenceQuote='a page quote', quoteFromPage=True),
+            ctx('1', frequencyWord='common', evidenceQuote='z model quote', quoteFromPage=False),
+        ])
+    ).row(0, named=True)
+    assert row['evidenceQuote'] == 'z model quote'

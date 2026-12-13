@@ -249,3 +249,44 @@ evidence. v6 extracts each term a footnote lists as included in another ("X incl
 with no frequency of its own; stores a listing threshold ("≥ 1%", "≥ 20%") as a percentage with its `≥` prefix, as
 the gold and OnSIDES do; and sets `class_effect` only on paragraphs that name another product or the class and imply
 the event was not seen with this medicine. Plan 2c's budget rose from $15 to $22 for a sample rerun on v6.
+
+## D33 — Ground a footnote manifestation without a quote on its page
+
+2026-12-12 · David · 88% of the v6 sample's no-quote contexts (1,421 of 1,588) are manifestations with a parent,
+mostly long footnote lists where the model names the term and leaves the quote empty. A manifestation without a quote is
+now kept when its term and its parent are both named on the unit's page (or its context page): its quote is the first
+page line, or adjacent pair of lines, that names the term, and the context carries `quoteFromPage`. Reactions without a
+quote stay dropped. `logic_version` of `SIDE_EFFECTS_EMA` 4 → 5. A page line is a candidate only when every word of
+the term starts one of its words (a word under four letters must equal one), so `AST increased` is not found in `ALT
+increased` nor `Flu` in `Fluid retention`. A merged context shows the model's quote over a page quote, and the summary's
+quote choices prefer a model quote at equal agreement.
+
+## D34 — Population list without subsets and comparators; labels fold by their words
+
+2026-12-12 · David · `frequencyByPopulation` and the derived headline leave out rates that count a subset (a severity
+other than all grades, `any grade` and `all grades` being overall; a population of patients who experienced, developed
+or had another reaction or event, or `among` them) and comparator arms (placebo, comparator, SOC/SOCT, standard of care,
+best supportive care, vehicle). Entries whose population or treatment labels differ only in wording share one entry
+(`label_key`: sorted content words, stop words and a final plural `s` dropped), labelled as the most agreed context, with
+the maximum agreement. The entry with neither label folds into a labelled one with the same band and percentage; with a
+different value it stays.
+
+Refined the same day after the final review: a comparator is a treatment that *starts* with comparator, placebo,
+vehicle, SOC/SOCT, standard of care or best supportive care (so `sildenafil compared to placebo` and `Benlysta plus
+standard of care` are active arms). A manifestation whose quote reads `among patients with/who …` is a subset, whatever
+its population. `patients who had undergone/received/been/normal …` is no subset. The overall severities also include
+`any severity`, `all severities`, `overall`, `total` and a leading hedge (`mostly`, `generally`, `usually`,
+`predominantly`, `majority`). `label_key` binds each number, with its comparison sign and unit, to the content word
+before it (`nivolumab 1 mg/kg … ipilimumab 3 mg/kg` ≠ the swapped doses), and drops `treated` only in `treated with` and
+`-treated`.
+
+## D35 — Prompt v7: footnote quotes, sub-rows, including lists, split terms, comparator arms, subset rates
+
+2026-12-12 · David · v7 is v6 with the class-effect clause dropped from the other-product rule (the class-effect rule
+covers it) and six rules added: a footnote manifestation's quote is the grouped and the included term, never empty;
+a term indented under another, or listed after a colon, is its manifestation with its own row's frequency; terms a
+sentence lists as making up a reaction ("reports of X included A and B") are manifestations of X; a term joining two
+conditions with "and", "or" or "/" is two events with the same frequency and quote; an arm the medicine is compared
+against goes in a context whose treatment_description starts "comparator: " (`placebo_only` when the incidence was
+the same); a percentage counting only serious, severe, grade ≥ 3, fatal or prolonged cases sets severity, and one
+among patients with another reaction makes the event a manifestation of that reaction.

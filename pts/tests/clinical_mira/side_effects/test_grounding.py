@@ -1,4 +1,4 @@
-from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise
+from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise, quote_from_page
 
 PAGE = 'Adverse reactions. Very common: nausea, vomiting, diarrhoea. Common: dizziness'
 
@@ -187,3 +187,73 @@ def test_ground_known_abbreviation():
     assert ground('Cytokine release syndrome', quote, YESCARTA_P14) == (None, False)
     assert ground('Cytokine Release Syndrome', quote, YESCARTA_P14) == (None, False)
     assert ground('Cerebral oedema', quote, YESCARTA_P14) == ('event_not_in_quote', False)
+
+
+FOOTNOTE_PAGE = (
+    'Haemorrhages\nPetechiae, epistaxis\nª Haemorrhages includes contusion, haematoma,\n'
+    'haemorrhage intracranial and purpura.'
+)
+
+
+def test_quote_from_page_finds_footnote_line():
+    assert quote_from_page('Purpura', 'Haemorrhages', FOOTNOTE_PAGE) == ('haemorrhage intracranial and purpura.', False)
+
+
+def test_quote_from_page_from_context_page():
+    assert quote_from_page('Purpura', 'Haemorrhages', 'Unrelated text.', context_text=FOOTNOTE_PAGE) == (
+        'haemorrhage intracranial and purpura.',
+        True,
+    )
+
+
+def test_page_quote_needs_parent_on_page():
+    assert quote_from_page('Purpura', 'Thrombocytopenia', FOOTNOTE_PAGE) is None
+
+
+def test_quote_from_page_none_when_term_absent():
+    assert quote_from_page('Ecchymosis', 'Haemorrhages', FOOTNOTE_PAGE) is None
+
+
+def test_quote_from_page_cuts_a_long_line_at_sentences():
+    table = ' '.join(f'Row{i} Common Infusion related reaction' for i in range(25))
+    footnote = 'g. Encephalopathy includes agraphia, aphasia, confusional state, stupor, toxic encephalopathy h.'
+    text = f'{table} {footnote} Tremor includes tremor, head titubation'
+    assert '\n' not in text and len(text) > 700
+    found = quote_from_page('stupor', 'Encephalopathy', text)
+    assert found is not None
+    quote, from_context = found
+    assert 'Encephalopathy includes' in quote and 'stupor' in quote and len(quote) <= 600
+    assert not from_context
+
+
+def test_quote_from_page_prefers_segment_naming_parent():
+    text = 'Stupor was seen in some patients.\nHaemorrhages includes stupor and purpura.'
+    assert quote_from_page('Stupor', 'Haemorrhages', text) == ('Haemorrhages includes stupor and purpura.', False)
+
+
+def test_quote_from_page_joins_adjacent_segments():
+    text = 'Haemorrhages includes contusion,\nhaematoma and purpura.'
+    assert quote_from_page('Contusion haematoma', 'Haemorrhages', text) == (
+        'Haemorrhages includes contusion, haematoma and purpura.',
+        False,
+    )
+
+
+def test_quote_from_page_searches_alt_text():
+    found = quote_from_page('Purpura', 'Haemorrhages', 'Unrelated.', alt_text=FOOTNOTE_PAGE)
+    assert found == ('haemorrhage intracranial and purpura.', False)
+
+
+def test_quote_from_page_needs_every_word_of_the_term():
+    assert quote_from_page('AST increased', 'Hepatotoxicity', 'Hepatotoxicity includes ALT increased.') is None
+    assert quote_from_page('Flu', 'Reactions', 'Reactions include Fluid retention.') is None
+    assert quote_from_page('Hives', 'Reactions', 'Reactions include Archives of data.') is None
+
+
+def test_ground_dotted_v7_quote():
+    assert ground('Purpura', 'Haemorrhages includes ... purpura', FOOTNOTE_PAGE) == (None, False)
+
+
+def test_quote_from_page_finds_plural_term():
+    found = quote_from_page('Contusions', 'Haemorrhages', 'Haemorrhages includes contusion and purpura.')
+    assert found == ('Haemorrhages includes contusion and purpura.', False)

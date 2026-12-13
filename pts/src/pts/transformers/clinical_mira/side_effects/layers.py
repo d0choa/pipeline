@@ -2,8 +2,8 @@
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.grounding import ground
-from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
+from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page
+from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key, label_key
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 BANDS = ('very common', 'common', 'uncommon', 'rare', 'very rare', 'not known')
@@ -67,13 +67,20 @@ _CONTEXT_COLUMNS = [
     ),
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
-    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys'),
+    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage'),
 ]
+_SUMMARY_ORDER = [c for c in _CONTEXT_COLUMNS if c != 'quoteFromPage']
+_SUMMARY_ORDER.insert(_SUMMARY_ORDER.index('evidenceQuote'), 'quoteFromPage')  # a model quote ahead of a page quote
 _DROPPED_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
     *('documentUrl', 'documentDate'),
 ]
-_GROUNDING = pl.Struct({'dropReason': pl.String, 'contextOnly': pl.Boolean})
+_GROUNDING = pl.Struct({
+    'dropReason': pl.String,
+    'contextOnly': pl.Boolean,
+    'quoteFromPage': pl.Boolean,
+    'pageQuote': pl.String,
+})
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
 
 
@@ -130,7 +137,19 @@ def _ground(row: dict) -> dict:
         context_text=row['context_text'] or '',
         term_canonical=row['termCanonical'],
     )
-    return {'dropReason': reason, 'contextOnly': context_only}
+    from_page, page_quote = False, None
+    if reason == 'no_quote' and row['eventRole'] == 'manifestation' and row['parentEvent']:
+        found = quote_from_page(
+            row['adverseEvent'],
+            row['parentEvent'],
+            row['page_text'],
+            alt_text=row['page_text_alt'] or '',
+            context_text=row['context_text'] or '',
+            term_canonical=row['termCanonical'],
+        )
+        if found:
+            (page_quote, context_only), reason, from_page = found, None, True
+    return {'dropReason': reason, 'contextOnly': context_only, 'quoteFromPage': from_page, 'pageQuote': page_quote}
 
 
 def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
@@ -158,28 +177,44 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         .with_columns(
             pl.col('frequencyPercent').str.replace(',', '.').cast(pl.Float64, strict=False),
             pl.col('eventRole').fill_null('reaction'),  # a record of a prompt before v4 has no role
+        )
+        .with_columns(
             pl
-            .struct('adverseEvent', 'evidenceQuote', 'termCanonical', 'page_text', 'page_text_alt', 'context_text')
+            .struct(
+                *('adverseEvent', 'evidenceQuote', 'termCanonical', 'eventRole', 'parentEvent'),
+                *('page_text', 'page_text_alt', 'context_text'),
+            )
             .map_elements(_ground, return_dtype=_GROUNDING, skip_nulls=False)
             .alias('grounding'),
         )
         .unnest('grounding')
+        .with_columns(pl.coalesce('pageQuote', 'evidenceQuote').alias('evidenceQuote'))
         .with_columns(
             page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
         )
-        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly')
+        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly', 'pageQuote')
         .join(document, on='emaProductNumber', how='left', maintain_order='left')
     )
 
 
+def grounded_frames(
+    extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame, runs: int = RUNS
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The contexts (see :py:func:`contexts_frame`) and the dropped contexts (see :py:func:`dropped_frame`).
+
+    Grounds the extractions once, where calling the two functions grounds them twice.
+    """
+    grounded = _grounded(extractions, units, manifest)
+    return _contexts_from(grounded, runs), _dropped_from(grounded)
+
+
 def dropped_frame(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
     """The contexts whose quote did not ground their event, one row per run, with the failed quote and the reason."""
-    return (
-        _grounded(extractions, units, manifest)
-        .filter(pl.col('dropReason').is_not_null())
-        .select(_DROPPED_COLUMNS)
-        .sort(_DROPPED_COLUMNS)
-    )
+    return _dropped_from(_grounded(extractions, units, manifest))
+
+
+def _dropped_from(grounded: pl.DataFrame) -> pl.DataFrame:
+    return grounded.filter(pl.col('dropReason').is_not_null()).select(_DROPPED_COLUMNS).sort(_DROPPED_COLUMNS)
 
 
 def contexts_frame(
@@ -192,7 +227,10 @@ def contexts_frame(
     ``eventAgreement`` is the share naming the event on the product, whatever its context. Runs without output count as
     disagreeing.
     """
-    grounded_all = _grounded(extractions, units, manifest)
+    return _contexts_from(_grounded(extractions, units, manifest), runs)
+
+
+def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
     grounded_columns = ['run', 'unit_key', *[c for c in grounded_all.columns if c not in ('run', 'unit_key')]]
     grounded = (
         grounded_all
@@ -238,6 +276,8 @@ def contexts_frame(
             'unitKeys',
             'eventRole',
             'parentEvent',
+            'quoteFromPage',
+            'evidenceQuote',
         }
     ]
     return (
@@ -248,9 +288,12 @@ def contexts_frame(
             pl.col('unit_key').unique().sort().alias('unitKeys'),
             pl.col('adverseEvent').mode().sort().first(),
             *first,
+            # the model's quote over a page quote, so a context shows a page quote only when every run has one
+            pl.col('evidenceQuote').sort_by('quoteFromPage', maintain_order=True).drop_nulls().first(),
             # role and parent from one run, so a context never pairs one run's role with another's parent
             pl.struct('eventRole', 'parentEvent').first().alias('role'),
             pl.col('eventAgreement').first(),
+            pl.col('quoteFromPage').all(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
         )
         .unnest('role')
@@ -331,17 +374,60 @@ def _weighted_rank(frame: pl.DataFrame, keys: list[str], name: str) -> pl.DataFr
     )
 
 
-def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
-    """One list of frequency entries per product and event, one entry per population and treatment."""
-    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'treatmentKey']
-    treatment = pl.col('treatmentDescription').str.to_lowercase()
-    contexts = observed.filter(
-        ~(treatment.str.contains('placebo') | treatment.str.contains('comparator')).fill_null(False)
-    ).with_columns(
-        populationKey=pl.col('patientPopulation').str.to_lowercase(),
-        treatmentKey=treatment,
-        derivedRank=_percent_rank(pl.col('belowPercent')),
+def _comparator() -> pl.Expr:
+    """True when the context's treatment is a comparator arm."""
+    pattern = r'^\s*(comparator\b|placebo\b|vehicle\b|soct?\b|standard of care|best supportive care)'
+    return pl.col('treatmentDescription').str.strip_chars().str.to_lowercase().str.contains(pattern).fill_null(False)
+
+
+def _subset() -> pl.Expr:
+    """True when the context's rate counts a subset: a severity beyond all grades, or patients with another event.
+
+    A manifestation quoted as a rate ``among patients with`` another reaction is a subset too, whatever its population.
+    """
+    severity = pl.col('severity').str.strip_chars().str.to_lowercase()
+    population = pl.col('patientPopulation').str.strip_chars().str.to_lowercase()
+    quote = pl.col('evidenceQuote').str.to_lowercase()
+    overall = (
+        r'^((all|any)( grades?)?|any severity|all severities|overall|total)$'
+        r'|^(mostly|generally|usually|predominantly|majority)\b'
     )
+    pattern = r'\b(who|that) (experienced|developed|had)\b|\bamong\b|\bwith (a|an) [\w -]*\b(reaction|event)s?\b'
+    ordinary = r'\bhad (undergone|received|been|normal)\b'  # no look-around in the regex engine
+    among = (pl.col('eventRole') == 'manifestation') & quote.str.contains(
+        r'\bamong (patients|those|subjects) (with|who)\b'
+    )
+    return (
+        (severity.is_not_null() & ~severity.str.contains(overall))
+        | (population.str.contains(pattern) & ~population.str.contains(ordinary)).fill_null(False)
+        | among.fill_null(False)
+    )
+
+
+def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
+    """One list of frequency entries per product and event, one entry per population and treatment.
+
+    Labels that differ only in wording share an entry (see :py:func:`label_key`), labelled as its most agreed context.
+    The entry with neither label folds into a labelled one with the same band and percentage.
+    """
+    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'treatmentKey']
+    value = ['emaProductNumber', 'eventKey', 'frequencyCategory', 'frequencyPercent']
+    contexts = (
+        observed
+        .filter(~_subset() & ~_comparator())
+        .with_columns(
+            populationKey=pl.col('patientPopulation').map_elements(label_key, return_dtype=pl.String),
+            treatmentKey=pl.col('treatmentDescription').map_elements(label_key, return_dtype=pl.String),
+            derivedRank=_percent_rank(pl.col('belowPercent')),
+        )
+        .sort(
+            ['agreement', 'patientPopulation', 'treatmentDescription'],
+            descending=[True, False, False],
+            nulls_last=True,
+            maintain_order=True,
+        )
+    )
+    unlabelled = pl.col('patientPopulation').is_null() & pl.col('treatmentDescription').is_null()
     return (
         contexts
         .group_by(keys, maintain_order=True)
@@ -363,10 +449,19 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
                 dict(enumerate(BANDS)), default=None, return_dtype=pl.String
             )
         )
+        .with_columns(
+            folded=unlabelled & (~unlabelled).any().over(value),
+            bareAgreement=pl.col('agreement').filter(unlabelled).max().over(value),
+        )
+        .filter(~pl.col('folded'))
+        .with_columns(
+            agreement=pl.when(unlabelled).then('agreement').otherwise(pl.max_horizontal('agreement', 'bareAgreement'))
+        )
         .sort(
             ['agreement', 'rank', 'patientPopulation', 'treatmentDescription'],
             descending=[True, False, False, False],
             nulls_last=True,
+            maintain_order=True,
         )
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
@@ -407,11 +502,12 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
 
     Only the pages where the event is observed by agreement count (see :py:func:`_observed_pages`).
     ``frequencyCategory`` is the band with the largest maximum ``agreement`` among the stated frequency words of the
-    main contexts (no population and no comparator), else among all contexts' words, ties to the higher band and
-    ``not known`` only when no other band is stated;
+    main contexts (no population, no treatment, not a subset), else among all contexts' words, ties to the higher band
+    and ``not known`` only when no other band is stated;
     ``not known`` when every context is post-marketing without a percentage; else derived from the highest percentage
-    of the contexts without a comparator (a ``<`` or ``≤`` percentage derives the band just below it).
-    ``frequencyByPopulation`` lists one frequency per population and treatment, comparators aside, most agreed first.
+    of the contexts without a treatment that are not a subset (a ``<`` or ``≤`` percentage derives the band just below
+    it). ``frequencyByPopulation`` lists one frequency per population and treatment, subset rates (a severity other than
+    all grades, patients with another event) and comparator arms aside, most agreed first.
     ``frequencyCategorySource`` is ``stated`` or ``derived``. ``categoryVariesBySmpc`` flags SmPCs of the product
     stating different bands, ``categoryVariesByPopulation`` more than one stated band overall, ``not known`` aside.
     ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
@@ -420,7 +516,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     specific role of the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the
     role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
-    no_comparator = pl.col('treatmentDescription').is_null()
+    no_treatment = pl.col('treatmentDescription').is_null()
     observed = (
         _observed_pages(contexts)
         .with_columns(
@@ -429,10 +525,10 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))
             .then(pl.col('frequencyPercent') * _BELOW)
             .otherwise(pl.col('frequencyPercent')),
-            main=no_comparator & pl.col('patientPopulation').is_null(),
+            main=no_treatment & pl.col('patientPopulation').is_null() & ~_subset(),
         )
-        .with_columns(derivable=pl.when(no_comparator).then(pl.col('belowPercent')))
-        .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
+        .with_columns(derivable=pl.when(no_treatment & ~_subset()).then(pl.col('belowPercent')))
+        .sort([c for c in _SUMMARY_ORDER if c in contexts.columns], nulls_last=True)
         .sort('agreement', descending=True, maintain_order=True)
     )
     keys = ['emaProductNumber', 'eventKey']

@@ -1,10 +1,12 @@
 """Check that an extracted side effect is backed by its quote and the quote by the page text."""
 
+import itertools
 import re
 import unicodedata
 
 from pts.transformers.clinical_mira.side_effects.terms import ABBREVIATIONS, display_term, event_key
 
+MAX_PAGE_QUOTE = 600  # longest passage of a page taken as a quote
 MIN_WORD = 4  # event words shorter than this are ignored when matching word by word
 DEFINITION = re.compile(r'([A-Za-z][A-Za-z -]{3,80}?)\s*\(([A-Z][A-Za-z0-9-]{1,7})\)')
 QUOTES = str.maketrans({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'})
@@ -128,3 +130,64 @@ def ground(
     if _named_by_known_abbreviation(event, quote):
         return None, context_only
     return 'event_not_in_quote', context_only
+
+
+def _candidates(text: str) -> list[str]:
+    """Every segment of the text, then every pair of adjacent segments joined by a space, up to ``MAX_PAGE_QUOTE``.
+
+    A segment ends at a newline or after a ``.`` or ``;`` followed by whitespace, keeping the punctuation.
+    """
+    segments = [part.strip() for part in re.split(r'(?<=[.;])\s+|\n', text) if part.strip()]
+    segments = [f for f in segments if len(f) <= MAX_PAGE_QUOTE]
+    pairs = (f'{a} {b}' for a, b in itertools.pairwise(segments))
+    return [*segments, *(p for p in pairs if len(p) <= MAX_PAGE_QUOTE)]
+
+
+def _words_start(term: str, candidate_words: set[str]) -> bool:
+    """Whether every word of the term, stemmed, starts a candidate word; a word under four letters must equal one."""
+    words = re.findall(r'\w+', normalise(display_term(term)))
+    return bool(words) and all(
+        w in candidate_words if len(w) < MIN_WORD else any(c.startswith(_stem(w)) for c in candidate_words)
+        for w in words
+    )
+
+
+def quote_from_page(
+    event: str,
+    parent: str,
+    page_text: str,
+    *,
+    alt_text: str = '',
+    context_text: str = '',
+    term_canonical: str | None = None,
+) -> tuple[str, bool] | None:
+    """Find a short passage of the page that names a manifestation the model gave no quote for.
+
+    Searches ``page_text``, then ``alt_text``, then ``context_text``, each only when the parent is named on that same
+    text (every long word of it, stemmed, begins a word of the text). On each, the quote is the first segment, or else
+    pair of adjacent segments, that :py:func:`ground` accepts as naming the event; one that also names the parent wins
+    over one that names the event only. A passage is a candidate only when every word of the event (or of
+    ``term_canonical``) starts one of its words, a word under four letters being one of them.
+
+    Returns:
+        The quote and whether it came from ``context_text``, or None when no passage names the event.
+    """
+    terms = [t for t in (event, term_canonical) if t]
+    for text in (page_text, alt_text, context_text):
+        if not text or not _stems_in_quote(parent, re.findall(r'\w+', normalise(text))):
+            continue
+        accepted = []
+        for candidate in _candidates(text):
+            words = set(re.findall(r'\w+', normalise(candidate)))
+            if not any(_words_start(term, words) for term in terms):
+                continue
+            reason, context_only = ground(
+                event, candidate, page_text, alt_text=alt_text, context_text=context_text, term_canonical=term_canonical
+            )
+            if reason is None:
+                if _stems_in_quote(parent, list(words)):
+                    return candidate, context_only
+                accepted.append((candidate, context_only))
+        if accepted:
+            return accepted[0]
+    return None

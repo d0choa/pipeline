@@ -69,3 +69,17 @@ extracted under v4 for $0.10). v6 cost $4.02; `work/side-effects/onsides/2026-12
 v6 adds 2.6 points of concept recall at the same precision: OnSIDES annotates the terms footnotes list as included
 (Afinitor 86 → 101 found, Actraphane 31 → 42). Many footnote lists are still lost to grounding (no quote), so this is
 not the ceiling (`2026-12-12-sample-rerun-2c.md`).
+
+## Prompt v7 on the plan 2d code (2026-12-13)
+
+Same 136 labels; v7 cost $4.62. `work/side-effects/onsides/2026-12-12-2d-extract_{v6,v7}/`.
+
+| Clean set, recall / precision | v6 (plan 2c code) | v6 (plan 2d code) | v7 |
+| --- | --- | --- | --- |
+| union, string | 0.83 / 0.82 | 0.84 / 0.82 | **0.85 / 0.82** |
+| union, concept | 0.85 / 0.84 | 0.85 / 0.84 | **0.87 / 0.85** |
+| union reactions only, concept | 0.76 / 0.86 | 0.76 / 0.86 | 0.77 / 0.87 |
+| majority, concept | 0.76 / 0.88 | 0.76 / 0.88 | **0.82 / 0.88** |
+
+Page quotes for footnote manifestations (D33) add 0.7 points of concept recall to the stored v6 extractions at no
+cost; v7 adds 1.2 more and 5.7 points of majority recall at the same precision.

@@ -74,3 +74,23 @@ adrenal suppression. v6 (D32) keeps the footnote rule, stores thresholds again a
 product or the class named for a class effect: percent recall is back to 0.87, reactions-only precision holds at 0.89.
 Union precision stays lower by the footnote terms the gold leaves out; OnSIDES, which annotates them, gains recall
 (`2026-12-11-onsides-benchmark.md`). Still lost on Agamree: "asymptomatic adrenal suppression".
+
+## Prompt v7 on the plan 2d code (2026-12-13)
+
+Plan 2d (`plans/2026-12-12-plan-2d-last-fixes-before-full-run.md`): page quotes for footnote manifestations, a
+cleaner population list, prompt v7 (D35). v6 rescored on the same code from the store; v7 cost $0.67.
+`work/side-effects/parity/2026-12-13-2d-final-extract_{v6,v7}/`.
+
+| Arm | v6 | v7 |
+| --- | --- | --- |
+| union, events | 0.85 / 0.81 | 0.83 / 0.78 |
+| union, category | 0.91 / 0.88 | 0.88 / 0.84 |
+| union, percent | 0.87 / 0.91 | 0.87 / 0.88 |
+| union reactions only, events | 0.80 / 0.89 | 0.79 / 0.88 |
+| majority, percent | 0.61 / 0.93 | **0.69 / 0.93** |
+
+v7 is within the stop rule (2 points on union events recall, reactions-only precision and percent recall). The
+precision fall is one label: WC500107728 (Eliquis, apixaban) goes from 26 to 54 false positives because v7 splits its
+"Haemorrhage (including haematoma, and vaginal and urethral haemorrhage)" rows into the grouped term and tagged
+manifestations, while the gold keeps the whole parenthesised string. Runs agree more: majority percent recall rises 8
+points. The layer changes alone leave the gold unchanged (v6 scores identical on the plan 2c and 2d code).
