@@ -227,6 +227,7 @@ def _efo(terms: pl.Series, matches: dict[str, str | None]) -> dict[str, float | 
 
 
 def _judge(summary: pl.DataFrame, metadata: dict[str, Any] | None) -> dict[str, Any]:
+    """The judge section; ``summary`` includes the rejected rows, which are judged ``no``."""
     result: dict[str, Any] = weighted_precision(summary)
     verdicts = summary.filter(pl.col('judgeVerdict').is_not_null())['judgeVerdict'].value_counts()
     result['verdicts'] = dict(verdicts.iter_rows())
@@ -245,7 +246,10 @@ def section(
     matches: dict[str, str | None] | None,
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The report of the ``products`` among ``tables`` (``summary``, ``contexts``, ``dropped``, ``products``)."""
+    """The report of the ``products`` among ``tables`` (``summary``, ``contexts``, ``dropped``, ``products``).
+
+    A ``rejected`` table joins ``summary`` for the judge section only.
+    """
     pick = {k: v.filter(pl.col('emaProductNumber').is_in(products)) for k, v in tables.items()}
     summary, contexts, dropped, prods = pick['summary'], pick['contexts'], pick['dropped'], pick['products']
     extracted = prods.filter(pl.col('status') == 'extracted')
@@ -271,7 +275,7 @@ def section(
         },
         'fill_rates': {'contexts': _fill(contexts, CONTEXT_FILL), 'summary': _fill(summary, SUMMARY_FILL)},
         'assertions': dict(contexts['assertion'].value_counts().iter_rows()),
-        'judge': _judge(summary, metadata),
+        'judge': _judge(pl.concat([summary, pick['rejected']]) if 'rejected' in pick else summary, metadata),
         'efo': None,
     }
     if recall is None:
@@ -349,6 +353,9 @@ def evaluate(
         t: _read_frame(_join(snapshot_dir, t, 'data.parquet'), config)
         for t in ('summary', 'contexts', 'dropped', 'products')
     }
+    rejected = _read_optional(_join(snapshot_dir, 'rejected', 'data.parquet'), config)
+    if rejected is not None:
+        tables['rejected'] = rejected
     metadata = None
     for candidate in (_join(snapshot_dir, 'summary', 'metadata.json'), _join(snapshot_dir, 'metadata.json')):
         try:

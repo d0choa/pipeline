@@ -3,8 +3,8 @@
 Each downloaded product's PDF is cut into page units, and every unit is extracted ``runs`` times through the record
 store, so a rerun computes only what the store lacks. The extractions become grounded contexts, dropped contexts and
 a per-product summary; the summary rows the runs disagree on, and a sample of the rest, are judged. The snapshot is
-four write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``, ``contexts`` and, last,
-``summary``, so a published summary means a complete snapshot.
+five write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``, ``contexts``, ``rejected`` (the
+summary rows the judge answered ``no`` to) and, last, ``summary``, so a published summary means a complete snapshot.
 """
 
 from __future__ import annotations
@@ -435,6 +435,8 @@ def stage_side_effects(
         how='left',
         maintain_order='left',
     ).drop('eventKey')
+    rejected = summary.filter(pl.col('judgeVerdict') == 'no')
+    summary = summary.filter(pl.col('judgeVerdict').is_null() | (pl.col('judgeVerdict') != 'no'))
     products = _products(manifest, units, extractions, pdf_errors)
 
     statuses = products['status'].value_counts()
@@ -446,6 +448,7 @@ def stage_side_effects(
         'contexts': contexts.height,
         'dropped': dropped.height,
         'summary': summary.height,
+        'rejected': rejected.height,
         'judged': judged.height,
         'retried': retried,
         'halved': halved,
@@ -459,7 +462,13 @@ def stage_side_effects(
     metadata = {**metadata, 'counts': counts, 'judge': judge_counts}
     uri = f'{destination.rstrip("/")}/{tag}'
     published = False
-    for table, frame in (('products', products), ('dropped', dropped), ('contexts', contexts), ('summary', summary)):
+    for table, frame in (
+        ('products', products),
+        ('dropped', dropped),
+        ('contexts', contexts),
+        ('rejected', rejected),
+        ('summary', summary),
+    ):
         published = publish_snapshot(frame, f'{uri}/{table}', {**metadata, 'table': table}, config)
 
     return {'tag': tag, **counts, 'to_compute': pending, 'published': published}

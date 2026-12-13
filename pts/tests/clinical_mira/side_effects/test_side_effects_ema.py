@@ -19,7 +19,7 @@ from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA, SIDE
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
 FIXTURES = Path(__file__).parent / 'fixtures'
-TABLES = ('summary', 'contexts', 'dropped', 'products')
+TABLES = ('summary', 'rejected', 'contexts', 'dropped', 'products')
 TEST_PARAMS = {**SIDE_EFFECTS_EMA.params, 'judge_sample_share': 1.0}
 EXTRACTION = {
     'adverse_events': [
@@ -37,7 +37,7 @@ class FakeBatches:
     """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``.
 
     Extraction batches from the ``errored_from``-th on fail with a transient error. A record text in ``capped`` stops
-    at ``max_tokens``; one in ``by_text`` gets its own extraction.
+    at ``max_tokens``; one in ``by_text`` gets its own extraction. The first ``judge_no`` judge questions get ``no``.
     """
 
     def __init__(
@@ -47,7 +47,9 @@ class FakeBatches:
         errored_from: int | None = None,
         capped: set[str] | None = None,
         by_text: dict[str, dict] | None = None,
+        judge_no: int = 0,
     ) -> None:
+        self.judge_no = judge_no
         self.created: list[list[dict]] = []
         self.extraction = extraction
         self.by_extraction_batch = by_extraction_batch or {}
@@ -76,13 +78,18 @@ class FakeBatches:
             extraction = self.by_extraction_batch.get(order, extraction)
             errored = self.errored_from is not None and order >= self.errored_from
         for request in requests:
+            if judging and self.judge_no > 0:
+                self.judge_no -= 1
+                verdict = 'no'
+            else:
+                verdict = 'yes'
             if errored:
                 error = SimpleNamespace(type='error', error=SimpleNamespace(type='overloaded_error'))
                 result = SimpleNamespace(type='errored', error=error)
                 yield SimpleNamespace(custom_id=request['custom_id'], result=result)
                 continue
             answer = (
-                {'verdict': 'yes', 'reason': 'Stated.'}
+                {'verdict': verdict, 'reason': 'Stated.'}
                 if judging
                 else self.by_text.get(request['custom_id'], extraction)
             )
@@ -197,6 +204,8 @@ def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
     assert set(summary['emaProductNumber']) == {'EMEA/H/C/000001', 'EMEA/H/C/000002'}
     assert summary['adverseEvent'].unique().to_list() == ['headache']
     assert summary['judgeVerdict'].to_list() == ['yes'] * summary.height
+    assert frames['rejected'].height == 0
+    assert frames['rejected'].schema == summary.schema
     assert summary['documentUrl'].str.starts_with('https://www.ema.europa.eu/').all()
     for column in ('emaProductNumber', 'smpcId', 'documentUrl', 'documentDate', 'page', 'evidenceQuote', 'unitKeys'):
         assert column in frames['contexts'].columns
@@ -552,3 +561,19 @@ def test_half_retries_count_towards_max_compute(tmp_path: Path) -> None:
     with pytest.raises(ComputeTooLarge, match='max_compute 6'):
         _stage_capped(tmp_path, batches, max_compute=6)
     assert not (tmp_path / 'side_effects').exists()
+
+
+def test_judged_no_rows_rejected(tmp_path: Path) -> None:
+    stats = _stage(tmp_path, FakeBatches(judge_no=1))
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    rejected = pl.read_parquet(root / 'rejected' / 'data.parquet')
+    assert rejected['judgeVerdict'].to_list() == ['no']
+    assert 'no' not in summary['judgeVerdict'].to_list()
+    assert rejected.schema == summary.schema
+    assert stats['rejected'] == 1
+    assert stats['summary'] == summary.height
+    counts = json.loads((root / 'rejected' / 'metadata.json').read_text())['counts']
+    assert counts['rejected'] == 1
+    assert counts['summary'] == summary.height

@@ -315,3 +315,11 @@ event on the same product, SmPC and page whose vote is not observed. Afstyla's c
 drops it, yet each symptom (Angioedema, Wheezing) is `observed` and `class_effect` at 0.33 and the tie went to observed.
 The symptoms now follow the parent. A parent that is not an event on the page (named only on the previous page) leaves its
 symptoms with today's vote.
+
+## D39 — Rows the judge rejects go to a rejected table
+
+2026-12-13 · David · The summary kept the rows the judge answered `no` to: Afstyla's 15 rows, Ziextenzo "serious adverse
+reactions", Pavblu "Arterial thromboembolic events". They now go to a fifth snapshot table, `rejected`, with the summary's
+schema and judge columns, and `summary` keeps every other row. `counts['rejected']` counts them and `counts['summary']`
+counts the split summary. `evaluate.py` concatenates `rejected` to `summary` for the judge section only, so judged
+precision still counts the `no` verdicts; a snapshot without `rejected` reads as before.

@@ -260,3 +260,38 @@ def test_evaluate_parity_snapshot(tmp_path: Path) -> None:
     (tmp_path / 'recall').mkdir()
     report = evaluate(snapshot, manifest, tmp_path / 'recall', tmp_path / 'out', efo_path=None, work=None)
     assert report['sections']['overall']['products']['extracted'] == len(products)
+
+
+def _judged(n: int, verdict: str) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            'emaProductNumber': ['P1'] * n,
+            'agreement': [1.0] * n,
+            'judgeReason': ['sample'] * n,
+            'judgeVerdict': [verdict] * n,
+            'judgeError': [None] * n,
+        },
+        schema={
+            'emaProductNumber': pl.String,
+            'agreement': pl.Float64,
+            'judgeReason': pl.String,
+            'judgeVerdict': pl.String,
+            'judgeError': pl.String,
+        },
+    )
+
+
+def _sample_precision(tmp_path: Path, rejected: pl.DataFrame | None) -> float:
+    snapshot, manifest = _synthetic(tmp_path)
+    _judged(9, 'yes').write_parquet(snapshot / 'summary' / 'data.parquet')
+    if rejected is not None:
+        (snapshot / 'rejected').mkdir()
+        rejected.write_parquet(snapshot / 'rejected' / 'data.parquet')
+    (tmp_path / 'recall').mkdir()
+    report = evaluate(snapshot, manifest, tmp_path / 'recall', tmp_path / 'out', efo_path=None, work=None)
+    return report['sections']['a']['judge']['sample_precision']
+
+
+def test_rejected_rows_counted_in_precision(tmp_path: Path) -> None:
+    assert _sample_precision(tmp_path / 'with', _judged(1, 'no')) == pytest.approx(0.9)
+    assert _sample_precision(tmp_path / 'without', None) == pytest.approx(1.0)
