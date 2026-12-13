@@ -104,6 +104,11 @@ def test_label_key_folds_wording(a, b):
         ('patients <65 years', 'patients >65 years'),
         ('patients ≥65 years', 'patients <65 years'),
         ('0.5 mg/kg', '5.0 mg/kg'),
+        (
+            'nivolumab 1 mg/kg in combination with ipilimumab 3 mg/kg',
+            'nivolumab 3 mg/kg in combination with ipilimumab 1 mg/kg',
+        ),
+        ('patients with brain metastases', 'patients with treated brain metastases'),
     ],
 )
 def test_label_key_keeps_distinct_labels(a, b):
