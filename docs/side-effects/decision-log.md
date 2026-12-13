@@ -305,13 +305,17 @@ attempts, and the extraction revision is unchanged, so stored records stay valid
 an earlier run stored is halved too: the record store reports the latest stored error of a text it no longer computes, so
 a rerun, and the plan 2d records, are not read as a plain `failed`.
 
-## D37 — The summary role is the one with the largest summed agreement
+## D37 — The summary role is the one with the largest single-context agreement
 
-2026-12-13 · David · The summary's `eventRole` is the role whose observed contexts sum the largest `agreement` for the
-product and event, ties to the more specific role (reaction, manifestation, grouping). Taking the most specific role of
-any context let one reaction context beat many manifestation contexts (Brukinsa Contusion: 13 manifestation contexts, 2
-reaction contexts). `parentEvent` is unchanged: the commonest parent of the manifestation contexts, set only when the
-role is `manifestation`. `logic_version` of the EMA side effects output goes 5 → 6.
+2026-12-13 · David · The summary's `eventRole` is the role whose observed contexts reach the largest single `agreement`
+for the product and event, ties to the more specific role (reaction, manifestation, grouping). Taking the most specific
+role of any context let one reaction context beat many manifestation contexts (Brukinsa Contusion: 13 manifestation
+contexts, 2 reaction contexts). Summing the agreement of a role's contexts fixed that but let repeated prose outvote a
+single table row: Tecartus (EMEA/H/C/005102) Hypotension, Hypoxia, Pyrexia and Tachycardias are Table 1 reactions and
+each also appears twice in CRS prose as a manifestation of "Cytokine release syndrome", so all four were demoted. The max
+counts a role once however many contexts repeat it. `parentEvent` is unchanged: the commonest parent of the manifestation
+contexts, set only when the role is `manifestation`. `logic_version` of the EMA side effects output goes 5 → 6 and stays 6:
+no v6 snapshot was used for anything but the sample check.
 
 ## D38 — A manifestation follows its parent's page vote
 

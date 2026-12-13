@@ -455,7 +455,7 @@ def _role_of(rows: list[dict]) -> dict:
     return summary_frame(frame(rows)).row(0, named=True)
 
 
-def test_role_by_summed_agreement():
+def test_role_by_largest_agreement():
     manifestation = {'eventRole': 'manifestation', 'parentEvent': 'Bruising'}
     row = _role_of([
         ctx('1', 'Contusion', **manifestation),
@@ -464,6 +464,16 @@ def test_role_by_summed_agreement():
         ctx('4', 'Contusion', eventRole='reaction', agreement=0.67, eventAgreement=0.67),
     ])
     assert (row['eventRole'], row['parentEvent']) == ('manifestation', 'Bruising')
+
+
+def test_role_table_reaction_not_outvoted_by_repeated_prose():
+    manifestation = {'eventRole': 'manifestation', 'parentEvent': 'Cytokine release syndrome'}
+    row = _role_of([
+        ctx('1', 'Hypotension', eventRole='reaction'),
+        ctx('2', 'Hypotension', **manifestation),
+        ctx('3', 'Hypotension', **manifestation),
+    ])
+    assert (row['eventRole'], row['parentEvent']) == ('reaction', None)
 
 
 def test_role_tie_keeps_reaction():

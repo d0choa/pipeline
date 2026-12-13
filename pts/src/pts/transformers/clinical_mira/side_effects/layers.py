@@ -531,7 +531,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
     the sorted keys of the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement``
     context with the category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the role
-    whose contexts sum the largest ``agreement``, ties to the more specific role;
+    with the largest single-context ``agreement``, ties to the more specific role;
     ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is
     ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
@@ -582,7 +582,9 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             (pl.col('rank').filter(pl.col('rank') != _NOT_KNOWN).n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
             pl
-            .concat_list([pl.col('agreement').filter(_role_rank() == rank).sum() for rank in range(len(_ROLES))])
+            .concat_list([
+                pl.col('agreement').filter(_role_rank() == rank).max().fill_null(0.0) for rank in range(len(_ROLES))
+            ])
             .list.arg_max()
             .alias('roleRank'),
             pl
