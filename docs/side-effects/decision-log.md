@@ -298,3 +298,11 @@ outputs concatenated; a half that also stops leaves the product failed. The page
 half reaches 18 points past the cut, so a line on the cut is whole in one half (an event named by both halves merges to
 one context, with agreement counted over runs). Half 1 follows the unit's context page; half 2 follows half 1's top half.
 Seven unit-runs stopped in the plan 2d sample: Yescarta's footnote page in all three runs, and Tecentriq.
+
+## D37 — The summary role is the one with the largest summed agreement
+
+2026-12-13 · David · The summary's `eventRole` is the role whose observed contexts sum the largest `agreement` for the
+product and event, ties to the more specific role (reaction, manifestation, grouping). Taking the most specific role of
+any context let one reaction context beat many manifestation contexts (Brukinsa Contusion: 13 manifestation contexts, 2
+reaction contexts). `parentEvent` is unchanged: the commonest parent of the manifestation contexts, set only when the
+role is `manifestation`. `logic_version` of the EMA side effects output goes 5 → 6.

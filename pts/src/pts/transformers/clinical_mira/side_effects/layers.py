@@ -512,9 +512,10 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
     stating different bands, ``categoryVariesByPopulation`` more than one stated band overall, ``not known`` aside.
     ``tableContext`` flags a context from a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are
     the sorted keys of the units the observed contexts come from; ``evidenceQuote`` comes from the highest-``agreement``
-    context with the category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the most
-    specific role of the contexts; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the
-    role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
+    context with the category (or its percentage), else the highest-``agreement`` context. ``eventRole`` is the role
+    whose contexts sum the largest ``agreement``, ties to the more specific role;
+    ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is
+    ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
     no_treatment = pl.col('treatmentDescription').is_null()
     observed = (
@@ -562,7 +563,10 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             _percent_rank(top_percent).alias('derivedRank'),
             (pl.col('rank').filter(pl.col('rank') != _NOT_KNOWN).n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
-            _role_rank().min().alias('roleRank'),
+            pl
+            .concat_list([pl.col('agreement').filter(_role_rank() == rank).sum() for rank in range(len(_ROLES))])
+            .list.arg_max()
+            .alias('roleRank'),
             pl
             .col('parentEvent')
             .filter(pl.col('eventRole') == 'manifestation')

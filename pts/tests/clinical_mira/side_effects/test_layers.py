@@ -451,6 +451,38 @@ def test_summary_event_role_prefers_reaction():
     assert by_event['Ataxia']['parentEvent'] == 'Neurotoxicity'
 
 
+def _role_of(rows: list[dict]) -> dict:
+    return summary_frame(frame(rows)).row(0, named=True)
+
+
+def test_role_by_summed_agreement():
+    manifestation = {'eventRole': 'manifestation', 'parentEvent': 'Bruising'}
+    row = _role_of([
+        ctx('1', 'Contusion', **manifestation),
+        ctx('2', 'Contusion', **manifestation),
+        ctx('3', 'Contusion', **manifestation, agreement=0.67, eventAgreement=0.67),
+        ctx('4', 'Contusion', eventRole='reaction', agreement=0.67, eventAgreement=0.67),
+    ])
+    assert (row['eventRole'], row['parentEvent']) == ('manifestation', 'Bruising')
+
+
+def test_role_tie_keeps_reaction():
+    tied = {'agreement': 0.67, 'eventAgreement': 0.67}
+    row = _role_of([
+        ctx('1', 'Contusion', eventRole='reaction', **tied),
+        ctx('2', 'Contusion', eventRole='manifestation', parentEvent='Bruising', **tied),
+    ])
+    assert (row['eventRole'], row['parentEvent']) == ('reaction', None)
+
+
+def test_role_majority_grouping():
+    row = _role_of([
+        *(ctx(str(i), 'infections', eventRole='grouping') for i in (1, 2, 3)),
+        ctx('4', 'infections', eventRole='reaction', agreement=0.33, eventAgreement=0.33),
+    ])
+    assert row['eventRole'] == 'grouping'
+
+
 def test_contexts_carry_role_and_default_to_reaction():
     quote = QUOTE_NAUSEA
     tagged = event('Nausea', quote, 'common') | {'role': 'manifestation', 'parent_event': 'Gastric upset'}
