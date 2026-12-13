@@ -90,7 +90,7 @@ cleaner population list, prompt v7 (D35). v6 rescored on the same code from the 
 | majority, percent | 0.61 / 0.93 | **0.69 / 0.93** |
 
 v7 is within the stop rule (2 points on union events recall, reactions-only precision and percent recall). The
-precision fall is one label: WC500107728 (rivaroxaban) goes from 26 to 54 false positives because v7 splits its
+precision fall is one label: WC500107728 (Eliquis, apixaban) goes from 26 to 54 false positives because v7 splits its
 "Haemorrhage (including haematoma, and vaginal and urethral haemorrhage)" rows into the grouped term and tagged
 manifestations, while the gold keeps the whole parenthesised string. Runs agree more: majority percent recall rises 8
 points. The layer changes alone leave the gold unchanged (v6 scores identical on the plan 2c and 2d code).
