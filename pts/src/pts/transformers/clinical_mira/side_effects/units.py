@@ -277,6 +277,7 @@ def half_units(unit: Unit) -> tuple[Unit, Unit]:
         first_pages = [*([(0, source[0].get_cropbox())] if unit.has_context else []), (last, upper)]
         halves = []
         for n, pages in enumerate((first_pages, [(last, upper), (last, lower)]), start=1):
+            # has_context and context_text stay the unit's: they do not describe the half's PDF, and nothing reads them
             halves.append(
                 replace(
                     unit,

@@ -563,6 +563,70 @@ def test_half_retries_count_towards_max_compute(tmp_path: Path) -> None:
     assert not (tmp_path / 'side_effects').exists()
 
 
+def _halves_answer(unit: Any) -> dict[str, dict]:
+    first, second = half_units(unit)
+    return {
+        extract.record_text(first, 1, 3): _event('headache', 'headache'),
+        extract.record_text(second, 1, 3): _event('vomiting', 'vomiting (3.8% vs 0.2%)'),
+    }
+
+
+def test_capped_unit_run_stored_by_an_earlier_run_is_halved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    unit, _ = _capped_page()
+    batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=_halves_answer(unit))
+    with monkeypatch.context() as patched:
+        # plan 2d's code: a capped unit-run is not halved
+        patched.setattr(module, '_retry_capped', lambda extractions, *_: (extractions, 0))
+        first = stage_side_effects(
+            _source(tmp_path, [ROWS[1]]),
+            str(tmp_path / 'first'),
+            _settings(tmp_path),
+            _config(tmp_path),
+            client=_client(batches),
+        )
+    assert first['halved'] == 0
+    assert first['products'] == {'extracted': 0, 'no_section': 0, 'failed': 1}
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert stats['halved'] == 1
+    assert stats['products'] == {'extracted': 1, 'no_section': 0, 'failed': 0}
+
+
+def test_capped_text_is_sent_once_per_run(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    capped = custom_id(extract.record_text(unit, 1))
+    batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=_halves_answer(unit))
+
+    def sent() -> int:
+        return sum(r['custom_id'] == capped for requests in batches.created for r in requests)
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert sent() == 1
+    assert stats['halved'] == 1
+    halves = {custom_id(text) for text in _halves_answer(unit)}
+    assert sum(r['custom_id'] in halves for requests in batches.created for r in requests) == 2
+    _stage_capped(tmp_path, batches)
+    assert sent() == 1
+
+
+def test_retries_and_half_retries_count_towards_max_compute(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    unquoted = {extract.record_text(u, 1): _unquoted(6, 10) for u in units if u.unit_key != unit.unit_key}
+    batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=unquoted)
+    first_pass, retries, halves = 3 * len(units), len(unquoted), 2
+
+    with pytest.raises(ComputeTooLarge, match='half-page'):
+        _stage_capped(tmp_path, batches, max_compute=first_pass + retries + halves - 1)
+
+    stats = _stage_capped(tmp_path, batches, max_compute=first_pass + retries + halves)
+
+    assert stats['retried'] == retries
+    assert stats['published'] is True
+
+
 def test_judged_no_rows_rejected(tmp_path: Path) -> None:
     stats = _stage(tmp_path, FakeBatches(judge_no=1))
 

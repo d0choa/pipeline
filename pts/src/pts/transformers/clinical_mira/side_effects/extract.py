@@ -109,16 +109,19 @@ def run_records(
     config: Config,
     client: Any = None,
     max_systemic_rounds: int = 3,
+    final_errors: tuple[str, ...] = (),
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Answer each record text with Claude, through the record store.
 
     ``contents`` maps a record text to its message content blocks. Records are scoped by ``revision``, which must
     cover everything that shapes an answer. A text that fails with an error outside
     :py:data:`.moa.claude.CONTENT_ERRORS` is recorded nowhere and submitted again in a new round, up to
-    ``max_systemic_rounds`` rounds in all.
+    ``max_systemic_rounds`` rounds in all. A text that fails with an error in ``final_errors`` gets no further
+    attempt, in this run or a later one.
 
     Returns:
-        The output JSON per text that has one, and the last error per text that has none.
+        The output JSON per text that has one, and the last error per text that has none: this run's, else that of
+        its latest stored failed record.
 
     Raises:
         ComputeAborted: If there is something to compute, no client is given and the workspace id variable is unset.
@@ -154,6 +157,7 @@ def run_records(
         return outcomes
 
     outputs: dict[str, str] = {}
+    last_errors: dict[str, str] = {}
     pending = list(contents)
     for round_number in range(max_systemic_rounds):
         errors.clear()
@@ -167,12 +171,15 @@ def run_records(
             config,
             output_dtype=pl.String(),
             allow_failures=True,
+            final_errors=final_errors,
         )
         outputs.update(zip(mapped.frame['text'].to_list(), mapped.frame['output'].to_list(), strict=True))
+        last_errors.update(mapped.errors)
+        last_errors.update(errors)
         pending = [text for text in pending if text not in outputs and errors.get(text) not in (None, *CONTENT_ERRORS)]
         if not pending:
             break
-    return outputs, errors
+    return outputs, {text: error for text, error in last_errors.items() if text not in outputs}
 
 
 def extract_units(
@@ -194,7 +201,8 @@ def extract_units(
     A unit that fails with an error outside :py:data:`.moa.claude.CONTENT_ERRORS` (an expired request, an
     overloaded API) is recorded nowhere, so it uses up no attempt, and is submitted again in a new round, each with
     its own run id, up to ``max_systemic_rounds`` rounds in all. A unit still failing so after the last round has a
-    null ``output`` and its error. A unit that fails every attempt carries its last error.
+    null ``output`` and its error. A unit that fails every attempt carries its last error, stored by an earlier run
+    when this one computes nothing for it. A unit that stops at ``max_tokens`` gets one attempt only.
 
     Args:
         units: The page units.
@@ -235,6 +243,8 @@ def extract_units(
         config=config,
         client=client,
         max_systemic_rounds=max_systemic_rounds,
+        # a page cut short at the output cap is cut short again; it is halved instead
+        final_errors=('max_tokens',),
     )
     rows = []
     for unit in units:

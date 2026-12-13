@@ -140,11 +140,12 @@ def _retry_flagged(
     pending: int,
     config: Config,
     client: Any,
-) -> tuple[pl.DataFrame, int]:
+) -> tuple[pl.DataFrame, int, int]:
     """Extract once more each unit-run whose output is mostly unquoted, and replace its row where there is output.
 
     Returns:
-        The extractions and the number of unit-runs whose row a retry replaced.
+        The extractions, the number of unit-runs whose row a retry replaced and the number of retries the store
+        lacked when it began.
 
     Raises:
         ComputeTooLarge: If the first pass and the retries still to compute pass ``max_compute``: a snapshot published
@@ -160,7 +161,7 @@ def _retry_flagged(
     }
     total = sum(len(flagged_units) for flagged_units in flagged.values())
     if not total:
-        return extractions, 0
+        return extractions, 0, 0
     texts = {record_text(unit, run, 2) for run, flagged_units in flagged.items() for unit in flagged_units}
     to_compute = _missing(texts, settings.store_uri, revision, config)
     if settings.max_compute is not None and pending + to_compute > settings.max_compute:
@@ -197,6 +198,7 @@ def _retry_flagged(
             .otherwise(pl.col('error')),
         ).select(extractions.columns),
         retried.height,
+        to_compute,
     )
 
 
@@ -217,7 +219,8 @@ def _retry_capped(
         The extractions and the number of unit-runs whose row the halves replaced.
 
     Raises:
-        ComputeTooLarge: If the first pass and the half extractions still to compute pass ``max_compute``.
+        ComputeTooLarge: If the first pass, the retries and the half extractions still to compute pass
+            ``max_compute``; ``pending`` counts the first two.
     """
     by_key = {unit.unit_key: unit for unit in units}
     capped = {
@@ -395,8 +398,8 @@ def stage_side_effects(
         )
         for run in range(1, settings.runs + 1)
     ])
-    extractions, retried = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
-    extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending, config, client)
+    extractions, retried, retries = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
+    extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending + retries, config, client)
     unit_rows = units_frame(units)
     contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
     summary = summary_frame(contexts)
