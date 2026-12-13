@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import subprocess
 import sys
@@ -10,6 +11,8 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
 from pts.transformers.clinical_mira.moa.claude import (
+    FreshToken,
+    _with_reauth,
     cached_results,
     custom_id,
     patch_schema,
@@ -427,3 +430,51 @@ def test_batches_are_split_on_the_size_of_the_blocks_not_the_key_text(tmp_path):
     _run(batches, tmp_path, requests=[('u1', 'k1'), ('u2', 'k2')], contents=big, max_batch_bytes=8000)
 
     assert [len(b) for b in batches.created] == [1, 1]
+
+
+class AuthenticationError(Exception):
+    """Stands in for anthropic.AuthenticationError, matched by name."""
+
+
+class FakeCredentials:
+    def __init__(self, seconds_left: float | None) -> None:
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        self.expiry = None if seconds_left is None else now + dt.timedelta(seconds=seconds_left)
+        self.token = 'old'  # noqa: S105 (a fake token)
+        self.refreshes = 0
+
+    def refresh(self, request) -> None:
+        self.refreshes += 1
+        self.token = f'new{self.refreshes}'
+        self.expiry = dt.datetime.now(dt.UTC).replace(tzinfo=None) + dt.timedelta(hours=1)
+
+
+def test_a_token_near_expiry_is_refreshed_before_a_request():
+    near = FakeCredentials(seconds_left=300)
+    assert FreshToken(near, request=None, min_seconds=900)() == 'new1'
+
+    fresh = FakeCredentials(seconds_left=3000)
+    assert FreshToken(fresh, request=None, min_seconds=900)() == 'old'
+    assert fresh.refreshes == 0
+
+
+def test_a_batch_rejected_as_unauthenticated_is_created_again_after_a_refresh():
+    calls, refreshed = [], []
+
+    def create():
+        calls.append(1)
+        if len(calls) == 1:
+            raise AuthenticationError('401')
+        return 'batch'
+
+    assert _with_reauth(create, lambda: refreshed.append(1)) == 'batch'
+    assert len(calls) == 2
+    assert refreshed == [1]
+
+
+def test_other_errors_are_not_retried_as_authentication():
+    def create():
+        raise ValueError('boom')
+
+    with pytest.raises(ValueError):
+        _with_reauth(create, lambda: None)
