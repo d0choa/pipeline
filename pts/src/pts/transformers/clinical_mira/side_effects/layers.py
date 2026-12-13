@@ -69,6 +69,8 @@ _CONTEXT_COLUMNS = [
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
     *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage'),
 ]
+_SUMMARY_ORDER = [c for c in _CONTEXT_COLUMNS if c != 'quoteFromPage']
+_SUMMARY_ORDER.insert(_SUMMARY_ORDER.index('evidenceQuote'), 'quoteFromPage')  # a model quote ahead of a page quote
 _DROPPED_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
     *('documentUrl', 'documentDate'),
@@ -195,14 +197,24 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
     )
 
 
+def grounded_frames(
+    extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame, runs: int = RUNS
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The contexts (see :py:func:`contexts_frame`) and the dropped contexts (see :py:func:`dropped_frame`).
+
+    Grounds the extractions once, where calling the two functions grounds them twice.
+    """
+    grounded = _grounded(extractions, units, manifest)
+    return _contexts_from(grounded, runs), _dropped_from(grounded)
+
+
 def dropped_frame(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
     """The contexts whose quote did not ground their event, one row per run, with the failed quote and the reason."""
-    return (
-        _grounded(extractions, units, manifest)
-        .filter(pl.col('dropReason').is_not_null())
-        .select(_DROPPED_COLUMNS)
-        .sort(_DROPPED_COLUMNS)
-    )
+    return _dropped_from(_grounded(extractions, units, manifest))
+
+
+def _dropped_from(grounded: pl.DataFrame) -> pl.DataFrame:
+    return grounded.filter(pl.col('dropReason').is_not_null()).select(_DROPPED_COLUMNS).sort(_DROPPED_COLUMNS)
 
 
 def contexts_frame(
@@ -215,7 +227,10 @@ def contexts_frame(
     ``eventAgreement`` is the share naming the event on the product, whatever its context. Runs without output count as
     disagreeing.
     """
-    grounded_all = _grounded(extractions, units, manifest)
+    return _contexts_from(_grounded(extractions, units, manifest), runs)
+
+
+def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
     grounded_columns = ['run', 'unit_key', *[c for c in grounded_all.columns if c not in ('run', 'unit_key')]]
     grounded = (
         grounded_all
@@ -262,6 +277,7 @@ def contexts_frame(
             'eventRole',
             'parentEvent',
             'quoteFromPage',
+            'evidenceQuote',
         }
     ]
     return (
@@ -272,6 +288,8 @@ def contexts_frame(
             pl.col('unit_key').unique().sort().alias('unitKeys'),
             pl.col('adverseEvent').mode().sort().first(),
             *first,
+            # the model's quote over a page quote, so a context shows a page quote only when every run has one
+            pl.col('evidenceQuote').sort_by('quoteFromPage', maintain_order=True).drop_nulls().first(),
             # role and parent from one run, so a context never pairs one run's role with another's parent
             pl.struct('eventRole', 'parentEvent').first().alias('role'),
             pl.col('eventAgreement').first(),
@@ -358,18 +376,32 @@ def _weighted_rank(frame: pl.DataFrame, keys: list[str], name: str) -> pl.DataFr
 
 def _comparator() -> pl.Expr:
     """True when the context's treatment is a comparator arm."""
-    pattern = r'placebo|comparator|\bsoct?\b|standard of care|best supportive care|\bvehicle\b'
+    pattern = r'^\s*(comparator\b|placebo\b|vehicle\b|soct?\b|standard of care|best supportive care)'
     return pl.col('treatmentDescription').str.strip_chars().str.to_lowercase().str.contains(pattern).fill_null(False)
 
 
 def _subset() -> pl.Expr:
-    """True when the context's rate counts a subset: a severity beyond all grades, or patients with another event."""
+    """True when the context's rate counts a subset: a severity beyond all grades, or patients with another event.
+
+    A manifestation quoted as a rate ``among patients with`` another reaction is a subset too, whatever its population.
+    """
     severity = pl.col('severity').str.strip_chars().str.to_lowercase()
     population = pl.col('patientPopulation').str.strip_chars().str.to_lowercase()
+    quote = pl.col('evidenceQuote').str.to_lowercase()
+    overall = (
+        r'^((all|any)( grades?)?|any severity|all severities|overall|total)$'
+        r'|^(mostly|generally|usually|predominantly|majority)\b'
+    )
     pattern = r'\b(who|that) (experienced|developed|had)\b|\bamong\b|\bwith (a|an) [\w -]*\b(reaction|event)s?\b'
-    return (severity.is_not_null() & ~severity.str.contains(r'^(all|any)( grades?)?$')) | population.str.contains(
-        pattern
-    ).fill_null(False)
+    ordinary = r'\bhad (undergone|received|been|normal)\b'  # no look-around in the regex engine
+    among = (pl.col('eventRole') == 'manifestation') & quote.str.contains(
+        r'\bamong (patients|those|subjects) (with|who)\b'
+    )
+    return (
+        (severity.is_not_null() & ~severity.str.contains(overall))
+        | (population.str.contains(pattern) & ~population.str.contains(ordinary)).fill_null(False)
+        | among.fill_null(False)
+    )
 
 
 def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
@@ -389,7 +421,10 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
             derivedRank=_percent_rank(pl.col('belowPercent')),
         )
         .sort(
-            ['agreement', 'patientPopulation', 'treatmentDescription'], descending=[True, False, False], nulls_last=True
+            ['agreement', 'patientPopulation', 'treatmentDescription'],
+            descending=[True, False, False],
+            nulls_last=True,
+            maintain_order=True,
         )
     )
     unlabelled = pl.col('patientPopulation').is_null() & pl.col('treatmentDescription').is_null()
@@ -426,6 +461,7 @@ def _population_entries(observed: pl.DataFrame) -> pl.DataFrame:
             ['agreement', 'rank', 'patientPopulation', 'treatmentDescription'],
             descending=[True, False, False, False],
             nulls_last=True,
+            maintain_order=True,
         )
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
@@ -492,7 +528,7 @@ def summary_frame(contexts: pl.DataFrame) -> pl.DataFrame:
             main=no_treatment & pl.col('patientPopulation').is_null() & ~_subset(),
         )
         .with_columns(derivable=pl.when(no_treatment & ~_subset()).then(pl.col('belowPercent')))
-        .sort([c for c in _CONTEXT_COLUMNS if c in contexts.columns], nulls_last=True)
+        .sort([c for c in _SUMMARY_ORDER if c in contexts.columns], nulls_last=True)
         .sort('agreement', descending=True, maintain_order=True)
     )
     keys = ['emaProductNumber', 'eventKey']

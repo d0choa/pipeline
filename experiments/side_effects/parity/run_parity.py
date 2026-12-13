@@ -26,7 +26,7 @@ from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_PROMPT, 
 from pts.transformers.clinical_mira.side_effects.layers import (
     _grounded,
     contexts_frame,
-    dropped_frame,
+    grounded_frames,
     summary_frame,
     units_frame,
 )
@@ -217,10 +217,10 @@ def unjudged_tables(args: argparse.Namespace, config: Config, out: Path, setting
         for run in range(1, settings.runs + 1)
     ])
     frame = units_frame(units)
-    contexts = contexts_frame(extractions, frame, manifest, runs=settings.runs)
+    contexts, dropped = grounded_frames(extractions, frame, manifest, runs=settings.runs)
     return {
         'products': _products(manifest, units, extractions, errors),
-        'dropped': dropped_frame(extractions, frame, manifest),
+        'dropped': dropped,
         'contexts': contexts,
         'summary': summary_frame(contexts),
     }

@@ -28,7 +28,7 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     record_text,
 )
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
-from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, dropped_frame, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
@@ -319,8 +319,7 @@ def stage_side_effects(
     ])
     extractions, retried = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
     unit_rows = units_frame(units)
-    contexts = contexts_frame(extractions, unit_rows, manifest, runs=settings.runs)
-    dropped = dropped_frame(extractions, unit_rows, manifest)
+    contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
     summary = summary_frame(contexts)
 
     selected = select_for_judging(

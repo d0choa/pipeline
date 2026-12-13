@@ -320,14 +320,12 @@ def test_summary_frequency_by_population_excludes_comparator():
 def test_population_excludes_subsets():
     row = summary_frame(
         frame([
-            ctx('1', frequencyPercent=40.0, severity='all grades'),
-            ctx('2', frequencyPercent=5.0, severity='grade ≥3'),
+            ctx('1', frequencyPercent=5.0, severity='all grades'),
+            ctx('2', frequencyPercent=40.0, severity='grade ≥3'),
         ])
     ).row(0, named=True)
-    assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [
-        ('very common', 40.0)
-    ]
-    assert row['frequencyCategory'] == 'very common'
+    assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [('common', 5.0)]
+    assert row['frequencyCategory'] == 'common'
 
 
 @pytest.mark.parametrize('severity', ['All grades', 'any grade'])
@@ -757,3 +755,76 @@ def test_population_main_entry_kept_when_values_differ():
         ),
     ])
     assert len(entries) == 2
+
+
+def test_population_excludes_manifestation_among_patients_with_another_reaction():
+    quote = 'Pyrexia occurred in 99% among patients with CRS.'
+    entries = _entries([
+        ctx('1', frequencyPercent=5.0),
+        ctx('2', frequencyPercent=99.0, eventRole='manifestation', parentEvent='CRS', evidenceQuote=quote),
+    ])
+    assert [e['frequencyPercent'] for e in entries] == [5.0]
+
+
+@pytest.mark.parametrize('treatment', ['sildenafil compared to placebo', 'Benlysta plus standard of care'])
+def test_population_keeps_active_arm_against_placebo(treatment):
+    assert len(_entries([ctx('1', frequencyWord='common', treatmentDescription=treatment)])) == 1
+
+
+@pytest.mark.parametrize('treatment', ['comparator: chemotherapy alone', 'placebo', 'SOCT'])
+def test_population_drops_comparator_arm_by_prefix(treatment):
+    assert _entries([ctx('1', frequencyWord='common', treatmentDescription=treatment)]) == []
+
+
+@pytest.mark.parametrize(
+    'population',
+    [
+        'newly diagnosed multiple myeloma patients who had undergone ASCT',
+        'Sprycel-treated patients who had normal baseline levels',
+    ],
+)
+def test_population_keeps_patients_who_had_undergone_something(population):
+    assert len(_entries([ctx('1', frequencyWord='common', patientPopulation=population)])) == 1
+
+
+@pytest.mark.parametrize('severity', ['mostly mild or moderate', 'any severity', 'Overall', 'generally mild'])
+def test_population_keeps_overall_severity_wording(severity):
+    assert len(_entries([ctx('1', frequencyPercent=12.0, severity=severity)])) == 1
+
+
+def test_population_agreement_raised_by_folded_unlabelled_entry():
+    entries = _entries([
+        ctx('1', frequencyWord='very common', frequencyPercent=12.0, agreement=1.0),
+        ctx(
+            '2',
+            frequencyWord='very common',
+            frequencyPercent=12.0,
+            treatmentDescription='capecitabine monotherapy',
+            agreement=0.33,
+        ),
+    ])
+    assert [(e['treatmentDescription'], e['agreement']) for e in entries] == [('capecitabine monotherapy', 1.0)]
+
+
+def test_contexts_prefer_a_model_quote_to_a_page_quote():
+    model = footnote('manifestation', 'Haemorrhages includes purpura (model quote).')
+    page = (
+        'Haemorrhages\nPetechiae\nª Haemorrhages includes contusion, haematoma,\n'
+        'haemorrhage intracranial and purpura. Haemorrhages includes purpura (model quote).'
+    )
+    contexts, _ = layers(
+        [row('key-1-3', 1, [footnote('manifestation')]), row('key-1-3', 2, [model])], [unit(text=page)]
+    )
+    assert contexts.height == 1
+    assert contexts['evidenceQuote'].to_list() == ['Haemorrhages includes purpura (model quote).']
+    assert contexts['quoteFromPage'].to_list() == [False]
+
+
+def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
+    row = summary_frame(
+        frame([
+            ctx('1', frequencyWord='common', evidenceQuote='a page quote', quoteFromPage=True),
+            ctx('1', frequencyWord='common', evidenceQuote='z model quote', quoteFromPage=False),
+        ])
+    ).row(0, named=True)
+    assert row['evidenceQuote'] == 'z model quote'
