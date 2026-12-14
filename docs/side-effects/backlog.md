@@ -22,6 +22,33 @@ Work agreed for later plans. Plan 2 covers evaluation and gold; plan 3 the relea
 - **Judge cap** (ruling R14). `max_judge: 2000` in `pts/config.yaml` was set for the first full
   run; set it from the calibration's needs.
 
+## Next extraction plan
+
+From reading the full run's semaglutide (Ozempic, Rybelsus, Wegovy, Kayshild, Kyinsu) and ivacaftor (Kalydeco,
+Orkambi, Symkevi, Kaftrio, Alyftrek) labels against their PDFs (David, 2026-12-14).
+
+- **A row in the product's own table is the product's side effect; provenance is a field, not a filter.** Kyinsu lost
+  five table rows (delayed gastric emptying, intestinal obstruction, angioedema, increased lipase, increased amylase)
+  footnoted "observed with monotherapy with subcutaneous semaglutide": they were asserted `other_product` and dropped.
+  The CFTR combinations' tables mix rows seen with the product (asterisked) with rows from ivacaftor monotherapy and
+  related regimens; those were kept, but the asterisk is lost, so the ear, breast and gynaecomastia rows of ivacaftor
+  alone look like Kaftrio's own. Keep every table row and record where it was observed (this product, a component
+  alone, a related regimen, post-marketing of another product).
+- **Normalise population and treatment before merging.** Kalydeco's Rash carries 22 `frequencyByPopulation` entries
+  for about 7 facts ("males 2 to < 6 years, 32.4%" four times in different wording); a bare "males" holds both 32.4%
+  and 5.8% from different studies. Keep the study when the label names one.
+- **Conditions and populations written into the term move to their own fields.** Rybelsus "Hypoglycaemia when used
+  with insulin or sulfonylurea" and "…with other oral antidiabetic products" collapsed into one row and the `common`
+  one was lost; Wegovy and Kayshild have "Hypoglycaemia / Diabetic retinopathy in patients with type 2 diabetes".
+- **Join table cells cut at a page break.** Rybelsus "Gastro-oesophageal" (+ "reflux disease" on the next page),
+  Kyinsu "Non-arteritic anterior ischaemic" (+ "optic neuropathy").
+- **Collapse term variants within a label.** NAION twice in Ozempic; Kayshild hypoglycaemia four ways; Kalydeco and
+  Orkambi "ALT increased" / "Increased ALT" / "Aminotransferase increased" / "Transaminase elevations"; "Dyspnoea" and
+  "dyspnea".
+- **Smaller:** composite-endpoint parts that are procedures kept as symptoms (retinal photocoagulation, intravitreal
+  treatment); prose phrases that are not side-effect terms (Orkambi "decline in ppFEV1", "worsening liver function");
+  Rybelsus "anti-semaglutide antibodies" kept because the judge cap left it unjudged (Wegovy's was rejected).
+
 ## Plan 3 (mapping)
 
 Baseline on the full EMA run: `research/2026-12-14-mapping-baseline.md`. pts's `disease_mapping` against the 26.12-3
@@ -35,6 +62,9 @@ lookup table maps 0.680 of summary rows and 0.346 of distinct terms (0.658 / 0.2
 - **Synonym layer** for pharmacovigilance and British forms the retry misses: paraesthesia, hypoaesthesia,
   dysaesthesia, anaphylactic reaction(s), "blood X increased" / "X count decreased", injection site terms, NAION.
   The 669 unmapped terms seen in 10 or more products are the place to start.
+- **Combination products and ChEMBL**: a combination product maps to several molecules. Use the provenance field
+  (next extraction plan) so molecule-level aggregation does not give every component the others' side effects
+  (elexacaftor inheriting ivacaftor's gynaecomastia).
 - **Ranked list of missing terms for EFO** (D12, D27), by number of products, from the same unmapped set.
 
 ## FDA plan
