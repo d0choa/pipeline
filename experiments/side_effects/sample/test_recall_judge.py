@@ -21,6 +21,7 @@ from recall_judge import (
     extracted_events,
     load_prompt,
     missed_events,
+    sample_products,
     sample_unit_keys,
 )
 
@@ -70,6 +71,16 @@ def test_units_sampled_seeded() -> None:
     assert first == sample_unit_keys(keys[::-1], 300, 20261210)
     assert len(set(first)) == 300
     assert first != sample_unit_keys(keys, 300, 1)
+
+
+def test_products_sampled_seeded_among_those_with_units() -> None:
+    products = pl.DataFrame({'emaProductNumber': [f'p{i:03d}' for i in range(100)], 'units': [0, *[3] * 99]})
+    first = sample_products(products, 10, 20261210)
+    assert first.height == 10
+    assert 'p000' not in first['emaProductNumber'].to_list()
+    assert first.equals(sample_products(products.reverse(), 10, 20261210))
+    assert not first.equals(sample_products(products, 10, 1))
+    assert sample_products(products, 500, 1).height == 99
 
 
 PARITY = next(
