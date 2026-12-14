@@ -4,7 +4,7 @@ Sonnet gets each sampled unit's PDF and the events extracted from its last page,
 stated there that are not in the list. Batches only, through the record store (model ``side_effects_recall``).
 
 Usage (from ``pts``): uv run --frozen --extra llm python -I ../experiments/side_effects/sample/recall_judge.py
-       <snapshot_dir> <pdf_dir> <out_dir> [--store-uri URI] [--n-units 300]
+       <snapshot_dir> <pdf_dir> <out_dir> [--store-uri URI] [--n-units 300] [--n-products N]
 """
 
 from __future__ import annotations
@@ -84,6 +84,13 @@ def sample_unit_keys(keys: list[str], n_units: int, seed: int) -> list[str]:
     return sorted(random.Random(seed).sample(distinct, min(n_units, len(distinct))))
 
 
+def sample_products(products: pl.DataFrame, n_products: int, seed: int) -> pl.DataFrame:
+    """``n_products`` products with units drawn with ``seed`` (all of them when there are fewer), by number."""
+    numbers = sorted(set(products.filter(pl.col('units') > 0)['emaProductNumber'].to_list()))
+    chosen = random.Random(seed).sample(numbers, min(n_products, len(numbers)))
+    return products.filter(pl.col('emaProductNumber').is_in(chosen)).sort('emaProductNumber')
+
+
 def extracted_events(contexts: pl.DataFrame, unit: Unit) -> list[str]:
     """The distinct events of the product's contexts on the unit's last page, from any run and any unit, sorted."""
     rows = contexts.filter(
@@ -159,6 +166,7 @@ def missed_events(
     out_dir: str | Path,
     *,
     n_units: int = 300,
+    n_products: int | None = None,
     seed: int = SEED,
     client: Any = None,
     store_uri: str | None = None,
@@ -174,7 +182,8 @@ def missed_events(
         pdf_dir: Path or URI of the directory of the products' PDFs, by the ``pdfPath`` file names.
         out_dir: Output path or URI; local directories are created.
         n_units: Number of distinct units to check.
-        seed: Seed of the unit sample.
+        n_products: Read only this many products, drawn with ``seed``, before the unit sample; all when ``None``.
+        seed: Seed of the product and unit samples.
         client: The Anthropic client; ``AnthropicGoogleCloud()`` when ``None`` and the workspace id is set.
         store_uri: Root of the record stores; ``<out_dir>/store`` when ``None``.
         config: The otter config; one with a temporary work path when ``None``.
@@ -193,7 +202,10 @@ def missed_events(
         step='side_effects_recall', steps=['side_effects_recall'], work_path=Path(tempfile.mkdtemp(prefix='recall-'))
     )
     contexts = _read(snapshot_dir, 'contexts', config)
-    units = _units(_read(snapshot_dir, 'products', config), pdf_dir, config)
+    products = _read(snapshot_dir, 'products', config)
+    if n_products is not None:
+        products = sample_products(products, n_products, seed)
+    units = _units(products, pdf_dir, config)
     chosen = set(sample_unit_keys([u.unit_key for u in units], n_units, seed))
     sampled = [u for u in units if u.unit_key in chosen]
     checked = pl.DataFrame(
@@ -276,9 +288,16 @@ def main() -> None:
     parser.add_argument('out_dir')
     parser.add_argument('--store-uri')
     parser.add_argument('--n-units', type=int, default=300)
+    parser.add_argument('--n-products', type=int, help='read only this many seeded products, then sample their units')
     args = parser.parse_args()
     frame = missed_events(
-        args.snapshot_dir, args.pdf_dir, args.out_dir, n_units=args.n_units, client=client(), store_uri=args.store_uri
+        args.snapshot_dir,
+        args.pdf_dir,
+        args.out_dir,
+        n_units=args.n_units,
+        n_products=args.n_products,
+        client=client(),
+        store_uri=args.store_uri,
     )
     print(f'{frame.height} missed events in {frame["unitKey"].n_unique()} units')  # noqa: T201
 

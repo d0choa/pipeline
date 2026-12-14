@@ -14,6 +14,7 @@ Cloud, Anthropic managed), configured by ``ANTHROPIC_GOOGLE_CLOUD_PROJECT`` and
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import hashlib
 import json
 import re
@@ -34,8 +35,12 @@ MAX_TOKENS = 16000
 """Output budget per request; thinking counts towards it."""
 
 MAX_BATCH_REQUESTS = 5000
-MAX_BATCH_BYTES = 200_000_000
-"""Kept below the API's 100,000 requests and 256 MB per batch."""
+MAX_BATCH_BYTES = 50_000_000
+"""Kept below the API's 100,000 requests and 256 MB per batch, and small enough to upload in a few minutes, well
+inside the life of an access token."""
+
+TOKEN_MIN_SECONDS = 900
+"""A Google access token with less life left than this is refreshed before a request."""
 
 POLL_SECONDS = 60
 
@@ -134,6 +139,47 @@ def cached_results(
         if key in cached:
             results[request_id] = response_model.model_validate(cached[key])
     return results, {}
+
+
+class FreshToken:
+    """A Google access token provider that refreshes a token with less than ``min_seconds`` of life left.
+
+    google-auth refreshes only in a token's last minutes, so a batch upload that starts then can outlive it (401).
+    On GCE the metadata server may hand back its cached token with only minutes left; ``_with_reauth`` covers that.
+    """
+
+    def __init__(self, credentials: Any = None, request: Any = None, min_seconds: float = TOKEN_MIN_SECONDS) -> None:
+        if credentials is None:
+            import google.auth
+            from google.auth.transport.requests import Request
+
+            credentials, _ = google.auth.default(scopes=['https://www.googleapis.com/auth/cloud-platform'])
+            request = Request()
+        self.credentials = credentials
+        self.request = request
+        self.min_seconds = min_seconds
+
+    def refresh(self) -> None:
+        self.credentials.refresh(self.request)
+
+    def __call__(self) -> str:
+        expiry = self.credentials.expiry
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        if not self.credentials.token or expiry is None or (expiry - now).total_seconds() < self.min_seconds:
+            self.refresh()
+        return self.credentials.token
+
+
+def _with_reauth(call: Callable[[], Any], refresh: Callable[[], None]) -> Any:
+    """``call()``, made once more after ``refresh()`` when it fails authentication (401: nothing was done)."""
+    try:
+        return call()
+    except Exception as e:
+        if type(e).__name__ != 'AuthenticationError':
+            raise
+        logger.warning(f'authentication failed ({e}); refreshing the token and trying again')
+        refresh()
+        return call()
 
 
 def custom_id(request_id: str) -> str:
@@ -240,10 +286,13 @@ def run_batch_cached(
         RuntimeError: If more than one request was submitted and every one was rejected as
             ``invalid_request_error``: the settings, not the requests, are at fault.
     """
+    refresh: Callable[[], None] = lambda: None
     if client is None:
         from anthropic import AnthropicGoogleCloud
 
-        client = cast('Any', AnthropicGoogleCloud())
+        token = FreshToken()
+        refresh = token.refresh
+        client = cast('Any', AnthropicGoogleCloud(token_provider=token))
 
     cached = read_cache(cache_path)
     keys = {request_id: result_key(text, system_prompt, response_model, model) for request_id, text in requests}
@@ -256,7 +305,9 @@ def run_batch_cached(
     start_on_a_new_line(cache_path)
 
     def collect(batch_id: str) -> None:
-        while (batch := client.messages.batches.retrieve(batch_id)).processing_status != 'ended':
+        while (
+            batch := _with_reauth(lambda: client.messages.batches.retrieve(batch_id), refresh)
+        ).processing_status != 'ended':
             logger.info(f'{batch_id}: {batch.processing_status}, {batch.request_counts.processing} processing')
             sleep(poll_seconds)
         unrequested = 0
@@ -313,7 +364,7 @@ def run_batch_cached(
         for request_id, text in pending
     ]
     for chunk in _chunks(batch_requests, max_batch_requests, max_batch_bytes):
-        batch = client.messages.batches.create(requests=chunk)
+        batch = _with_reauth(lambda chunk=chunk: client.messages.batches.create(requests=chunk), refresh)
         state['pending'].append(batch.id)
         _write_state(state_uri, state)
         logger.info(f'submitted {batch.id} with {len(chunk)} requests')
