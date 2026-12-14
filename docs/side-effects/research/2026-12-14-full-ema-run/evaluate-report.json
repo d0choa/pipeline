@@ -1,0 +1,213 @@
+{
+  "snapshot": "gs://side_effects_staging/ema/2026-12-10/side_effects/efc671f659fa-p2087b9a0",
+  "recall_run": true,
+  "sections": {
+    "overall": {
+      "products": {
+        "total": 1543,
+        "no_section": 6,
+        "failed": 7,
+        "extracted": 1530,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 1,
+        "median": 4.0,
+        "max": 35
+      },
+      "rows": {
+        "summary": 112451,
+        "contexts": 300356,
+        "dropped": 27215
+      },
+      "dropped": {
+        "share": 0.0830812251389775,
+        "by_reason": {
+          "event_not_in_quote": 26052,
+          "no_quote": 102,
+          "quote_not_on_page": 1061
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.07953084980050126,
+          "no_quote": 0.00031138287577349644,
+          "quote_not_on_page": 0.0032389924627027424
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.2593555647298539,
+          "frequencyWord": 0.5870899865492948,
+          "patientPopulation": 0.24273861684134826,
+          "severity": 0.21008070423097924
+        },
+        "summary": {
+          "frequencyCategory": 0.8123182541729287
+        }
+      },
+      "assertions": {
+        "placebo_only": 995,
+        "other_product": 3231,
+        "class_effect": 1398,
+        "negated": 1148,
+        "animal": 6,
+        "hypothetical": 984,
+        "observed": 292594
+      },
+      "judge": {
+        "precision": 0.9821040399122003,
+        "unclear_share": 0.006322347007905231,
+        "sample_weight": 0.8329455023447492,
+        "sample_n_judged": 349,
+        "sample_precision": 0.994269340974212,
+        "sample_unclear": 0.0028653295128939827,
+        "prose_only_weight": 0.07028918573255649,
+        "prose_only_n_judged": 463,
+        "prose_only_precision": 0.9071274298056156,
+        "prose_only_unclear": 0.03023758099352052,
+        "disagreement_weight": 0.09676531192269433,
+        "disagreement_n_judged": 2245,
+        "disagreement_precision": 0.93184855233853,
+        "disagreement_unclear": 0.018708240534521157,
+        "verdicts": {
+          "yes": 2859,
+          "unclear": 57,
+          "no": 141
+        },
+        "errors": 0,
+        "precision_too_few": false,
+        "run": {
+          "dropped_by_cap": 16484,
+          "judged": 3057,
+          "max_judge": 2000,
+          "selected": 19541
+        }
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 112451,
+          "null_rows": 0,
+          "distinct_terms": 11254,
+          "distinct_rate": 0.15603341034298915,
+          "row_rate": 0.5409556162239553
+        },
+        "termCanonical": {
+          "rows": 300356,
+          "null_rows": 275440,
+          "distinct_terms": 1757,
+          "distinct_rate": 0.3187250996015936,
+          "row_rate": 0.5776208059078504
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 300,
+        "units_vacuous": 23,
+        "found": 6725,
+        "missed": 268,
+        "recall": 0.9616759616759617,
+        "recall_macro": 0.9580857410558384
+      }
+    },
+    "full": {
+      "products": {
+        "total": 1543,
+        "failed": 7,
+        "no_section": 6,
+        "extracted": 1530,
+        "missing_from_snapshot": 0
+      },
+      "units_per_product": {
+        "min": 1,
+        "median": 4.0,
+        "max": 35
+      },
+      "rows": {
+        "summary": 112451,
+        "contexts": 300356,
+        "dropped": 27215
+      },
+      "dropped": {
+        "share": 0.0830812251389775,
+        "by_reason": {
+          "quote_not_on_page": 1061,
+          "no_quote": 102,
+          "event_not_in_quote": 26052
+        },
+        "by_reason_share": {
+          "event_not_in_quote": 0.07953084980050126,
+          "quote_not_on_page": 0.0032389924627027424,
+          "no_quote": 0.00031138287577349644
+        }
+      },
+      "fill_rates": {
+        "contexts": {
+          "frequencyPercent": 0.2593555647298539,
+          "frequencyWord": 0.5870899865492948,
+          "patientPopulation": 0.24273861684134826,
+          "severity": 0.21008070423097924
+        },
+        "summary": {
+          "frequencyCategory": 0.8123182541729287
+        }
+      },
+      "assertions": {
+        "negated": 1148,
+        "animal": 6,
+        "placebo_only": 995,
+        "class_effect": 1398,
+        "observed": 292594,
+        "hypothetical": 984,
+        "other_product": 3231
+      },
+      "judge": {
+        "precision": 0.9821040399122003,
+        "unclear_share": 0.006322347007905231,
+        "sample_weight": 0.8329455023447492,
+        "sample_n_judged": 349,
+        "sample_precision": 0.994269340974212,
+        "sample_unclear": 0.0028653295128939827,
+        "prose_only_weight": 0.07028918573255649,
+        "prose_only_n_judged": 463,
+        "prose_only_precision": 0.9071274298056156,
+        "prose_only_unclear": 0.03023758099352052,
+        "disagreement_weight": 0.09676531192269433,
+        "disagreement_n_judged": 2245,
+        "disagreement_precision": 0.93184855233853,
+        "disagreement_unclear": 0.018708240534521157,
+        "verdicts": {
+          "unclear": 57,
+          "no": 141,
+          "yes": 2859
+        },
+        "errors": 0,
+        "precision_too_few": false
+      },
+      "efo": {
+        "adverseEvent": {
+          "rows": 112451,
+          "null_rows": 0,
+          "distinct_terms": 11254,
+          "distinct_rate": 0.15603341034298915,
+          "row_rate": 0.5409556162239553
+        },
+        "termCanonical": {
+          "rows": 300356,
+          "null_rows": 275440,
+          "distinct_terms": 1757,
+          "distinct_rate": 0.3187250996015936,
+          "row_rate": 0.5776208059078504
+        }
+      },
+      "recall": {
+        "status": "run",
+        "units_checked": 300,
+        "units_vacuous": 23,
+        "found": 6725,
+        "missed": 268,
+        "recall": 0.9616759616759617,
+        "recall_macro": 0.9580857410558384
+      }
+    }
+  },
+  "cost": null
+}

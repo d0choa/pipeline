@@ -51,3 +51,9 @@ Notes: `research/prior-art-and-benchmarks.md`, `research/label-sources.md`,
   0.59 / 0.64 and 0.82 / 0.80. Two spike parser bugs found and fixed on the way.
   `research/2026-12-10-input-bakeoff.md`.
 - Next: the written design, a builder check, then the implementation plan.
+
+## 2026-12-14 — Full EMA run
+
+- All 1,543 EMA products on pts dev8: 1,530 extracted, 112,451 summary rows, judge precision 0.982, recall 0.962
+  (0.98 without Tecentriq). Claude spend $55.19 plus $1.49 recall. Two failed attempts first (pis re-download, a 401
+  on an expiring metadata token, fixed in `6406872b`). `research/2026-12-14-full-ema-run.md`.
