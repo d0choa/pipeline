@@ -44,8 +44,8 @@ Half of the missed events are one product, Tecentriq, the known footnote gap.
 - **Products not extracted.** No section 4.8 found: Norvir, Kaletra, Lumigan, Humira, Ganfort, Waylivra. Failed: five
   downloads (Puregon, Volibris, Zoledronic acid Teva, NovoEight, Qinlock), one skipped URL (Clopidogrel ratiopharm),
   and Tecvayli, whose half pages still stopped at max_tokens.
-- **Judge cap.** 19,541 rows were selected for judging; the 2,000-request cap judged 3,057 rows (the rest of the cap
-  plus stored answers from the sample) and left 16,484 unjudged. Precision is the stratum-weighted estimate.
+- **Judge cap.** 19,541 rows were selected for judging; the cap (`max_judge` 2,000; 1,998 requests were sent) judged
+  3,057 rows and left 16,484 unjudged. Precision is the stratum-weighted estimate.
 - **Confidence.** The summary's `confidence` column is empty, as in the sample; nothing fills it yet. `agreement` (mean
   0.95 over the three runs) is the available signal.
 
