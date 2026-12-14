@@ -25,7 +25,8 @@ Work agreed for later plans. Plan 2 covers evaluation and gold; plan 3 the relea
 ## Next extraction plan
 
 From reading the full run's semaglutide (Ozempic, Rybelsus, Wegovy, Kayshild, Kyinsu), ivacaftor (Kalydeco,
-Orkambi, Symkevi, Kaftrio, Alyftrek) and pembrolizumab (Keytruda) labels against their PDFs (David, 2026-12-14).
+Orkambi, Symkevi, Kaftrio, Alyftrek), pembrolizumab (Keytruda), tezepelumab (Tezspire) and indacaterol / glycopyrronium
+(Onbrez, Ultibro, Seebri) labels against their PDFs (David, 2026-12-14).
 Keytruda's three-column Table 2 (monotherapy / with chemotherapy, RT or CRT / with axitinib or lenvatinib) came out
 right in about 40 cells checked against the rendered pages, and its footnote of grouped terms (about 135 members) is
 complete with the right parents.
@@ -49,6 +50,18 @@ complete with the right parents.
   palmar-plantar erythrodysaesthesia, proteinuria, stomatitis and weight decreased with axitinib or lenvatinib; rash
   maculo-papular with enfortumab vedotin): they are emitted as pembrolizumab's, without a headline. Same provenance
   field as above.
+- **Source and dose reach the summary.** Contexts already carry `source` (`clinical_trial`, `postmarketing`,
+  `unspecified`) and `dose`, but `summary_frame` uses `source` only for the `not known` rule and drops `dose`.
+  Post-marketing provenance is common: 750 of 1,526 products (49%) have at least one post-marketing context, 5% of
+  observed product-event pairs. Assertions that today act as filters are as common: `other_product` in 171
+  products, `class_effect` in 190. Onbrez tremor is "common" only at 600 microgram, twice the maximum dose; the
+  context holds `dose` 600, the summary shows plain `common`. Add per-entry `source` and `dose` to
+  `frequencyByPopulation` (or a provenance list), alongside the provenance field above.
+- **Resolve footnote markers across pages.** Table footnotes are often on the next page, so the reader of the
+  cell's page never sees them: Ultibro's footnote 2 (post-marketing) reached dysphonia, on the footnote's page, but
+  not angioedema, a page earlier (`unspecified`); footnote 1 ("observed with Ultibro Breezhaler, but not with the
+  individual components", glaucoma and pyrexia) has no `source` value at all. Give the reader the section's
+  footnotes with every page, and add a provenance value for a combination-only event.
 - **Severity-restricted rates reach the summary.** Keytruda's laboratory shifts give about 25 Grade 3 or 4
   percentages per regimen (lymphocytes decreased 9.9% monotherapy, 31.7% with chemotherapy). Contexts hold them with
   `severity`, but `summary_frame` sets subset rates aside, so those events have no frequency in the summary. Severity
@@ -67,12 +80,17 @@ complete with the right parents.
   "dyspnea". Keytruda: "Sjogren's syndrome" is two rows, straight and curly apostrophe (fold punctuation in
   `eventKey`, cheap); laboratory names beside table names ("lymphocyte(s) decreased", "bilirubin increased" / "blood
   bilirubin increased"); "severe skin reactions" / "immune-mediated severe skin reactions".
+- **One rule for compound table terms.** Onbrez and Ultibro split them three ways: "Hyperglycaemia and diabetes
+  mellitus" and "Bladder obstruction and urinary retention" give the whole term plus both parts (three rows);
+  "Pruritus/rash" gives only the two parts; "Oropharyngeal pain including throat irritation" gives the whole, the
+  first part, and "throat irritation" as a manifestation. Emit the parts as reactions with the table frequency and
+  keep the whole as a grouping.
 - **Smaller:** composite-endpoint parts that are procedures kept as symptoms (retinal photocoagulation, intravitreal
   treatment); prose phrases that are not side-effect terms (Orkambi "decline in ppFEV1", "worsening liver function");
   Rybelsus "anti-semaglutide antibodies" kept because the judge cap left it unjudged (Wegovy's was rejected); Keytruda: members of "severe skin
   reactions" listed as "Grade ≥ 3 of" lose the grade, counts in small cohorts are not turned into percentages (acute
   GVHD in 6 of 14 patients after HSCT), 23 of 286 rows judged under the cap, population variants up to 14 entries
-  per reaction (one 51% anaemia under three wordings).
+  per reaction (one 51% anaemia under three wordings); 1 of 68 Onbrez and Ultibro rows judged.
 
 ## Plan 3 (mapping)
 
@@ -89,8 +107,23 @@ lookup table maps 0.680 of summary rows and 0.346 of distinct terms (0.658 / 0.2
   The 669 unmapped terms seen in 10 or more products are the place to start.
 - **Combination products and ChEMBL**: a combination product maps to several molecules. Use the provenance field
   (next extraction plan) so molecule-level aggregation does not give every component the others' side effects
-  (elexacaftor inheriting ivacaftor's gynaecomastia).
+  (elexacaftor inheriting ivacaftor's gynaecomastia). Ultibro (indacaterol + glycopyrronium) against Onbrez
+  (indacaterol) and Seebri (glycopyrronium): the combination's side effects split cleanly by component (ischaemic
+  heart disease, tachycardia, muscle spasm only in Onbrez; dry mouth, urinary retention, dental caries only in Seebri;
+  glaucoma and pyrexia in neither, as Ultibro's footnote says). Keep combination side effects at product level and
+  attribute to a component only with evidence from a single-component product's label. Frequencies are per product
+  (ischaemic heart disease common with Onbrez, uncommon with Ultibro), so do not pool them by molecule.
+- **Restrict mapping to effect ontologies.** Tezspire "Hypersensitivity" maps to `GO_0002524` (a Gene Ontology
+  process): the lookup table carries GO labels. Keep EFO, MONDO and HP for side effects, or flag other prefixes.
 - **Ranked list of missing terms for EFO** (D12, D27), by number of products, from the same unmapped set.
+
+## Coverage: nationally authorised products
+
+Codeine, paracetamol, metamizole (Nolotil) and salbutamol (albuterol) are not in the EMA run: they are authorised
+nationally (and mutual-recognition / decentralised procedures), not centrally, so EMA publishes no label. Many old,
+widely used drugs are in that set. Sources if coverage becomes a priority: national agencies' product databases
+(AEMPS CIMA has an open API; BfArM, MHRA/eMC and others), in national languages. Metamizole is not FDA-approved
+either, so the FDA plan does not cover it (David, 2026-12-14).
 
 ## FDA plan
 
