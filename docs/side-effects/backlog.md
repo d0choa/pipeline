@@ -24,8 +24,11 @@ Work agreed for later plans. Plan 2 covers evaluation and gold; plan 3 the relea
 
 ## Next extraction plan
 
-From reading the full run's semaglutide (Ozempic, Rybelsus, Wegovy, Kayshild, Kyinsu) and ivacaftor (Kalydeco,
-Orkambi, Symkevi, Kaftrio, Alyftrek) labels against their PDFs (David, 2026-12-14).
+From reading the full run's semaglutide (Ozempic, Rybelsus, Wegovy, Kayshild, Kyinsu), ivacaftor (Kalydeco,
+Orkambi, Symkevi, Kaftrio, Alyftrek) and pembrolizumab (Keytruda) labels against their PDFs (David, 2026-12-14).
+Keytruda's three-column Table 2 (monotherapy / with chemotherapy, RT or CRT / with axitinib or lenvatinib) came out
+right in about 40 cells checked against the rendered pages, and its footnote of grouped terms (about 135 members) is
+complete with the right parents.
 
 - **A row in the product's own table is the product's side effect; provenance is a field, not a filter.** Kyinsu lost
   five table rows (delayed gastric emptying, intestinal obstruction, angioedema, increased lipase, increased amylase)
@@ -34,6 +37,23 @@ Orkambi, Symkevi, Kaftrio, Alyftrek) labels against their PDFs (David, 2026-12-1
   related regimens; those were kept, but the asterisk is lost, so the ear, breast and gynaecomastia rows of ivacaftor
   alone look like Kaftrio's own. Keep every table row and record where it was observed (this product, a component
   alone, a related regimen, post-marketing of another product).
+- **Headline frequency from the drug alone; combination regimens are populations with their partners.** The summary
+  headline is an agreement-weighted vote over every context when none lacks a population and treatment, so a table
+  column per regimen votes. Keytruda's headline matches the monotherapy column for 102 of 105 reactions; neutropenia,
+  thrombocytopenia and leukopenia are pulled up by the chemotherapy column, and six events stated only in a
+  combination column get a headline as pembrolizumab's own (febrile neutropenia, acute kidney injury, lipase
+  increased, urinary tract infection, injection site reaction, immune-mediated severe skin reactions), against the
+  table's footnote that the frequencies "may not be fully attributable to pembrolizumab alone". Take the headline
+  from the monotherapy column when the label has one; record each combination column as a population naming the
+  partner drugs. Prose about a combination names partner-drug reactions absent from the table (dysphonia,
+  palmar-plantar erythrodysaesthesia, proteinuria, stomatitis and weight decreased with axitinib or lenvatinib; rash
+  maculo-papular with enfortumab vedotin): they are emitted as pembrolizumab's, without a headline. Same provenance
+  field as above.
+- **Severity-restricted rates reach the summary.** Keytruda's laboratory shifts give about 25 Grade 3 or 4
+  percentages per regimen (lymphocytes decreased 9.9% monotherapy, 31.7% with chemotherapy). Contexts hold them with
+  `severity`, but `summary_frame` sets subset rates aside, so those events have no frequency in the summary. Severity
+  is a project goal: add severity-restricted entries (a `severity` field in `frequencyByPopulation`, or a list of
+  their own).
 - **Normalise population and treatment before merging.** Kalydeco's Rash carries 22 `frequencyByPopulation` entries
   for about 7 facts ("males 2 to < 6 years, 32.4%" four times in different wording); a bare "males" holds both 32.4%
   and 5.8% from different studies. Keep the study when the label names one.
@@ -44,10 +64,15 @@ Orkambi, Symkevi, Kaftrio, Alyftrek) labels against their PDFs (David, 2026-12-1
   Kyinsu "Non-arteritic anterior ischaemic" (+ "optic neuropathy").
 - **Collapse term variants within a label.** NAION twice in Ozempic; Kayshild hypoglycaemia four ways; Kalydeco and
   Orkambi "ALT increased" / "Increased ALT" / "Aminotransferase increased" / "Transaminase elevations"; "Dyspnoea" and
-  "dyspnea".
+  "dyspnea". Keytruda: "Sjogren's syndrome" is two rows, straight and curly apostrophe (fold punctuation in
+  `eventKey`, cheap); laboratory names beside table names ("lymphocyte(s) decreased", "bilirubin increased" / "blood
+  bilirubin increased"); "severe skin reactions" / "immune-mediated severe skin reactions".
 - **Smaller:** composite-endpoint parts that are procedures kept as symptoms (retinal photocoagulation, intravitreal
   treatment); prose phrases that are not side-effect terms (Orkambi "decline in ppFEV1", "worsening liver function");
-  Rybelsus "anti-semaglutide antibodies" kept because the judge cap left it unjudged (Wegovy's was rejected).
+  Rybelsus "anti-semaglutide antibodies" kept because the judge cap left it unjudged (Wegovy's was rejected); Keytruda: members of "severe skin
+  reactions" listed as "Grade ≥ 3 of" lose the grade, counts in small cohorts are not turned into percentages (acute
+  GVHD in 6 of 14 patients after HSCT), 23 of 286 rows judged under the cap, population variants up to 14 entries
+  per reaction (one 51% anaemia under three wordings).
 
 ## Plan 3 (mapping)
 
