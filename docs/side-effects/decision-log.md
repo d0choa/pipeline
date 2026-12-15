@@ -338,3 +338,31 @@ reactions", Pavblu "Arterial thromboembolic events". They now go to a fifth snap
 schema and judge columns, and `summary` keeps every other row. `counts['rejected']` counts them and `counts['summary']`
 counts the split summary. `evaluate.py` concatenates `rejected` to `summary` for the judge section only, so judged
 precision still counts the `no` verdicts; a snapshot without `rejected` reads as before.
+
+## D40 — Rows the label does not give as the product's own stay, tagged
+
+2026-12-15 · David · Side effects the label ties to another product, a component alone, a class or a combination only
+(Kyinsu's semaglutide-alone rows, Afstyla anaphylaxis, Keytruda febrile neutropenia) stay summary rows with an
+`attribution` field (`product`, `combination`, `component`, `other_product`, `class`). The default filter for consumers
+is `attribution = product`. Preferred to a separate table: one table, and the same rule as scoping regimens rather than
+dropping them. Design: `design/2026-12-15-part-a-summary-design.md`.
+
+## D41 — The headline never comes from a severity-restricted rate
+
+2026-12-15 · David · `frequencyCategory` means the drug's own rate across all grades. Grade 3–4, serious or severe
+rates are rate entries with `severityScope`; an event with only such rates (Keytruda lymphocytes decreased, 9.9%
+Grade 3–4 alone) has no headline. A floor would often understate the all-grades rate and mixes two meanings in one
+column.
+
+## D42 — Part A labels contexts in a step of its own
+
+2026-12-15 · David · Regimen type and partners, main regimen, attribution, severity scope and the subset and comparator
+tests become columns of `contexts`, each set by one function, before the summary votes (approach B). Preferred to
+extending `summary_frame` in place, because the rules interact (Keytruda's unstated-context vote, Thalidomide's syncope
+fallback) and each must be tested alone.
+
+## D43 — Regimen rules
+
+2026-12-15 · David · As in the backlog's "Regimens" item: structure the treatment; with drug-alone data the headline
+comes from it; without, the label's main regimen (read from the label, not counted) is the drug's rate; any other
+regimen keeps its band scoped by `frequencyCategoryRegimen`; a product-level `studiedWith` holds the main regimen.
