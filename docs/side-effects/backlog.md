@@ -21,8 +21,67 @@ Work agreed for later plans. Plan 2 covers evaluation and gold; plan 3 the relea
   dropping rows, and consider observed-only agreement.
 - **Judge cap** (ruling R14). `max_judge: 2000` in `pts/config.yaml` was set for the first full
   run; set it from the calibration's needs.
+- **Gold on current labels** (D13; David, 2026-12-15). The 12 gold labels came from the SIDER extraction, so five are
+  2009–2012 label versions (Exelon, Invega, Thalidomide, Eliquis, Rivastigmine Actavis) and four of the twelve
+  medicines are not in the full run (Sustiva, Docetaxel Mylan and Olanzapine Apotex withdrawn; Agamree, see the input
+  join below). On the 8 still in the run the full run scores 0.79 / 0.85 against 0.81 / 0.89 for the gold run, and the
+  gap is text added since curation (Thalidomide category precision 1.00 to 0.53). Build the ~30 new gold labels from
+  the run's own current PDFs, and include labels that test the regimen rules (Keytruda, Ibrance, Thalidomide) and
+  fixed-dose combinations.
+- **OnSIDES scoring fixes.** Three things understate the full run's OnSIDES scores:
+  - The "two of three runs" arm filters contexts on `agreement`, which is per context: a population worded
+    differently by each run gives three contexts at 1/3 although `eventAgreement` is 1.0 (Sylvant rash and pruritus:
+    "MCD patients", "MCD patients treated at recommended dosage", none). Filtering on `eventAgreement` gives 0.85 /
+    0.86 instead of 0.82 / 0.88 (median label recall 0.87); Orfadin (0.04) and Sylvant (0.09) stop being outliers.
+    `experiments/side_effects/onsides/run_onsides.py` line 256; the gold scorer already uses event-level agreement.
+  - Label versions: OnSIDES annotated April 2026 labels. Iasibon's current PDF holds only the film-coated tablets
+    SmPC; none of the 76 missed terms (alopecia, cataract, migraine, arthralgia…) occur in it, so they come from the
+    infusion SmPC since removed. Flag labels whose SmPC set changed and score them apart.
+  - Garbled annotations: Zirabev and Abevmy (bevacizumab) annotations are glued PDF text and footnote letters
+    ("disordersdiarrhoea", "abscessb", "congestive hear t failure"), so our matching rows (osteonecrosis of the jaw,
+    PRES, rectovaginal fistulae) count as extra. The rest are not side effects: risk factors (gastric ulcer disease,
+    diverticulitis, colitis as causes of perforation), partner-drug effects (nail disorders with paclitaxel) and
+    outcomes (death, hospitalisation). Drop annotations that do not occur as a phrase in the label text. Without the
+    three labels the union arm is 0.88 / 0.85.
+- **Fill `confidence`.** It is null by design: plan 1 left it "null until plan 2's calibration", and the calibration
+  was never planned because plan 2 became the fix rounds 2a–2e. The design (section 6) calibrates a logistic model
+  over agreement, judge verdict, verbalised confidence, table vs prose and assertion on the gold. Today the extraction
+  asks for no verbalised confidence, the judge verdict exists for 3,057 of 112,451 rows (cap), and the gold is old.
+  A first version needs no spend: fit on `eventAgreement`, table vs prose, role, `quoteFromPage` and the number of
+  pages, against the 136 OnSIDES labels (current text) and the 8 gold medicines in the run; refit when the
+  current-label gold lands. Then choose the release threshold so the bar (D10) holds.
 
 ## Next extraction plan
+
+Input and reading (from the full run's follow-ups, checked 2026-12-15):
+
+- **The input join drops 31 authorised products, Agamree among them.** pis joins EMA's documents report to the
+  medicines report on `ema_product_number` as written (`pis/src/pis/tasks/ema_product_information.py`, line 72).
+  - 4 products carry a trailing space in the documents report (Agamree `"EMEA/H/C/005679 "`, Elucirem, Vueway,
+    Hympavzi).
+  - 27 have their product-information PDF filed under the number of an earlier refused or withdrawn application of
+    the same medicine (Cimzia 000740 refused, authorised as 001037; Mylotarg, Multaq, Liprolog, Vanflyta, Zynyz,
+    Roctavian, Eladynos, Eurneffy as "Neffy"…).
+  - Strip the number, and when an authorised product has no document under it, join on the EPAR page slug
+    (`medicine_url` `…/EPAR/cimzia` to `cimzia-epar-product-information_en.pdf`). That resolves all 31 and changes
+    none of the 1,543 already matched. Extracting them costs about $1.
+- **Retry failed downloads.** Volibris, Puregon, Qinlock, Zoledronic acid Teva and NovoEight failed on EMA's 429
+  throttling after 8 attempts; a retry the next day still got 429 for four (Puregon came through). Retry failures in
+  a later pass with a longer wait, or with the incremental download above. Clopidogrel ratiopharm's URL ends in
+  `_en.pdf-0`, which `ENGLISH_PDF` rejects: accept a `-<n>` suffix.
+- **Locate section 4.8 with pdfium.** The six labels "without a 4.8" all have one. pdfplumber reads almost no
+  characters in Norvir, Kaletra, Lumigan, Humira and Ganfort (0–97 per page against about 3,000 for pdfium), and
+  Waylivra's heading sits at the end of the previous paragraph's line ("…drive and use machines. 4.8 Undesirable" /
+  "effects"), which `SECTION_START`'s `^` misses. Locating with pypdfium2 text, and accepting the heading after a
+  sentence end, fixes both and is the first step of the speed-up below.
+- **Faster PDF reading** (David, 2026-12-13). Reading took 4.7 h of the run (about 11 s a PDF, pdfplumber on every
+  page, one PDF at a time). Locate 4.8 to 4.9 with pypdfium2 and run pdfplumber only on those pages (about 10–20x);
+  a process pool over the VM's cores (6–7x); store page units keyed by PDF content hash so reruns read only changed
+  PDFs. Check the sample still yields the same 533 units, so stored extractions stay valid and nothing is paid twice.
+- **Split capped pages further.** Tecvayli failed: its half pages still stopped at `max_tokens`. Halve again
+  (quarters) when a half caps, to a small depth, before failing the product.
+
+From reading labels:
 
 From reading the full run's semaglutide (Ozempic, Rybelsus, Wegovy, Kayshild, Kyinsu), ivacaftor (Kalydeco,
 Orkambi, Symkevi, Kaftrio, Alyftrek), pembrolizumab (Keytruda), tezepelumab (Tezspire) and indacaterol / glycopyrronium
@@ -37,7 +96,8 @@ complete with the right parents.
   The CFTR combinations' tables mix rows seen with the product (asterisked) with rows from ivacaftor monotherapy and
   related regimens; those were kept, but the asterisk is lost, so the ear, breast and gynaecomastia rows of ivacaftor
   alone look like Kaftrio's own. Keep every table row and record where it was observed (this product, a component
-  alone, a related regimen, post-marketing of another product).
+  alone, a related regimen, post-marketing of another product). Statements about the class or an arm difference
+  kept as the product's reactions (Afstyla anaphylaxis, Tecentriq IMpower150 arm differences) get the same field.
 - **Regimens: a structured treatment, a scoped headline and a product note** (David, 2026-12-15). Today the
   headline is a vote over the contexts with no population and no treatment, else over every context, and
   `treatmentDescription` is free text (Keytruda: about 25 wordings for three regimens; 4,115 distinct strings in the
@@ -98,7 +158,11 @@ complete with the right parents.
   cell's page never sees them: Ultibro's footnote 2 (post-marketing) reached dysphonia, on the footnote's page, but
   not angioedema, a page earlier (`unspecified`); footnote 1 ("observed with Ultibro Breezhaler, but not with the
   individual components", glaucoma and pyrexia) has no `source` value at all. Give the reader the section's
-  footnotes with every page, and add a provenance value for a combination-only event.
+  footnotes with every page, and add a provenance value for a combination-only event. The reverse case is the
+  largest recall gap of the run: Tecentriq's footnote pages 23 and 89 start mid-list with markers whose rows are on
+  the page before ("ac Includes reports of proteinuria, protein urine present…"), so they yield 4 and 16 member rows
+  against 223 on page 22, and account for 129 of the 268 events the recall check found missing. Give the reader the
+  previous page's marked rows (marker to term) with every footnote page.
 - **Severity-restricted rates reach the summary.** Keytruda's laboratory shifts give about 25 Grade 3 or 4
   percentages per regimen (lymphocytes decreased 9.9% monotherapy, 31.7% with chemotherapy). Contexts hold them with
   `severity`, but `summary_frame` sets subset rates aside, so those events have no frequency in the summary. Severity
@@ -169,6 +233,8 @@ lookup table maps 0.680 of summary rows and 0.346 of distinct terms (0.658 / 0.2
 - **Ranked list of missing terms for EFO** (D12, D27), by number of products, from the same unmapped set.
 
 ## Coverage: nationally authorised products
+
+Out of scope for now (David, 2026-12-14); kept here for when it comes back.
 
 Codeine, paracetamol, metamizole (Nolotil) and salbutamol (albuterol) are not in the EMA run: they are authorised
 nationally (and mutual-recognition / decentralised procedures), not centrally, so EMA publishes no label. Many old,
