@@ -60,15 +60,27 @@ complete with the right parents.
     partner-drug reactions (dysphonia, palmar-plantar erythrodysaesthesia, proteinuria, stomatitis, weight decreased
     with axitinib or lenvatinib; rash maculo-papular with enfortumab vedotin).
   - **Labels without a drug-alone column** (Ibrance, Palbociclib Viatris: all data "in combination with endocrine
-    therapy"): the label's rates are the drug's rates. Contexts stated with the label's regimen (and pooled ones)
-    count as if no treatment were stated; `frequencyCategoryRegimen` stays empty. This gives a headline to the lab
-    table rows that today have none because every Table 5 row carries its column heading as the treatment (WBC,
-    neutrophils and platelets decreased, very common); nothing else changes, and the 23 footnote members of grouped
-    terms (Rash, Stomatitis, Venous thromboembolism, Anaemia) rightly keep no headline of their own: the label gives
-    only the group's rate.
-  - **Product note:** a product-level `studiedWith` lists the regimens the label's safety data come from when it has
-    no drug-alone column ("with letrozole or fulvestrant" for palbociclib), so a drug page can say none of the rates
-    are for the drug alone. Needs the partner canonicalisation: Ibrance gives three strings for one regimen family.
+    therapy"): the label's main regimen is the drug's rate. Contexts stated with the main regimen, pooled ones and
+    those with no treatment count as if no treatment were stated; `frequencyCategoryRegimen` stays empty. This gives a
+    headline to the lab table rows that today have none because every Table 5 row carries its column heading as the
+    treatment (WBC, neutrophils and platelets decreased, very common); nothing else changes, and the 23 footnote
+    members of grouped terms (Rash, Stomatitis, Venous thromboembolism, Anaemia) rightly keep no headline of their
+    own: the label gives only the group's rate.
+  - **The main regimen comes from the label, not from counting contexts.** Thalidomide (BMS and Lipomed) has two:
+    Table 3 is the pivotal study with melphalan and prednisone (MPT), named only in the caption, so its rows carry no
+    treatment; the summary adds that thalidomide "in combination with dexamethasone in other clinical studies" led to
+    15 reactions with bands (fatigue very common; transient ischaemic event, syncope, vertigo, hypotension, mood
+    altered, anxiety, blurred vision, nausea, dyspepsia common; cerebrovascular accident, diverticular perforation,
+    peritonitis, orthostatic hypotension, bronchitis uncommon). Contexts naming dexamethasone (30) outnumber those
+    naming MPT (25), so counting picks the wrong one. Read the main regimen once per label (the 4.8 opening or the
+    table caption, in the extraction prompt or a small model call); any other regimen keeps its band scoped by
+    `frequencyCategoryRegimen` ("with dexamethasone" for the 15), and an event the main regimen names without a band
+    (syncope, in a sentence covering both regimens) takes the other regimen's band, scoped. The prototype takes the
+    main regimen as an argument in its place.
+  - **Product note:** a product-level `studiedWith` holds that main regimen when the label has no drug-alone column
+    ("with letrozole or fulvestrant" for palbociclib, "with melphalan and prednisone" for thalidomide), so a drug page
+    can say none of the rates are for the drug alone. Needs the partner canonicalisation: Ibrance names one regimen
+    family three ways.
   - **Population entries** group by the structured regimen, with the drug-alone entry listed as such (Keytruda: 458
     entries to 370, at most 10 per reaction instead of 14).
   - Consumers (the platform's display, the evaluations) filter `frequencyCategoryRegimen` to empty or `drug alone`
@@ -110,7 +122,8 @@ complete with the right parents.
   mellitus" and "Bladder obstruction and urinary retention" give the whole term plus both parts (three rows);
   "Pruritus/rash" gives only the two parts; "Oropharyngeal pain including throat irritation" gives the whole, the
   first part, and "throat irritation" as a manifestation. Emit the parts as reactions with the table frequency and
-  keep the whole as a grouping.
+  keep the whole as a grouping. Thalidomide: "Hearing impaired or deafness" and "Menstrual disorders including
+  amenorrhea" give three rows each.
 - **Smaller:** composite-endpoint parts that are procedures kept as symptoms (retinal photocoagulation, intravitreal
   treatment); prose phrases that are not side-effect terms (Orkambi "decline in ppFEV1", "worsening liver function");
   Rybelsus "anti-semaglutide antibodies" kept because the judge cap left it unjudged (Wegovy's was rejected); Keytruda: members of "severe skin
