@@ -38,18 +38,43 @@ complete with the right parents.
   related regimens; those were kept, but the asterisk is lost, so the ear, breast and gynaecomastia rows of ivacaftor
   alone look like Kaftrio's own. Keep every table row and record where it was observed (this product, a component
   alone, a related regimen, post-marketing of another product).
-- **Headline frequency from the drug alone; combination regimens are populations with their partners.** The summary
-  headline is an agreement-weighted vote over every context when none lacks a population and treatment, so a table
-  column per regimen votes. Keytruda's headline matches the monotherapy column for 102 of 105 reactions; neutropenia,
-  thrombocytopenia and leukopenia are pulled up by the chemotherapy column, and six events stated only in a
-  combination column get a headline as pembrolizumab's own (febrile neutropenia, acute kidney injury, lipase
-  increased, urinary tract infection, injection site reaction, immune-mediated severe skin reactions), against the
-  table's footnote that the frequencies "may not be fully attributable to pembrolizumab alone". Take the headline
-  from the monotherapy column when the label has one; record each combination column as a population naming the
-  partner drugs. Prose about a combination names partner-drug reactions absent from the table (dysphonia,
-  palmar-plantar erythrodysaesthesia, proteinuria, stomatitis and weight decreased with axitinib or lenvatinib; rash
-  maculo-papular with enfortumab vedotin): they are emitted as pembrolizumab's, without a headline. Same provenance
-  field as above.
+- **Regimens: a structured treatment, a scoped headline and a product note** (David, 2026-12-15). Today the
+  headline is a vote over the contexts with no population and no treatment, else over every context, and
+  `treatmentDescription` is free text (Keytruda: about 25 wordings for three regimens; 4,115 distinct strings in the
+  full run). Keytruda's three-column table (monotherapy / with chemotherapy, RT or CRT / with axitinib or
+  lenvatinib) lets the chemotherapy column set the headline of neutropenia, thrombocytopenia and leukopenia, and gives
+  five events seen only with a combination a headline as pembrolizumab's own (febrile neutropenia, acute kidney
+  injury, lipase increased, urinary tract infection, injection site reaction), against the footnote that they "may
+  not be fully attributable to pembrolizumab alone". Some runs leave the regimen out of a table cell, and that context
+  then votes as the drug's own rate. Rule, prototyped on the stored contexts
+  (`experiments/side_effects/regimens/regimen_rules.py`):
+  - **Structure the treatment.** Type each context's treatment (drug alone, combination, sequence, pooled across
+    regimens, comparator, none stated) and canonicalise the partners (rules first, a cheap model pass for the rest);
+    keep the free text.
+  - **Labels with a drug-alone column** (Keytruda): the headline comes from the drug-alone contexts. An event without
+    them takes its band from the combination contexts (largest agreement, ties to the higher band), scoped by a new
+    `frequencyCategoryRegimen` naming the regimen. Contexts with no regimen vote only when the event has no
+    combination context (Keytruda's immune-mediated severe skin reactions, 1.7% in prose, keeps `common`). Keytruda:
+    106 of 106 headlines match the monotherapy column (103 today); neutropenia and thrombocytopenia very common to
+    common, leukopenia common to uncommon; 20 events flagged as seen with a combination, among them the prose
+    partner-drug reactions (dysphonia, palmar-plantar erythrodysaesthesia, proteinuria, stomatitis, weight decreased
+    with axitinib or lenvatinib; rash maculo-papular with enfortumab vedotin).
+  - **Labels without a drug-alone column** (Ibrance, Palbociclib Viatris: all data "in combination with endocrine
+    therapy"): the label's rates are the drug's rates. Contexts stated with the label's regimen (and pooled ones)
+    count as if no treatment were stated; `frequencyCategoryRegimen` stays empty. This gives a headline to the lab
+    table rows that today have none because every Table 5 row carries its column heading as the treatment (WBC,
+    neutrophils and platelets decreased, very common); nothing else changes, and the 23 footnote members of grouped
+    terms (Rash, Stomatitis, Venous thromboembolism, Anaemia) rightly keep no headline of their own: the label gives
+    only the group's rate.
+  - **Product note:** a product-level `studiedWith` lists the regimens the label's safety data come from when it has
+    no drug-alone column ("with letrozole or fulvestrant" for palbociclib), so a drug page can say none of the rates
+    are for the drug alone. Needs the partner canonicalisation: Ibrance gives three strings for one regimen family.
+  - **Population entries** group by the structured regimen, with the drug-alone entry listed as such (Keytruda: 458
+    entries to 370, at most 10 per reaction instead of 14).
+  - Consumers (the platform's display, the evaluations) filter `frequencyCategoryRegimen` to empty or `drug alone`
+    by default. Same provenance field as above for reactions the label ties to a partner.
+  - Size: about 159 products have drug-alone and combination contexts, about 270 combination contexts only (pattern
+    counts); run the prototype over both and read about 10 before building.
 - **Source and dose reach the summary.** Contexts already carry `source` (`clinical_trial`, `postmarketing`,
   `unspecified`) and `dose`, but `summary_frame` uses `source` only for the `not known` rule and drops `dose`.
   Post-marketing provenance is common: 750 of 1,526 products (49%) have at least one post-marketing context, 5% of
@@ -65,7 +90,8 @@ complete with the right parents.
 - **Severity-restricted rates reach the summary.** Keytruda's laboratory shifts give about 25 Grade 3 or 4
   percentages per regimen (lymphocytes decreased 9.9% monotherapy, 31.7% with chemotherapy). Contexts hold them with
   `severity`, but `summary_frame` sets subset rates aside, so those events have no frequency in the summary. Severity
-  is a project goal: add severity-restricted entries (a `severity` field in `frequencyByPopulation`, or a list of
+  is a project goal (Ibrance's Table 4 gives Grade 3 and Grade 4 rates for 34 reactions, none in the summary): add
+  severity-restricted entries (a `severity` field in `frequencyByPopulation`, or a list of
   their own).
 - **Normalise population and treatment before merging.** Kalydeco's Rash carries 22 `frequencyByPopulation` entries
   for about 7 facts ("males 2 to < 6 years, 32.4%" four times in different wording); a bare "males" holds both 32.4%
@@ -124,7 +150,7 @@ lookup table maps 0.680 of summary rows and 0.346 of distinct terms (0.658 / 0.2
   - Frequencies are per product (ischaemic heart disease common with Onbrez, uncommon with Ultibro): do not pool them
     by molecule.
   - Not the same case as co-administered regimens in a single-ingredient label (Keytruda with chemotherapy): those
-    stay populations naming the partners, with the headline from the drug-alone column (see "Headline frequency from the drug alone" under Next extraction plan).
+    stay populations naming the partners, with the headline from the drug-alone column (see "Regimens" under Next extraction plan).
 - **Restrict mapping to effect ontologies.** Tezspire "Hypersensitivity" maps to `GO_0002524` (a Gene Ontology
   process): the lookup table carries GO labels. Keep EFO, MONDO and HP for side effects, or flag other prefixes.
 - **Ranked list of missing terms for EFO** (D12, D27), by number of products, from the same unmapped set.
