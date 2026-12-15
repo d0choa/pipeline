@@ -194,6 +194,29 @@ class JudgeVerdict(BaseModel):
     reason: str = Field(description='One sentence justifying the verdict.')
 
 
-def load_prompt(name: ExtractPrompt | Literal['judge']) -> str:
+RegimenTypeName = Literal['alone', 'combination', 'sequence', 'pooled', 'comparator', 'unstated']
+
+
+class MainRegimen(BaseModel):
+    """What the rates of a label's section 4.8 are for: the drug alone, or a regimen."""
+
+    has_drug_alone_data: bool = Field(description='True when the label gives rates for the drug given alone.')
+    main_regimen: str | None = Field(
+        description='Without drug-alone rates, the regimen the rates are for, as the label words it; else null.'
+    )
+    partners: list[str] = Field(description='Names of the other drugs in that regimen; empty when none.')
+    regimen_columns: list[str] = Field(
+        description='The table column headings or captions that name a regimen; empty when there are none.'
+    )
+
+
+class RegimenType(BaseModel):
+    """The type of one treatment string and the partner drugs it names."""
+
+    regimen_type: RegimenTypeName
+    partners: list[str] = Field(description='Lower-case names of the other drugs given with the product; else empty.')
+
+
+def load_prompt(name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type']) -> str:
     """Return a packaged system prompt."""
     return (resources.files(PROMPTS_PACKAGE) / f'{name}.txt').read_text(encoding='utf-8')

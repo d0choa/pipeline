@@ -1,7 +1,24 @@
 """Type the free-text treatment of a context into a regimen type and canonical partners, by rules."""
 
-import re
+from __future__ import annotations
 
+import hashlib
+import json
+import re
+from typing import TYPE_CHECKING, Any, Literal
+
+import polars as pl
+from pydantic import BaseModel
+
+from pts.transformers.clinical_mira.side_effects.extract import run_records
+from pts.transformers.clinical_mira.side_effects.schemas import MainRegimen, RegimenType, load_prompt
+from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
+from pts.transformers.clinical_mira.staged_outputs import schema_digest
+
+if TYPE_CHECKING:
+    from otter.config.model import Config
+
+RegimenPrompt = Literal['main_regimen', 'regimen_type']
 COMPARATOR = re.compile(r'^(comparator|placebo|control|active comparator)\b')
 SEQUENCE = re.compile(r'\bfollowed by\b|\b(before|after|following|prior to)\b.*\b(hsct|transplant\w*)\b')
 ALONE = re.compile(r'monotherap|\balone\b|single[- ]agent')
@@ -136,3 +153,250 @@ def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, lis
         return ('pooled', []) if RECEIVING.search(text) else None
     partners = _partners(treatment, substances)
     return None if partners is None else ('combination', partners)
+
+
+REGIMEN_MODEL = 'side_effects_regimen'
+TYPING_MODEL = 'side_effects_regtype'
+"""Names of the models in the record store."""
+REGIMEN_EFFORT = 'low'
+REGIMEN_MAX_TOKENS = 1000
+HAIKU = 'claude-haiku-5-5'
+MAX_TABLE_UNITS = 5
+INN_SPLIT = re.compile(r';| / ')
+
+
+def _substances(inn: str | None) -> list[str]:
+    return [s.strip().lower() for s in INN_SPLIT.split(inn or '') if s.strip()]
+
+
+def regimen_revision(model: str, system_prompt: str, response_model: type[BaseModel]) -> str:
+    """The sha256 hex of what shapes an answer: the schema digest, prompt, model, effort and token cap."""
+    document = json.dumps(
+        {
+            'schema': schema_digest(response_model),
+            'prompt': system_prompt,
+            'model': model,
+            'render_version': UNIT_RENDER_VERSION,
+            'effort': REGIMEN_EFFORT,
+            'max_tokens': REGIMEN_MAX_TOKENS,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(document.encode('utf-8')).hexdigest()
+
+
+def _main_regimen_inputs(units: list[Unit], contexts: pl.DataFrame) -> dict[str, list[Unit]]:
+    """Per product with a treatment context, its first unit and up to five table units, in page order."""
+    treated = set(contexts.filter(pl.col('treatmentDescription').is_not_null())['emaProductNumber'])
+    table_pages = {
+        (row['emaProductNumber'], row['smpcId'], row['page'])
+        for row in contexts
+        .filter(pl.col('tableLocation').is_not_null())
+        .select('emaProductNumber', 'smpcId', 'page')
+        .unique()
+        .to_dicts()
+    }
+    by_product: dict[str, list[Unit]] = {}
+    for unit in sorted(units, key=lambda u: (u.smpc_id, u.page)):
+        by_product.setdefault(unit.ema_product_number, []).append(unit)
+    inputs: dict[str, list[Unit]] = {}
+    for product, product_units in by_product.items():
+        if product not in treated:
+            continue
+        first = product_units[0]
+        tables = [u for u in product_units[1:] if (product, u.smpc_id, u.page) in table_pages][:MAX_TABLE_UNITS]
+        inputs[product] = [first, *tables]
+    return inputs
+
+
+def _main_regimen_content(substances: list[str], pages: list[Unit]) -> list[dict]:
+    parts = [f'Active substances: {"; ".join(substances) or "unknown"}']
+    parts.extend(f'--- Page {unit.page} ---\n{unit.page_text}' for unit in pages)
+    return [{'type': 'text', 'text': '\n\n'.join(parts)}]
+
+
+def _run(
+    contents: dict[str, list[dict]],
+    *,
+    response_model: type[BaseModel],
+    prompt: RegimenPrompt,
+    record_model: str,
+    batch_tag: str,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any,
+) -> tuple[dict[str, str], dict[str, str]]:
+    system_prompt = load_prompt(prompt)
+    revision = regimen_revision(HAIKU, system_prompt, response_model)
+    if not contents:
+        return {}, {}
+    return run_records(
+        contents,
+        response_model=response_model,
+        system_prompt=system_prompt,
+        revision=revision,
+        model=HAIKU,
+        effort=REGIMEN_EFFORT,
+        max_tokens=REGIMEN_MAX_TOKENS,
+        record_model=record_model,
+        batch_name=f'{batch_tag}-{snapshot}-{revision[:16]}',
+        run_tag=f'{snapshot}-{batch_tag.removeprefix("side_effects_")}',
+        store_uri=store_uri,
+        config=config,
+        client=client,
+    )
+
+
+def _revision_of(prompt: RegimenPrompt, response_model: type[BaseModel]) -> str:
+    return regimen_revision(HAIKU, load_prompt(prompt), response_model)
+
+
+def read_main_regimens(
+    units: list[Unit],
+    products: pl.DataFrame,
+    contexts: pl.DataFrame,
+    *,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any = None,
+) -> pl.DataFrame:
+    """Read, per product with a treatment context, what the rates of its section 4.8 are for.
+
+    Claude reads the product's first unit and up to five of its units with a table (``tableLocation`` on one of the
+    page's contexts), by ``page_text``.
+
+    Returns:
+        pl.DataFrame: One row per product read, with ``emaProductNumber``, ``hasDrugAloneData``, ``studiedWith``
+        (null when there are drug-alone data), ``studiedWithPartners``, ``regimenColumns`` and ``regimenReadError``
+        (null on success; the fields are null on error).
+
+    Raises:
+        ComputeAborted: If there is something to read, no client is given and the workspace id variable is unset.
+    """
+    inputs = _main_regimen_inputs(units, contexts)
+    inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
+    revision = _revision_of('main_regimen', MainRegimen)
+    texts = {product: f'{product}|main_regimen={revision[:16]}' for product in inputs}
+    contents = {
+        texts[product]: _main_regimen_content(_substances(inn.get(product)), pages) for product, pages in inputs.items()
+    }
+    outputs, errors = _run(
+        contents,
+        response_model=MainRegimen,
+        prompt='main_regimen',
+        record_model=REGIMEN_MODEL,
+        batch_tag='side_effects_regimen',
+        store_uri=store_uri,
+        snapshot=snapshot,
+        config=config,
+        client=client,
+    )
+    rows = []
+    for product in inputs:
+        text = texts[product]
+        read = MainRegimen.model_validate_json(outputs[text]) if text in outputs else None
+        rows.append({
+            'emaProductNumber': product,
+            'hasDrugAloneData': read.has_drug_alone_data if read else None,
+            'studiedWith': None if read is None or read.has_drug_alone_data else read.main_regimen,
+            'studiedWithPartners': [canonical_partner(p) for p in read.partners] if read else None,
+            'regimenColumns': read.regimen_columns if read else None,
+            'regimenReadError': None if read else errors.get(text, 'failed'),
+        })
+    return pl.DataFrame(
+        rows,
+        schema={
+            'emaProductNumber': pl.String,
+            'hasDrugAloneData': pl.Boolean,
+            'studiedWith': pl.String,
+            'studiedWithPartners': pl.List(pl.String),
+            'regimenColumns': pl.List(pl.String),
+            'regimenReadError': pl.String,
+        },
+    )
+
+
+def type_regimens(
+    contexts: pl.DataFrame,
+    products: pl.DataFrame,
+    *,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any = None,
+) -> pl.DataFrame:
+    """Type each ``(product, treatmentDescription)``: by the rules where they decide, else by Claude.
+
+    Returns:
+        pl.DataFrame: One row per pair with a treatment, with ``regimenType`` and ``regimenPartners``; null when
+        the rules miss and the request failed.
+
+    Raises:
+        ComputeAborted: If there is something to type, no client is given and the workspace id variable is unset.
+    """
+    pairs = (
+        contexts
+        .filter(pl.col('treatmentDescription').is_not_null())
+        .select('emaProductNumber', 'treatmentDescription')
+        .unique(maintain_order=True)
+        .to_dicts()
+    )
+    inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
+    revision = _revision_of('regimen_type', RegimenType)
+    decided: dict[tuple[str, str], tuple[str, list[str]]] = {}
+    contents: dict[str, list[dict]] = {}
+    texts: dict[tuple[str, str], str] = {}
+    for pair in pairs:
+        product, treatment = pair['emaProductNumber'], pair['treatmentDescription']
+        substances = _substances(inn.get(product))
+        if (result := type_regimen(treatment, substances)) is not None:
+            decided[product, treatment] = result
+            continue
+        text = f'{product}|{treatment}|regtype={revision[:16]}'
+        texts[product, treatment] = text
+        contents[text] = [
+            {
+                'type': 'text',
+                'text': f'Active substances: {"; ".join(substances) or "unknown"}\nTreatment: {treatment}',
+            }
+        ]
+    outputs, _ = _run(
+        contents,
+        response_model=RegimenType,
+        prompt='regimen_type',
+        record_model=TYPING_MODEL,
+        batch_tag='side_effects_regtype',
+        store_uri=store_uri,
+        snapshot=snapshot,
+        config=config,
+        client=client,
+    )
+    rows = []
+    for pair in pairs:
+        key = (pair['emaProductNumber'], pair['treatmentDescription'])
+        if key in decided:
+            kind, partners = decided[key]
+        elif texts[key] in outputs:
+            answer = RegimenType.model_validate_json(outputs[texts[key]])
+            own = {canonical_partner(s) for s in _substances(inn.get(key[0]))}
+            kind = answer.regimen_type
+            partners = sorted({c for p in answer.partners if (c := canonical_partner(p)) and c not in own})
+        else:
+            kind, partners = None, None
+        rows.append({
+            'emaProductNumber': key[0],
+            'treatmentDescription': key[1],
+            'regimenType': kind,
+            'regimenPartners': partners,
+        })
+    return pl.DataFrame(
+        rows,
+        schema={
+            'emaProductNumber': pl.String,
+            'treatmentDescription': pl.String,
+            'regimenType': pl.String,
+            'regimenPartners': pl.List(pl.String),
+        },
+    )

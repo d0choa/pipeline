@@ -1,0 +1,11 @@
+You type one treatment string from a medicine's product information, for a medicine whose active substances are given.
+
+Choose "regimen_type":
+- "alone": the medicine given by itself (monotherapy, single agent).
+- "combination": the medicine given together with one or more named other drugs.
+- "sequence": the medicine given before or after another treatment, not together.
+- "pooled": rates pooled across regimens, indications or studies.
+- "comparator": a comparator, placebo or control arm.
+- "unstated": the string does not say.
+
+"partners" lists the other drugs given with the medicine, in lower case, by name, without doses. Do not list the medicine's own active substances. Name drugs, not drug classes; leave partners empty when the string names none.
