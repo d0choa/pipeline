@@ -157,11 +157,15 @@ def test_thalidomide_dexamethasone_scoped():
         'very common',
         DEX,
     )
+    # a product row takes no other regimen's band (R11): the MPT context names syncope without one
     assert (syncope['attribution'], syncope['frequencyCategory'], syncope['frequencyCategoryRegimen']) == (
         'product',
-        'common',
-        DEX,
+        None,
+        None,
     )
+    assert [(e['frequencyCategory'], e['attribution']) for e in syncope['frequencyByPopulation']] == [
+        ('common', 'combination')
+    ]
     constipation = _row(result, 'Constipation')
     assert (constipation['frequencyCategory'], constipation['frequencyCategoryRegimen']) == ('very common', None)
 
@@ -375,3 +379,48 @@ def test_compound_term_with_a_part_missing_stays():
     ]
     roles = labelled(contexts, inn='indacaterol')
     assert roles['eventRole'].to_list() == ['reaction', 'reaction']
+
+
+def test_stray_unstated_context_does_not_make_a_combination_page_the_product_s():
+    contexts = [
+        ctx('17', 'febrile neutropenia', frequencyWord='common', treatmentDescription=CHEMO),
+        ctx('17', 'febrile neutropenia', frequencyWord='common', agreement=0.33),
+    ]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=CHEMO_TYPED).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'combination',
+        'common',
+        CHEMO,
+    )
+
+
+def test_product_row_takes_no_other_regimen_s_band():
+    combination = 'pembrolizumab in combination with chemotherapy, RT or CRT'
+    contexts = [
+        ctx(
+            '24',
+            'Lymphocytes decreased',
+            frequencyPercent=5.0,
+            severity='Grade 3 or 4',
+            treatmentDescription='pembrolizumab monotherapy',
+        ),
+        ctx('24', 'Lymphocytes decreased', frequencyWord='very common', treatmentDescription=combination),
+    ]
+    types = {combination: ('combination', ['chemotherapy', 'crt', 'rt'])}
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=types).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == ('product', None, None)
+
+
+def test_compound_part_of_another_table_is_not_retagged():
+    whole = 'Table 1, Metabolism and nutrition disorders'
+    contexts = [
+        ctx('7', 'Hyperglycaemia and diabetes mellitus', frequencyWord='Common', tableLocation=whole),
+        ctx('7', 'Hyperglycaemia', frequencyWord='common', tableLocation=whole),
+        ctx('7', 'Diabetes mellitus', tableLocation='Table 2', eventRole='manifestation', parentEvent='Hyperglycaemia'),
+    ]
+    roles = {r['adverseEvent']: r['eventRole'] for r in labelled(contexts, inn='indacaterol').iter_rows(named=True)}
+    assert roles == {
+        'Hyperglycaemia and diabetes mellitus': 'reaction',
+        'Hyperglycaemia': 'reaction',
+        'Diabetes mellitus': 'manifestation',
+    }

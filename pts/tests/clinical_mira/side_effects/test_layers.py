@@ -225,24 +225,26 @@ def test_summary_not_known_does_not_outvote_a_stated_band():
 
 def test_summary_category_weighs_a_band_by_its_maximum_agreement():
     split = [ctx('1', frequencyWord='common', agreement=0.67)] + [
-        ctx('1', frequencyWord='very common', severity=severity, agreement=0.33) for severity in ('1', '2', '3')
+        ctx('1', frequencyWord='very common', evidenceQuote=f'split quote {i}', agreement=0.33) for i in (1, 2, 3)
     ]
     row = summary(split).row(0, named=True)
     assert row['frequencyCategory'] == 'common'
-    entries = [(e['frequencyCategory'], e['severityScope']) for e in row['frequencyByPopulation']]
-    assert entries == [('common', 'all'), ('very common', 'other')]
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
 
 
 def test_summary_population_entry_weighs_bands_by_maximum_agreement():
     contexts = [ctx('1', frequencyWord='common', patientPopulation='adults', agreement=0.67)] + [
-        ctx('1', frequencyWord='very common', patientPopulation='adults', severity=s, agreement=0.33)
-        for s in ('1', '2', '3')
+        ctx(
+            '1',
+            frequencyWord='very common',
+            patientPopulation='adults',
+            evidenceQuote=f'split quote {i}',
+            agreement=0.33,
+        )
+        for i in (1, 2, 3)
     ]
     entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
-    assert [(e['patientPopulation'], e['frequencyCategory'], e['severityScope']) for e in entries] == [
-        ('adults', 'common', 'all'),
-        ('adults', 'very common', 'other'),
-    ]
+    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [('adults', 'common')]
 
 
 def test_summary_entry_carries_the_prefix_of_its_percent():

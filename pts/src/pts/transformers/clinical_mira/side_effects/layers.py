@@ -521,8 +521,8 @@ def _headline_flags() -> list[pl.Expr]:
     2. without, the main regimen's, ``pooled`` and ``unstated`` contexts;
     3. when the read returned nothing, the ``alone``, ``pooled`` and ``unstated`` contexts.
 
-    The fallback contexts are the ``combination`` ones, all grades, not a subset, of a ``product`` or ``combination``
-    row.
+    The fallback contexts are the ``combination`` ones, all grades, not a subset, of a ``combination`` row: a
+    ``product`` row whose own all-grade rates give no band has no headline.
     """
     eligible = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator')
     regimen = pl.col('regimenType')
@@ -540,11 +540,7 @@ def _headline_flags() -> list[pl.Expr]:
         ((pl.col('rowAttribution') == 'product') & (pl.col('attribution') == 'product') & eligible & regimen_votes)
         .fill_null(value=False)
         .alias('primary'),
-        (
-            pl.col('rowAttribution').is_in(['product', 'combination'])
-            & (pl.col('attribution') == 'combination')
-            & eligible
-        )
+        ((pl.col('rowAttribution') == 'combination') & (pl.col('attribution') == 'combination') & eligible)
         .fill_null(value=False)
         .alias('fallback'),
     ]
@@ -584,7 +580,7 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
     with the largest maximum ``agreement`` among the stated frequency words of those without a population, else among
     all their words, ties to the higher band and ``not known`` only when no other band is stated; ``not known`` when
     every one is post-marketing without a percentage; else derived from their highest percentage (a ``<`` or ``≤``
-    percentage derives the band just below it). When they give no band, another regimen's band (see
+    percentage derives the band just below it). A ``combination`` row takes its regimen's band (see
     :py:func:`_fallback`), named by ``frequencyCategoryRegimen``; null otherwise. No headline when every banded context
     carries a dose (Onbrez tremor at 600 microgram). A severity-restricted rate, a subset, a comparator arm, another
     product, a component or a class statement never sets it. ``frequencyCategorySource`` is ``stated`` or

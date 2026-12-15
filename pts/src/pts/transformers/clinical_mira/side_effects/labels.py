@@ -15,7 +15,12 @@ _INN_SPLIT = re.compile(r';| / ')
 _COMPOUND = re.compile(r'\s+(?:and|or|including)\s+|\s*/\s*', re.IGNORECASE)
 _FAMILY = {'product': 'observed', 'combination': 'observed'}
 """Attributions the label states as observed share one side of the page vote: two regimens' columns do not compete."""
-_FAMILY_ORDER = ('observed', 'component', 'other_product', 'class')
+_FAMILY_ORDER = (
+    'observed',
+    'component',
+    'other_product',
+    'class',
+)  # ATTRIBUTIONS' tie order, combination beside product
 
 NO_REGIMENS = pl.DataFrame(
     schema={'emaProductNumber': pl.String, 'hasDrugAloneData': pl.Boolean, 'studiedWithPartners': pl.List(pl.String)}
@@ -165,9 +170,14 @@ def page_vote(contexts: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
 
     Each family (the observed ``product`` and ``combination`` together, ``component``, ``other_product``, ``class``)
     weighs its largest ``agreement``; ties go to the observed family, then in the order of :py:data:`ATTRIBUTIONS`.
-    A page the observed family wins is ``product`` when it has a ``product`` context, else ``combination``.
+    A page the observed family wins is ``product`` when its best ``product`` context is at least as agreed as its best
+    ``combination`` one, or a ``product`` context is the drug alone or the main regimen; else ``combination``. So a
+    drug-alone column beside a combination column keeps the page the product's, and a stray context without a
+    treatment does not.
     """
     order = {family: rank for rank, family in enumerate(_FAMILY_ORDER)}
+    product = pl.col('attribution') == 'product'
+    own_regimen = product & ((pl.col('regimenType') == 'alone') | pl.col('isMainRegimen'))
     return (
         contexts
         .filter(pl.col('attribution').is_not_null())
@@ -175,21 +185,36 @@ def page_vote(contexts: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
         .group_by(*keys, 'family')
         .agg(
             pl.col('agreement').max().round(6).alias('weight'),
-            (pl.col('attribution') == 'product').any().alias('hasProduct'),
+            pl.col('agreement').filter(product).max().round(6).alias('productWeight'),
+            pl
+            .col('agreement')
+            .filter(pl.col('attribution') == 'combination')
+            .max()
+            .round(6)
+            .alias('combinationWeight'),
+            own_regimen.fill_null(value=False).any().alias('ownRegimen'),
         )
         .with_columns(order=pl.col('family').replace_strict(order, return_dtype=pl.Int64))
         .sort('weight', 'order', descending=[True, False])
         .group_by(keys, maintain_order=True)
-        .agg(pl.col('family').first().alias('keptFamily'), pl.col('hasProduct').first())
+        .agg(pl.col('family', 'productWeight', 'combinationWeight', 'ownRegimen').first())
+        .rename({'family': 'keptFamily'})
         .with_columns(
             pageAttribution=pl
             .when(pl.col('keptFamily') != 'observed')
             .then('keptFamily')
-            .when(pl.col('hasProduct'))
+            .when(
+                pl.col('productWeight').is_not_null()
+                & (
+                    pl.col('ownRegimen')
+                    | pl.col('combinationWeight').is_null()
+                    | (pl.col('productWeight') >= pl.col('combinationWeight'))
+                )
+            )
             .then(pl.lit('product'))
             .otherwise(pl.lit('combination'))
         )
-        .drop('hasProduct')
+        .drop('productWeight', 'combinationWeight', 'ownRegimen')
     )
 
 
@@ -232,17 +257,18 @@ def _parent_attribution(contexts: pl.DataFrame) -> pl.DataFrame:
 
 
 def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
-    """A table term joining parts that are each a table event on the same page becomes a ``grouping``.
+    """A table term joining parts that are each an event of the same table on the same page becomes a ``grouping``.
 
     The term splits on "and", "or", "/" or "including" (Onbrez "Hyperglycaemia and diabetes mellitus"). Its parts
-    become ``reaction`` without a parent, taking the whole's band when they state none. No row is added.
+    become ``reaction`` without a parent, taking the whole's band when they state none. Only table contexts with the
+    same ``tableLocation`` count and are re-tagged. No row is added.
     """
-    page = ['emaProductNumber', 'smpcId', 'page']
+    page = ['emaProductNumber', 'smpcId', 'page', 'tableLocation']
     tables = contexts.filter(pl.col('tableLocation').is_not_null())
     on_page: dict[tuple, set[str]] = {}
     for *where, term in tables.select(*page, 'adverseEvent').iter_rows():
         on_page.setdefault(tuple(where), set()).add(event_key(term))
-    compounds: dict[tuple, str | None] = {}  # (page, part key) -> the whole's band
+    compounds: dict[tuple, str | None] = {}  # (table on a page, part key) -> the whole's band
     wholes: set[tuple] = set()
     for row in tables.select(*page, 'adverseEvent', 'frequencyWord').iter_rows(named=True):
         parts = [p for p in _COMPOUND.split(row['adverseEvent']) if p.strip()]
@@ -258,10 +284,12 @@ def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
 
     def roles(row: dict) -> dict:
         where = tuple(row[c] for c in page)
+        if row['tableLocation'] is None:
+            return {k: row[k] for k in ('eventRole', 'parentEvent', 'frequencyWord')}
         if (*where, row['adverseEvent']) in wholes:
             return {'eventRole': 'grouping', 'parentEvent': None, 'frequencyWord': row['frequencyWord']}
         part = (*where, event_key(row['adverseEvent']))
-        if row['tableLocation'] is not None and part in compounds:
+        if part in compounds:
             return {
                 'eventRole': 'reaction',
                 'parentEvent': None,
@@ -274,7 +302,7 @@ def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
         contexts
         .with_columns(
             pl
-            .struct(*page, 'adverseEvent', 'tableLocation', 'eventRole', 'parentEvent', 'frequencyWord')
+            .struct(*page, 'adverseEvent', 'eventRole', 'parentEvent', 'frequencyWord')
             .map_elements(roles, return_dtype=dtype, skip_nulls=False)
             .alias('roles')
         )
