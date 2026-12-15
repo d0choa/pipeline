@@ -1,6 +1,12 @@
 """Regimen rules prototype: current summary vs scoped headline, from the stored contexts of one product.
 
-usage: cd pts && uv run --frozen python ../experiments/side_effects/regimens/regimen_rules.py SNAP OUTDIR PRODUCT_NUMBER
+usage: cd pts && uv run --frozen python ../experiments/side_effects/regimens/regimen_rules.py \
+    SNAP OUTDIR PRODUCT_NUMBER [MAIN_PATTERN MAIN_LABEL]
+
+MAIN_PATTERN (a regex over the treatment text) and MAIN_LABEL stand in for the label's main regimen, which production
+would read from the label (the 4.8 opening or the table caption): ``'letrozole|fulvestrant|endocrine'
+'with letrozole or fulvestrant'`` for palbociclib, ``'melphalan|prednisone' 'with melphalan and prednisone'`` for
+thalidomide. Without them every combination in a label without a drug-alone column counts as its main regimen.
 """
 
 import json
@@ -11,6 +17,7 @@ import polars as pl
 from pts.transformers.clinical_mira.side_effects import layers
 
 SNAP, OUT, PRODUCT = sys.argv[1], sys.argv[2], sys.argv[3]
+MAIN_PATTERN, MAIN_LABEL = (sys.argv[4], sys.argv[5]) if len(sys.argv) > 5 else (None, None)
 
 
 def show(*args: object) -> None:
@@ -80,25 +87,34 @@ def bands(frame: pl.DataFrame, label: str | None) -> pl.DataFrame:
     )
 
 
+ORDER = {'very common': 5, 'common': 4, 'uncommon': 3, 'rare': 2, 'very rare': 1, 'not known': 0}
+
+
+def best_combination(frame: pl.DataFrame) -> pl.DataFrame:
+    """Per event, the band and regimen of the most agreed combination regimen; ties to the higher band."""
+    regimens = frame['regimen'].unique().to_list()
+    if not regimens:
+        return pl.DataFrame(
+            schema={'eventKey': pl.String, 'band': pl.String, 'agreement': pl.Float64, 'regimen': pl.String}
+        )
+    return (
+        pl
+        .concat([bands(frame.filter(pl.col('regimen') == r), r) for r in regimens])
+        .with_columns(o=pl.col('band').replace_strict(ORDER, default=-1))
+        .sort('agreement', 'o', descending=True)
+        .group_by('eventKey', maintain_order=True)
+        .first()
+        .drop('o')
+    )
+
+
 before = layers.summary_frame(ctx).with_columns(eventKey=KEY)
 observed = typed.filter(pl.col('assertion') == 'observed').with_columns(eventKey=KEY)
 seen = observed.group_by('eventKey').agg(pl.col('regimenType').unique().sort().alias('types'))
 
 if structured:
     alone = bands(observed.filter(pl.col('regimenType') == 'alone'), 'drug alone')
-    combos = pl.concat([
-        bands(observed.filter(pl.col('regimen') == r), r)
-        for r in observed.filter(pl.col('regimenType') == 'combination')['regimen'].unique()
-    ])
-    order = {'very common': 5, 'common': 4, 'uncommon': 3, 'rare': 2, 'very rare': 1, 'not known': 0}
-    combo_best = (
-        combos
-        .with_columns(o=pl.col('band').replace_strict(order, default=-1))
-        .sort('agreement', 'o', descending=True)
-        .group_by('eventKey', maintain_order=True)
-        .first()
-        .drop('o')
-    )
+    combo_best = best_combination(observed.filter(pl.col('regimenType') == 'combination'))
     after = (
         before
         .select('eventKey', 'adverseEvent', pl.col('frequencyCategory').alias('current'))
@@ -123,29 +139,57 @@ if structured:
         )
     )
 elif 'combination' in types:
-    # No drug-alone column: the label's own regimen is the drug's rate; combination and pooled rows count as main.
+    # No drug-alone column: the label's main regimen is the drug's rate (with pooled rows and rows naming none);
+    # any other regimen keeps its band, scoped by frequencyCategoryRegimen.
+    text = pl.coalesce('regimen', 'treatmentDescription').fill_null('')
+    is_main = pl.col('regimenType').is_in(['pooled']) | (
+        pl.col('regimenType').is_in(['combination', 'other'])
+        & (text.str.contains(f'(?i){MAIN_PATTERN}') if MAIN_PATTERN else pl.col('regimenType').eq('combination'))
+    )
+    typed = typed.with_columns(isMain=is_main)
+    observed = typed.filter(pl.col('assertion') == 'observed').with_columns(eventKey=KEY)
+    main_events = observed.filter(pl.col('isMain') | (pl.col('regimenType') == 'unstated'))['eventKey'].unique()
     main = (
         layers
         .summary_frame(
-            typed.with_columns(
-                treatmentDescription=pl
-                .when(pl.col('regimenType').is_in(['combination', 'pooled']))
-                .then(pl.lit(None, pl.String))
-                .otherwise('treatmentDescription')
-            ).drop('regimenType', 'regimen')
+            typed
+            .filter(pl.col('isMain') | (pl.col('regimenType') == 'unstated') | (pl.col('regimenType') == 'comparator'))
+            .with_columns(
+                treatmentDescription=pl.when('isMain').then(pl.lit(None, pl.String)).otherwise('treatmentDescription')
+            )
+            .drop('regimenType', 'regimen', 'isMain')
         )
         .with_columns(eventKey=KEY)
-        .select('eventKey', pl.col('frequencyCategory').alias('headline'))
+        .select('eventKey', pl.col('frequencyCategory').alias('mainBand'))
     )
+    other = best_combination(observed.filter(~pl.col('isMain') & (pl.col('regimenType') == 'combination')))
     after = (
         before
         .select('eventKey', 'adverseEvent', pl.col('frequencyCategory').alias('current'))
         .join(seen, on='eventKey', how='left')
         .join(main, on='eventKey', how='left')
-        .with_columns(frequencyCategoryRegimen=pl.lit(None, pl.String))
+        .join(
+            other.select('eventKey', pl.col('band').alias('otherBand'), pl.col('regimen').alias('otherRegimen')),
+            on='eventKey',
+            how='left',
+        )
+        .with_columns(onMain=pl.col('eventKey').is_in(main_events.implode()))
+        .with_columns(
+            # an event the main regimen names without a band takes another regimen's, scoped
+            headline=pl
+            .when(pl.col('onMain') & pl.col('mainBand').is_not_null())
+            .then('mainBand')
+            .otherwise('otherBand'),
+            frequencyCategoryRegimen=pl
+            .when(pl.col('onMain') & pl.col('mainBand').is_not_null())
+            .then(pl.lit(None, pl.String))
+            .otherwise('otherRegimen'),
+        )
     )
-    # Product-level note: the regimens the label's safety data come from (partners need a canonical merge).
-    studied = sorted(typed.filter(pl.col('regimenType') == 'combination')['regimen'].unique())
+    # Product-level note: the label's main regimen (from the label; every combination named when not given).
+    studied = (
+        [MAIN_LABEL] if MAIN_LABEL else sorted(typed.filter(pl.col('regimenType') == 'combination')['regimen'].unique())
+    )
     show('product studiedWith:', studied)
 else:
     after = (
