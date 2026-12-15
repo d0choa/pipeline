@@ -51,8 +51,38 @@ ABBREVIATIONS = {
     'pe': 'pulmonary embolism',
     'hfs': 'hand foot syndrome',
     'ppe': 'palmar plantar erythrodysaesthesia',
+    'alat': 'alanine aminotransferase',
+    'asat': 'aspartate aminotransferase',
 }
+_APOSTROPHES = str.maketrans('', '', "\u2019\u2018\u02bc'")
+_ANALYTE = (
+    r'(?:creatinine|bilirubin|alkaline phosphatase|creatine|glucose|cholesterol|triglycerides?|amylase|urea|'
+    r'uric acid|potassium|sodium|calcium|phosphorus|magnesium)'
+)
+# One laboratory test written several ways: a specimen prefix, a plural, a spelling, a synonym enzyme name.
+_LAB_VARIANTS = (
+    (re.compile(rf'\b(?:blood|serum) (?={_ANALYTE}\b)'), ''),
+    (re.compile(r'\bgamma ?glutamyl ?transferase'), 'gamma glutamyltransferase'),
+    (re.compile(r'\bcreatine kinase'), 'creatine phosphokinase'),
+    (re.compile(r'\bcreatinine renal clearance'), 'creatinine clearance'),
+    (re.compile(r'\b(?:liver|hepatic) enzymes?'), 'hepatic enzyme'),
+    (re.compile(r'\b(?:hepatic )?transaminases?'), 'transaminase'),
+    (re.compile(r'\b(platelet|neutrophil|lymphocyte)s?(?: count)?(?= (?:increased|decreased)\b)'), r'\1 count'),
+    (re.compile(r'\btriglycerides\b'), 'triglyceride'),
+)
 _NOT_PLURAL_ENDINGS = ('ss', 'us', 'is', 'es')
+_SEVERITY_NOISE = re.compile(r'\b(?:nci|ctcae|ctc|cairo)\b|[()]|\bversion\b|\bv?\d\.\d\b')
+_SEVERITY_WORDS = {
+    **dict.fromkeys(
+        ('all', 'all grades', 'any grade', 'any grades', 'all grade', 'any severity', 'all severities'), 'all'
+    ),
+    **{word: word for word in ('serious', 'severe', 'fatal')},
+}
+_SEVERITY_GRADE = re.compile(
+    r'(?:(?P<ge2>(?:≥|>=)\s*)?(?:grades?|g))\s*(?P<ge>(?:≥|>=)\s*)?(?P<low>\d)'
+    r'(?:\s*(?:[-\u2013\u2212/,&]|to|and|or)\s*(?:grades?\s*)?(?P<high>\d)'
+    r'|\s*(?P<up>\+|(?:and|or) (?:above|higher|greater|more)))?'
+)
 _LABEL_TOKEN = re.compile(r'[<>≤≥]=?|\d+(?:[.,]\d+)?|[^\W\d_]+')
 _LABEL_SIGN = re.compile(r'[<>≤≥]=?')
 _LABEL_NUMBER = re.compile(r'\d')
@@ -90,16 +120,37 @@ def display_term(term: str) -> str:
 def event_key(term: str) -> str:
     """The merge key of a term: its sorted content words, so spelling, order and plural variants share it."""
     text = _ABBREVIATION_IN_PARENTHESES.sub('', display_term(term))
-    text = _PLURAL_SUFFIX.sub('', text.casefold().replace('-', ' '))
+    text = _PLURAL_SUFFIX.sub('', text.casefold().translate(_APOSTROPHES).replace('-', ' '))
     for pattern, replacement in _UK_SPELLING:
         text = pattern.sub(replacement, text)
     text = ' '.join(ABBREVIATIONS.get(token, token) for token in text.split())
+    for pattern, replacement in _LAB_VARIANTS:
+        text = pattern.sub(replacement, text)
     text = _LEADING_SITE.sub(r'\1 site \2', _SITE.sub(r'\2 site \1', text))
     tokens = [token.rstrip(':') or token for token in text.split()]
     if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
         tokens[-1] = tokens[-1][:-1]
     words = (_DIRECTION.get(token, token) for token in tokens if token not in _FUNCTION_WORDS)
     return ' '.join(sorted(words))
+
+
+def severity_scope(severity: str | None) -> str:
+    """The scope of a rate from its severity wording: ``all``, a grade band, a severity word or ``other``."""
+    if severity is None:
+        return 'all'
+    text = _SEVERITY_NOISE.sub(' ', unicodedata.normalize('NFKC', severity).casefold())
+    text = ' '.join(text.split())
+    if text in _SEVERITY_WORDS:
+        return _SEVERITY_WORDS[text]
+    match = _SEVERITY_GRADE.fullmatch(text)
+    if match is None:
+        return 'other'
+    low, high, open_ended = match['low'], match['high'], match['ge'] or match['ge2'] or match['up']
+    if open_ended and low == '3' and not high:
+        return 'grade ≥3'
+    if high:
+        return 'grade 3-4' if (low, high) == ('3', '4') else 'other'
+    return f'grade {low}' if low in ('3', '4') else 'other'
 
 
 def label_key(text: str | None) -> str:
