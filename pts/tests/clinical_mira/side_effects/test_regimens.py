@@ -42,7 +42,6 @@ def test_own_substance_compared_case_insensitively():
         'when added to metformin alone',
         'patients with imatinib-resistant or intolerant CML in chronic phase',
         'Polivy plus R-CHP arm',
-        'ticagrelor',
     ],
 )
 def test_undecided_wording_returns_none(text):
@@ -55,3 +54,24 @@ def test_canonical_partner():
 
 def test_treated_with_own_substance_is_not_a_combination():
     assert type_regimen('patients treated with atazanavir', ['atazanavir']) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('With dexamethasone', ('combination', ['dexamethasone'])),
+        ('Combination with axitinib', ('combination', ['axitinib'])),
+        ('Plus letrozole', ('combination', ['letrozole'])),
+        ('patients receiving pembrolizumab in combination with axitinib', ('combination', ['axitinib'])),
+        ('patients receiving pembrolizumab', ('pooled', [])),
+        ('tofacitinib 5 mg twice daily', ('alone', [])),
+        ('ticagrelor', ('alone', [])),
+    ],
+)
+def test_case_receiving_and_own_substance(text, expected):
+    assert type_regimen(text, ['pembrolizumab', 'tofacitinib', 'ticagrelor']) == expected
+
+
+@pytest.mark.parametrize('text', ['with food', 'With a meal', 'with alcohol', 'with low dose'])
+def test_non_drug_partner_returns_none(text):
+    assert type_regimen(text, ['pembrolizumab']) is None

@@ -7,14 +7,16 @@ SEQUENCE = re.compile(r'\bfollowed by\b|\b(before|after|following|prior to)\b.*\
 ALONE = re.compile(r'monotherap|\balone\b|single[- ]agent')
 POOLED = re.compile(
     r'regardless of the combination|overall clinical programme|\bpooled\b|across (all )?(indications|studies|regimens)'
-    r'|\bpatients receiving\b'
 )
+RECEIVING = re.compile(r'\bpatients receiving\b')
 COMBINATION = re.compile(
     r'\bcombination(?: therapy| treatment)?(?: with)?\b|\bcombined with\b|\bco-?administered with\b|\badded to\b'
-    r'|\bplus\b|\s\+\s?|\bwith\b'
+    r'|\bplus\b|\s\+\s?|\bwith\b',
+    re.IGNORECASE,
 )
 NOT_A_CUE = re.compile(
-    r'\b(patients?|subjects?|children|adults|disease|cancer|leukaemia|infection|treated|treatment)\s+with\b'
+    r'\b(patients?|subjects?|children|adults|disease|cancer|leukaemia|infection|treated|treatment)\s+with\b',
+    re.IGNORECASE,
 )
 CLASS_WORDS = re.compile(
     r'chemo|radio|\brt\b|\bcrt\b|endocrine|therapy|therapies|agents?\b|other|background|standard|inhibitors?|'
@@ -26,7 +28,53 @@ DOSE = re.compile(
     r'|\b(daily|weekly|orally|intravenous(ly)?|subcutaneous(ly)?)\b'
 )
 TRAILING = re.compile(r'\s+(arms?|groups?|regimens?|therapy|treatment|studys?|population|cohort)$')
-CUT = re.compile(r';|:|\s(versus|vs\.?|compared|followed|during|for|in)\s')
+CUT = re.compile(r';|:|\s(versus|vs\.?|compared|followed|during|for|in)\s', re.IGNORECASE)
+NON_DRUG = frozenset({
+    'food',
+    'meal',
+    'meals',
+    'water',
+    'alcohol',
+    'breakfast',
+    'juice',
+    'milk',
+    'low',
+    'high',
+    'higher',
+    'conventional',
+    'routine',
+    'primary',
+    'first',
+    'second',
+    'third',
+    'severe',
+    'oral',
+    'seasonal',
+    'latent',
+    'combined',
+    'adult',
+    'advanced',
+    'anti',
+    'any',
+    'basal',
+    'induction',
+    'concomitant',
+    'concomitantly',
+    'different',
+    'cytotoxic',
+    'chemotherapeutic',
+    'taxane',
+    'statin',
+    'immunosuppressants',
+    'calcineurin',
+    'aromatase',
+    'dose',
+    'doses',
+    'intravenous',
+    'booster',
+    'vaccine',
+    'vaccines',
+})
 NAME = re.compile(
     r'^[a-z][a-z0-9-]{2,}( (vedotin|deruxtecan|tesirine|mafodotin|ozogamicin|tiuxetan|pegol|alfa|beta))?$'
 )
@@ -58,6 +106,8 @@ def _partners(treatment: str, substances: list[str]) -> list[str] | None:
             continue
         if any(w.isupper() for w in original.split()) or CLASS_WORDS.search(name) or not NAME.match(name):
             return None
+        if NON_DRUG & set(name.split()):
+            return None
         names.append(name)
     own = {canonical_partner(s) for s in substances}
     partners = sorted({n for n in names if n not in own})
@@ -78,7 +128,11 @@ def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, lis
     has_cue = COMBINATION.search(NOT_A_CUE.sub(' ', text)) is not None
     if ALONE.search(text):
         return None if has_cue else ('alone', [])
+    own = {canonical_partner(s) for s in substances} - {''}
+    pieces = [canonical_partner(piece) for piece in SPLIT.split(text)]
+    if own and all(piece in own for piece in pieces):
+        return 'alone', []
     if not has_cue:
-        return None
+        return ('pooled', []) if RECEIVING.search(text) else None
     partners = _partners(treatment, substances)
     return None if partners is None else ('combination', partners)
