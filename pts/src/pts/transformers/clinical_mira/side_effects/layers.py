@@ -408,7 +408,7 @@ def _dose_key() -> pl.Expr:
 def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     """One list of frequency entries per product and event: one per population, regimen, severity, attribution, dose.
 
-    Every kept context but a comparator arm's counts, whatever its attribution or severity; a subset of patients
+    Every context but a comparator arm's counts, whatever its attribution, severity or page vote; a subset of patients
     (``isSubset``) is an entry of its own. Labels that differ only in wording share an entry (see
     :py:func:`label_key` and :py:func:`_regimen_key`), labelled as its most agreed context. The entry with neither
     population nor treatment folds into a labelled one with the same band, percentage, severity, attribution and dose.
@@ -472,12 +472,12 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
 
 
 def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
-    """The contexts of the family that wins each page's vote, with ``pageAttribution`` and ``rowAttribution``.
+    """The contexts that state a side effect, with ``pageAttribution``, ``rowAttribution`` and ``won``.
 
     Contexts without attribution (not side effects) stay out. On each product, SmPC, page and event the vote of
-    :py:func:`page_vote` sets the page's attribution; only the contexts of the winning family stay, so a page that a
-    class statement wins keeps its class contexts and drops its observed ones. The canonical term is filled over every
-    assertion, so the vote and the kept rows share one event key.
+    :py:func:`page_vote` sets the page's attribution; ``won`` marks the contexts of the winning family. Only those
+    count for the row and its headline; the others still give rate entries and another regimen's band. The canonical
+    term is filled over every assertion, so the vote and the rows share one event key.
 
     The row is ``product`` when any page is; otherwise the attribution of the most pages, ties in the order
     ``component``, ``combination``, ``other_product``, ``class``.
@@ -505,7 +505,7 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     return (
         keyed
         .join(votes, on=page, how='left')
-        .filter(family() == pl.col('keptFamily'))
+        .with_columns(won=family() == pl.col('keptFamily'))
         .join(rows, on=['emaProductNumber', 'eventKey'], how='left')
         .drop('keptFamily')
     )
@@ -514,19 +514,23 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
 def _headline_flags() -> list[pl.Expr]:
     """``primary``: the contexts the headline votes on; ``fallback``: another regimen's, for when they state no band.
 
-    Only the product's own contexts on a ``product`` row, all grades, not a subset or comparator, are primary:
+    Only the product's own contexts that win their page, on a ``product`` row, all grades, not a subset or comparator,
+    are primary:
 
     1. with drug-alone data, the ``alone`` contexts, and the ``unstated`` ones when the event has no ``combination``
        context;
     2. without, the main regimen's, ``pooled`` and ``unstated`` contexts;
     3. when the read returned nothing, the ``alone``, ``pooled`` and ``unstated`` contexts.
 
-    The fallback contexts are the ``combination`` ones, all grades, not a subset, of a ``combination`` row: a
-    ``product`` row whose own all-grade rates give no band has no headline.
+    The fallback contexts are the ``combination`` ones, all grades, not a subset, whether or not they win their page,
+    of a ``combination`` row, or of a ``product`` row whose primary contexts name the event and none of whose own
+    contexts states a band (Thalidomide syncope). A ``product`` row whose own rates are all severity-restricted has no
+    headline.
     """
     eligible = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator')
     regimen = pl.col('regimenType')
-    has_combination = (pl.col('attribution') == 'combination').any().over('emaProductNumber', 'eventKey')
+    event = ('emaProductNumber', 'eventKey')
+    has_combination = (pl.col('attribution') == 'combination').any().over(event)
     alone = pl.col('hasDrugAloneData')
     regimen_votes = (
         pl
@@ -536,11 +540,14 @@ def _headline_flags() -> list[pl.Expr]:
         .then(pl.col('isMainRegimen') | regimen.is_in(['pooled', 'unstated']))
         .otherwise(regimen.is_in(['alone', 'pooled', 'unstated']))
     )
+    own = (pl.col('attribution') == 'product') & pl.col('won')
+    primary = ((pl.col('rowAttribution') == 'product') & own & eligible & regimen_votes).fill_null(value=False)
+    banded = pl.col('rank').is_not_null() | pl.col('belowPercent').is_not_null()
+    own_banded = (own & ~pl.col('isComparator') & banded).fill_null(value=False)
+    bandless = (pl.col('rowAttribution') == 'product') & primary.any().over(event) & ~own_banded.any().over(event)
     return [
-        ((pl.col('rowAttribution') == 'product') & (pl.col('attribution') == 'product') & eligible & regimen_votes)
-        .fill_null(value=False)
-        .alias('primary'),
-        ((pl.col('rowAttribution') == 'combination') & (pl.col('attribution') == 'combination') & eligible)
+        primary.alias('primary'),
+        (((pl.col('rowAttribution') == 'combination') | bandless) & (pl.col('attribution') == 'combination') & eligible)
         .fill_null(value=False)
         .alias('fallback'),
     ]
@@ -549,7 +556,8 @@ def _headline_flags() -> list[pl.Expr]:
 def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
     """Per product and event, the band of another regimen: its most agreed banded context's, ties to the higher band.
 
-    A stated word ranks before the band its percentage derives; ``not known`` only when no other band is stated.
+    A stated word ranks before the band its percentage derives; ``not known`` only when no other band is stated. The
+    regimen is named "with" its partners ("with dexamethasone"), or by its treatment wording when it has none.
     """
     rank = pl.coalesce('rank', _percent_rank(pl.col('belowPercent')))
     return (
@@ -563,9 +571,43 @@ def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
         .agg(
             pl.col('fallbackRank').first(),
             pl.col('fallbackStated').first(),
-            pl.col('treatmentDescription').first().alias('fallbackRegimen'),
+            pl
+            .when(pl.col('regimenPartners').list.len() > 0)
+            .then(pl.lit('with ') + pl.col('regimenPartners').list.join(' and '))
+            .otherwise('treatmentDescription')
+            .first()
+            .alias('fallbackRegimen'),
             pl.col('evidenceQuote').first().alias('fallbackQuote'),
         )
+    )
+
+
+def _dosed_only(banded: pl.DataFrame) -> pl.DataFrame:
+    """Per product and event, ``dosedOnly``: every banded headline context states a dose other than the label's usual.
+
+    Only a product stating banded rates at two or more doses (no dose counts as one) has a usual dose: the commonest
+    among its banded contexts. A context without a dose is never at another dose. Onbrez states its table without a
+    dose and tremor at 600 microgram only.
+    """
+    dose = pl.col('dose').str.strip_chars().str.to_lowercase().str.replace(',', '.').fill_null('')
+    usual = (
+        banded
+        .with_columns(doseKey=dose)
+        .group_by('emaProductNumber', 'doseKey')
+        .agg(pl.len().alias('count'))
+        .with_columns(doses=pl.len().over('emaProductNumber'))
+        .filter(pl.col('doses') > 1)
+        .sort('count', 'doseKey', descending=[True, False])
+        .group_by('emaProductNumber', maintain_order=True)
+        .agg(pl.col('doseKey').first().alias('usualDose'))
+    )
+    return (
+        banded
+        .filter(pl.col('primary') | pl.col('fallback'))
+        .with_columns(doseKey=dose)
+        .join(usual, on='emaProductNumber', how='inner')
+        .group_by('emaProductNumber', 'eventKey')
+        .agg(((pl.col('doseKey') != '') & (pl.col('doseKey') != pl.col('usualDose'))).all().alias('dosedOnly'))
     )
 
 
@@ -580,21 +622,22 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
     with the largest maximum ``agreement`` among the stated frequency words of those without a population, else among
     all their words, ties to the higher band and ``not known`` only when no other band is stated; ``not known`` when
     every one is post-marketing without a percentage; else derived from their highest percentage (a ``<`` or ``≤``
-    percentage derives the band just below it). A ``combination`` row takes its regimen's band (see
-    :py:func:`_fallback`), named by ``frequencyCategoryRegimen``; null otherwise. No headline when every banded context
-    carries a dose (Onbrez tremor at 600 microgram). A severity-restricted rate, a subset, a comparator arm, another
-    product, a component or a class statement never sets it. ``frequencyCategorySource`` is ``stated`` or
+    percentage derives the band just below it). A ``combination`` row, or a ``product`` row whose own contexts state
+    no band, takes another regimen's band (see :py:func:`_fallback`), named by ``frequencyCategoryRegimen``; null
+    otherwise. No headline when every banded context is at another dose than the label's usual one (see
+    :py:func:`_dosed_only`, Onbrez tremor at 600 microgram). A severity-restricted rate, a subset, a comparator arm,
+    another product, a component or a class statement never sets it. ``frequencyCategorySource`` is ``stated`` or
     ``derived``.
 
-    ``frequencyByPopulation`` lists every kept rate but comparator arms (see :py:func:`_population_entries`), most
-    agreed first. The other columns come from the contexts on the pages whose attribution is the row's:
-    ``categoryVariesBySmpc`` flags SmPCs stating different bands, ``categoryVariesByPopulation`` more than one stated
-    band, ``not known`` aside. ``tableContext`` flags a context from a table. ``agreement`` is the contexts'
-    ``eventAgreement``; ``unitKeys`` are the sorted keys of their units; ``evidenceQuote`` comes from the
-    highest-``agreement`` primary context with the category (or its percentage), else the fallback's, else the
-    highest-``agreement`` context. ``eventRole`` is the role with the largest single-context ``agreement``, ties to the
-    more specific role; ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is
-    ``manifestation``. ``eventKey`` is the merge key, unique per product.
+    ``frequencyByPopulation`` lists every rate but comparator arms, those of outvoted contexts included (see
+    :py:func:`_population_entries`), most agreed first. The other columns come from the winning contexts on the pages
+    whose attribution is the row's: ``categoryVariesBySmpc`` flags SmPCs stating different bands,
+    ``categoryVariesByPopulation`` more than one stated band, ``not known`` aside. ``tableContext`` flags a context from
+    a table. ``agreement`` is the contexts' ``eventAgreement``; ``unitKeys`` are the sorted keys of their units;
+    ``evidenceQuote`` comes from the highest-``agreement`` primary context with the category (or its percentage), else
+    the fallback's, else the highest-``agreement`` context. ``eventRole`` is the role with the largest single-context
+    ``agreement``, ties to the more specific role; ``parentEvent`` is the commonest parent of the manifestation
+    contexts, only when the role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
     """
     reads = products.select('emaProductNumber', 'hasDrugAloneData').unique('emaProductNumber')
     kept = (
@@ -606,7 +649,7 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
             .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))
             .then(pl.col('frequencyPercent') * _BELOW)
             .otherwise(pl.col('frequencyPercent')),
-            inRow=pl.col('pageAttribution') == pl.col('rowAttribution'),
+            inRow=pl.col('won') & (pl.col('pageAttribution') == pl.col('rowAttribution')),
         )
         .with_columns(*_headline_flags())
         .with_columns(
@@ -618,12 +661,7 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
     )
     keys = ['emaProductNumber', 'eventKey']
     banded = pl.col('rank').is_not_null() | pl.col('belowPercent').is_not_null()
-    dosed = (
-        kept
-        .filter((pl.col('primary') | pl.col('fallback')) & banded)
-        .group_by(keys)
-        .agg(pl.col('dose').is_not_null().all().alias('dosedOnly'))
-    )
+    dosed = _dosed_only(kept.filter(banded))
     observed = (
         kept
         .filter('inRow')

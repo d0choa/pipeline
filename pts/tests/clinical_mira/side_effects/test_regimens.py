@@ -17,6 +17,7 @@ from pts.transformers.clinical_mira.side_effects.regimens import (
     type_regimen,
     type_regimens,
 )
+from pts.transformers.clinical_mira.side_effects.schemas import load_prompt
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 
@@ -360,3 +361,9 @@ def test_failed_typing_leaves_error(tmp_path: Path) -> None:
     row = result.to_dicts()[0]
     assert row['regimenType'] is None
     assert row['regimenTypeError'] is not None
+
+
+def test_main_regimen_prompt_asks_for_the_short_form() -> None:
+    prompt = load_prompt('main_regimen')
+    assert '"with melphalan and prednisone"' in prompt
+    assert '"with letrozole or fulvestrant"' in prompt

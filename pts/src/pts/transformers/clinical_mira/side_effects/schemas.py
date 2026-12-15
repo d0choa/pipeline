@@ -202,7 +202,7 @@ class MainRegimen(BaseModel):
 
     has_drug_alone_data: bool = Field(description='True when the label gives rates for the drug given alone.')
     main_regimen: str | None = Field(
-        description='Without drug-alone rates, the regimen the rates are for, as the label words it; else null.'
+        description='Without drug-alone rates, the regimen the rates are for, as "with" and its partners; else null.'
     )
     partners: list[str] = Field(description='Names of the other drugs in that regimen; empty when none.')
     regimen_columns: list[str] = Field(

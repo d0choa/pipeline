@@ -6,6 +6,7 @@ from tests.clinical_mira.side_effects.label_fixtures import ctx, labelled, regim
 KEYTRUDA = 'pembrolizumab'
 CHEMO = 'In combination with chemotherapy, radiation therapy or chemoradiotherapy'
 CHEMO_TYPED = {CHEMO: ('combination', ['chemoradiotherapy', 'chemotherapy', 'radiation therapy'])}
+CHEMO_SCOPE = 'with chemoradiotherapy and chemotherapy and radiation therapy'
 ALONE_READ = regimens(alone=True, partners=[])
 IBRANCE_MAIN = 'IBRANCE plus letrozole or fulvestrant'
 IBRANCE_READ = regimens(
@@ -13,6 +14,7 @@ IBRANCE_READ = regimens(
 )
 MPT = 'thalidomide in combination with melphalan and prednisone'
 DEX = 'thalidomide in combination with dexamethasone'
+MPT_OR_DEX = 'thalidomide in combination with melphalan and prednisone or dexamethasone'
 MPT_READ = regimens(alone=False, studied_with='with melphalan and prednisone', partners=['melphalan', 'prednisone'])
 KYINSU = 'insulin icodec;semaglutide'
 SEMAGLUTIDE_FOOTNOTE = 'Investigations; Common column; footnote 7 (monotherapy with subcutaneous semaglutide)'
@@ -81,7 +83,7 @@ def test_combination_only_event_scoped():
     contexts = [ctx('17', 'febrile neutropenia', frequencyWord='common', treatmentDescription=CHEMO, agreement=0.67)]
     row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=CHEMO_TYPED).row(0, named=True)
     assert row['attribution'] == 'combination'
-    assert (row['frequencyCategory'], row['frequencyCategoryRegimen']) == ('common', CHEMO)
+    assert (row['frequencyCategory'], row['frequencyCategoryRegimen']) == ('common', CHEMO_SCOPE)
 
 
 def test_unstated_votes_only_without_combination():
@@ -146,7 +148,8 @@ def test_thalidomide_dexamethasone_scoped():
     contexts = [
         ctx('12', 'Fatigue', frequencyWord='very common', treatmentDescription=DEX, agreement=0.67),
         ctx('12', 'Syncope', frequencyWord='common', treatmentDescription=DEX, agreement=0.67),
-        ctx('12', 'Syncope', treatmentDescription=MPT),
+        ctx('12', 'Syncope', frequencyWord='common', treatmentDescription=DEX, agreement=0.33, evidenceQuote='q'),
+        ctx('12', 'Syncope', treatmentDescription=MPT_OR_DEX),
         ctx('12', 'Constipation', frequencyWord='very common', treatmentDescription=MPT),
         ctx('12', 'Constipation', frequencyWord='very common', treatmentDescription=DEX),
     ]
@@ -155,13 +158,13 @@ def test_thalidomide_dexamethasone_scoped():
     assert (fatigue['attribution'], fatigue['frequencyCategory'], fatigue['frequencyCategoryRegimen']) == (
         'combination',
         'very common',
-        DEX,
+        'with dexamethasone',
     )
-    # a product row takes no other regimen's band (R11): the MPT context names syncope without one
+    # the main regimen names syncope without a band: the dexamethasone band, scoped (R12)
     assert (syncope['attribution'], syncope['frequencyCategory'], syncope['frequencyCategoryRegimen']) == (
         'product',
-        None,
-        None,
+        'common',
+        'with dexamethasone',
     )
     assert [(e['frequencyCategory'], e['attribution']) for e in syncope['frequencyByPopulation']] == [
         ('common', 'combination')
@@ -193,7 +196,7 @@ def test_headline_without_main_regimen_read(read):
     assert (stomatitis['attribution'], stomatitis['frequencyCategory'], stomatitis['frequencyCategoryRegimen']) == (
         'combination',
         'common',
-        IBRANCE_MAIN,
+        'with fulvestrant and letrozole',
     )
 
 
@@ -326,13 +329,36 @@ def test_row_attribution_most_pages():
 
 def test_onbrez_dose_only_band_not_headline():
     quote = 'An additional adverse reaction was tremor (common).'
+    table = 'Table 1, Frequency category column'
     contexts = [
-        ctx('7', 'Tremor', frequencyWord='common', dose='600', doseUnit='microgram once daily', evidenceQuote=quote)
+        ctx('7', 'Tremor', frequencyWord='common', dose='600', doseUnit='microgram once daily', evidenceQuote=quote),
+        ctx('7', 'Cough', frequencyWord='common', tableLocation=table),
+        ctx('7', 'Headache', frequencyWord='common', tableLocation=table),
     ]
-    row = summary(contexts, inn='indacaterol').row(0, named=True)
+    row = _row(summary(contexts, inn='indacaterol'), 'Tremor')
     assert (row['frequencyCategory'], row['attribution']) == (None, 'product')
     entry = row['frequencyByPopulation'][0]
     assert (entry['frequencyCategory'], entry['dose'], entry['doseUnit']) == ('common', '600', 'microgram once daily')
+
+
+def test_single_dose_label_keeps_its_headline():
+    # Keytruda states its rates at 200 mg every 3 weeks only: that dose is the label's usual one
+    contexts = [
+        ctx('17', 'Pruritus', frequencyWord='very common', dose='200', doseUnit='mg every 3 weeks'),
+        ctx('17', 'Rash', frequencyWord='very common', dose='200', doseUnit='mg every 3 weeks'),
+    ]
+    assert summary(contexts, inn=KEYTRUDA)['frequencyCategory'].to_list() == ['very common', 'very common']
+
+
+def test_undosed_band_keeps_its_headline_in_a_label_of_dosed_rates():
+    # Keytruda's rates at 200 mg every 3 weeks are the usual dose; an event stated without a dose is not at another
+    contexts = [
+        ctx('17', 'Pruritus', frequencyWord='very common', dose='200', doseUnit='mg every 3 weeks'),
+        ctx('17', 'Rash', frequencyWord='very common', dose='200', doseUnit='mg every 3 weeks'),
+        ctx('17', 'Myalgia', frequencyWord='common'),
+    ]
+    result = summary(contexts, inn=KEYTRUDA)
+    assert _row(result, 'Myalgia')['frequencyCategory'] == 'common'
 
 
 def test_dosed_band_counts_beside_an_undosed_one():
@@ -390,7 +416,7 @@ def test_stray_unstated_context_does_not_make_a_combination_page_the_product_s()
     assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
         'combination',
         'common',
-        CHEMO,
+        CHEMO_SCOPE,
     )
 
 
@@ -424,3 +450,14 @@ def test_compound_part_of_another_table_is_not_retagged():
         'Hyperglycaemia': 'reaction',
         'Diabetes mellitus': 'manifestation',
     }
+
+
+def test_outvoted_contexts_still_give_entries():
+    contexts = [
+        ctx('7', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67),
+        ctx('7', 'Hyperthermia', frequencyWord='common', agreement=0.33),
+    ]
+    row = summary(contexts).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('class', None)
+    entries = [(e['frequencyCategory'], e['attribution']) for e in row['frequencyByPopulation']]
+    assert entries == [('rare', 'class'), ('common', 'product')]
