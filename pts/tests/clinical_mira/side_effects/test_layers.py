@@ -6,10 +6,10 @@ import pytest
 from pts.transformers.clinical_mira.side_effects.layers import (
     contexts_frame,
     dropped_frame,
-    summary_frame,
     units_frame,
 )
 from pts.transformers.clinical_mira.side_effects.units import Unit
+from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, summary
 
 PAGE = 'Nausea was reported as common (12.7%). Headache was uncommon. Dizziness occurred in animals.'
 QUOTE_NAUSEA = 'Nausea was reported as common'
@@ -102,7 +102,7 @@ def test_layers_empty_unit():
     contexts, dropped = layers([row('key-1-3', 1, [])])
     assert contexts.height == 0 and dropped.height == 0
     assert 'evidenceQuote' in contexts.columns and 'dropReason' in dropped.columns
-    assert summary_frame(contexts).height == 0
+    assert summary(contexts).height == 0
 
 
 def test_layers_no_extractions():
@@ -142,53 +142,8 @@ def test_event_without_contexts_is_dropped_for_no_quote():
     assert contexts.height == 0 and dropped['dropReason'].to_list() == ['no_quote']
 
 
-def ctx(smpc: str, event_name: str = 'Nausea', **kw) -> dict:
-    base = {
-        'emaProductNumber': 'P1',
-        'smpcId': f'P1#{smpc}',
-        'page': int(smpc),
-        'adverseEvent': event_name,
-        'termCanonical': None,
-        'assertion': 'observed',
-        'frequencyWord': None,
-        'frequencyPercent': None,
-        'frequencyPrefix': None,
-        'severity': None,
-        'patientPopulation': None,
-        'treatmentDescription': None,
-        'tableLocation': None,
-        'eventRole': 'reaction',
-        'parentEvent': None,
-        'source': 'unspecified',
-        'evidenceQuote': f'quote {smpc}',
-        'agreement': 1.0,
-        'eventAgreement': 1.0,
-        'documentUrl': 'u',
-        'documentDate': '2026-01-02',
-        'unitKeys': [f'key-P1-{smpc}'],
-    }
-    return base | kw
-
-
-def frame(rows: list[dict]) -> pl.DataFrame:
-    return pl.DataFrame(
-        rows,
-        schema_overrides={
-            'frequencyWord': pl.String,
-            'frequencyPercent': pl.Float64,
-            'termCanonical': pl.String,
-            'patientPopulation': pl.String,
-            'treatmentDescription': pl.String,
-            'tableLocation': pl.String,
-            'parentEvent': pl.String,
-            'frequencyPrefix': pl.String,
-            'severity': pl.String,
-        },
-    )
-
-
 def test_summary_highest_band_and_flag():
-    row = summary_frame(
+    row = summary(
         frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='uncommon'), ctx('2', frequencyWord='rare')])
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'common' and row['categoryVariesBySmpc'] is True
@@ -198,12 +153,12 @@ def test_summary_highest_band_and_flag():
 
 
 def test_summary_same_band_in_every_smpc_does_not_vary():
-    row = summary_frame(frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='common')])).row(0, named=True)
+    row = summary([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='common')]).row(0, named=True)
     assert row['categoryVariesBySmpc'] is False
 
 
 def test_summary_category_from_main_population():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='common', patientPopulation='paediatric patients'),
             ctx('2', frequencyWord='uncommon'),
@@ -214,7 +169,7 @@ def test_summary_category_from_main_population():
 
 
 def test_summary_not_known_is_not_a_population_band():
-    row = summary_frame(
+    row = summary(
         frame([ctx('1', frequencyWord='common'), ctx('1', frequencyWord='Not known', source='postmarketing')])
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'common' and row['categoryVariesByPopulation'] is False
@@ -225,18 +180,18 @@ def test_summary_not_known_is_not_a_population_band():
     [(12.0, 'very common'), (4.2, 'common'), (0.5, 'uncommon'), (0.05, 'rare'), (0.005, 'very rare')],
 )
 def test_summary_derived_category_from_percent(percent, band):
-    row = summary_frame(frame([ctx('1', frequencyPercent=percent)])).row(0, named=True)
+    row = summary([ctx('1', frequencyPercent=percent)]).row(0, named=True)
     assert row['frequencyCategory'] == band and row['frequencyCategorySource'] == 'derived'
     assert row['categoryVariesBySmpc'] is False and row['categoryVariesByPopulation'] is False
 
 
 def test_summary_derived_category_ignores_comparator():
-    row = summary_frame(frame([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')])).row(0, named=True)
+    row = summary([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')]).row(0, named=True)
     assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
 
 
 def test_summary_category_agreement_weighted():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='common', agreement=0.67),
             ctx('2', frequencyWord='very common', agreement=0.33),
@@ -246,7 +201,7 @@ def test_summary_category_agreement_weighted():
 
 
 def test_summary_category_tie_takes_higher_band():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='common', agreement=0.67),
             ctx('2', frequencyWord='uncommon', agreement=0.67),
@@ -256,7 +211,7 @@ def test_summary_category_tie_takes_higher_band():
 
 
 def test_summary_not_known_does_not_outvote_a_stated_band():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='rare', agreement=0.67),
             ctx('2', frequencyWord='not known', source='postmarketing', agreement=1.0),
@@ -264,7 +219,7 @@ def test_summary_not_known_does_not_outvote_a_stated_band():
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'rare'
     assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['rare']
-    only = summary_frame(frame([ctx('1', frequencyWord='not known', source='postmarketing')])).row(0, named=True)
+    only = summary([ctx('1', frequencyWord='not known', source='postmarketing')]).row(0, named=True)
     assert only['frequencyCategory'] == 'not known'
 
 
@@ -272,9 +227,10 @@ def test_summary_category_weighs_a_band_by_its_maximum_agreement():
     split = [ctx('1', frequencyWord='common', agreement=0.67)] + [
         ctx('1', frequencyWord='very common', severity=severity, agreement=0.33) for severity in ('1', '2', '3')
     ]
-    row = summary_frame(frame(split)).row(0, named=True)
+    row = summary(split).row(0, named=True)
     assert row['frequencyCategory'] == 'common'
-    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+    entries = [(e['frequencyCategory'], e['severityScope']) for e in row['frequencyByPopulation']]
+    assert entries == [('common', 'all'), ('very common', 'other')]
 
 
 def test_summary_population_entry_weighs_bands_by_maximum_agreement():
@@ -282,18 +238,21 @@ def test_summary_population_entry_weighs_bands_by_maximum_agreement():
         ctx('1', frequencyWord='very common', patientPopulation='adults', severity=s, agreement=0.33)
         for s in ('1', '2', '3')
     ]
-    entries = summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation']
-    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [('adults', 'common')]
+    entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
+    assert [(e['patientPopulation'], e['frequencyCategory'], e['severityScope']) for e in entries] == [
+        ('adults', 'common', 'all'),
+        ('adults', 'very common', 'other'),
+    ]
 
 
 def test_summary_entry_carries_the_prefix_of_its_percent():
     contexts = [ctx('1', frequencyPercent=1.0, frequencyPrefix='<'), ctx('2', frequencyPercent=0.5)]
-    entry = summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation'][0]
+    entry = summary(contexts).row(0, named=True)['frequencyByPopulation'][0]
     assert (entry['frequencyPercent'], entry['frequencyPrefix'], entry['frequencyCategory']) == (1.0, '<', 'uncommon')
 
 
 def test_summary_frequency_by_population():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='uncommon'),
             ctx('2', frequencyWord='common', patientPopulation='paediatric patients', agreement=0.33),
@@ -311,59 +270,65 @@ def test_summary_frequency_by_population():
 
 
 def test_summary_frequency_by_population_excludes_comparator():
-    row = summary_frame(
+    row = summary(
         frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription='Placebo')])
     ).row(0, named=True)
     assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
 
 
-def test_population_excludes_subsets():
-    row = summary_frame(
+def test_population_scopes_severity():
+    row = summary(
         frame([
             ctx('1', frequencyPercent=5.0, severity='all grades'),
             ctx('2', frequencyPercent=40.0, severity='grade ≥3'),
         ])
     ).row(0, named=True)
-    assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [('common', 5.0)]
+    entries = [
+        (e['frequencyCategory'], e['frequencyPercent'], e['severityScope']) for e in row['frequencyByPopulation']
+    ]
+    assert entries == [('very common', 40.0, 'grade ≥3'), ('common', 5.0, 'all')]
     assert row['frequencyCategory'] == 'common'
 
 
 @pytest.mark.parametrize('severity', ['All grades', 'any grade'])
 def test_population_keeps_all_grades(severity):
-    row = summary_frame(frame([ctx('1', frequencyPercent=12.0, severity=severity)])).row(0, named=True)
+    row = summary([ctx('1', frequencyPercent=12.0, severity=severity)]).row(0, named=True)
     assert len(row['frequencyByPopulation']) == 1
 
 
-def test_serious_only_rate_gives_no_entry():
-    row = summary_frame(frame([ctx('1', 'Arrhythmia', frequencyPercent=3.0, severity='serious')])).row(0, named=True)
-    assert row['frequencyByPopulation'] == []
+def test_serious_only_rate_gives_a_scoped_entry_and_no_headline():
+    row = summary([ctx('1', 'Arrhythmia', frequencyPercent=3.0, severity='serious')]).row(0, named=True)
+    assert [(e['frequencyCategory'], e['severityScope']) for e in row['frequencyByPopulation']] == [
+        ('common', 'serious')
+    ]
     assert row['frequencyCategory'] is None
 
 
 @pytest.mark.parametrize('treatment', ['SOCT', 'standard of care', 'comparator: chemotherapy alone'])
 def test_population_excludes_comparator_arms(treatment):
-    row = summary_frame(
+    row = summary(
         frame([ctx('1', frequencyWord='common'), ctx('2', frequencyWord='very common', treatmentDescription=treatment)])
     ).row(0, named=True)
     assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
 
 
 def test_population_keeps_combination_arm():
-    row = summary_frame(
-        frame([ctx('1', frequencyWord='common', treatmentDescription='Combination with chemotherapy')])
-    ).row(0, named=True)
+    row = summary(frame([ctx('1', frequencyWord='common', treatmentDescription='Combination with chemotherapy')])).row(
+        0, named=True
+    )
     assert len(row['frequencyByPopulation']) == 1
 
 
-def test_population_excludes_patients_who_had_another_reaction():
-    row = summary_frame(
-        frame([ctx('1', frequencyWord='common', patientPopulation='patients who experienced CRS')])
-    ).row(0, named=True)
-    assert row['frequencyByPopulation'] == []
+def test_patients_who_had_another_reaction_are_a_subset_entry():
+    row = summary([ctx('1', frequencyWord='common', patientPopulation='patients who experienced CRS')]).row(
+        0, named=True
+    )
+    assert [(e['frequencyCategory'], e['isSubset']) for e in row['frequencyByPopulation']] == [('common', True)]
+    assert row['frequencyCategory'] is None
 
 
 def test_summary_frequency_by_population_derives_from_highest_percent():
-    row = summary_frame(frame([ctx('1', frequencyPercent=12.0), ctx('2', frequencyPercent=0.5)])).row(0, named=True)
+    row = summary([ctx('1', frequencyPercent=12.0), ctx('2', frequencyPercent=0.5)]).row(0, named=True)
     assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [
         ('very common', 12.0)
     ]
@@ -381,23 +346,23 @@ def test_summary_frequency_by_population_derives_from_highest_percent():
     ],
 )
 def test_summary_derived_below_threshold(percent, prefix, band):
-    row = summary_frame(frame([ctx('1', frequencyPercent=percent, frequencyPrefix=prefix)])).row(0, named=True)
+    row = summary([ctx('1', frequencyPercent=percent, frequencyPrefix=prefix)]).row(0, named=True)
     assert row['frequencyCategory'] == band and row['frequencyCategorySource'] == 'derived'
 
 
 @pytest.mark.parametrize('word', ['Unknown', 'Not known', 'frequency cannot be estimated from the available data'])
 def test_summary_unknown_word_is_not_known(word):
-    row = summary_frame(frame([ctx('1', frequencyWord=word)])).row(0, named=True)
+    row = summary([ctx('1', frequencyWord=word)]).row(0, named=True)
     assert row['frequencyCategory'] == 'not known' and row['frequencyCategorySource'] == 'stated'
 
 
 def test_summary_postmarketing_without_frequency_is_not_known():
-    row = summary_frame(frame([ctx('1', source='postmarketing')])).row(0, named=True)
+    row = summary([ctx('1', source='postmarketing')]).row(0, named=True)
     assert row['frequencyCategory'] == 'not known' and row['frequencyCategorySource'] == 'stated'
 
 
 def test_summary_quote_from_the_category_context():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='common', evidenceQuote='grade 3 or fatal', agreement=0.5),
             ctx('2', frequencyWord='very common', evidenceQuote='the main quote', agreement=1.0),
@@ -407,14 +372,14 @@ def test_summary_quote_from_the_category_context():
 
 
 def test_summary_postmarketing_with_null_source_is_not_stated():
-    row = summary_frame(frame([ctx('1', source='postmarketing'), ctx('2', source=None)])).row(0, named=True)
+    row = summary([ctx('1', source='postmarketing'), ctx('2', source=None)]).row(0, named=True)
     assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
-    row = summary_frame(frame([ctx('1', source=None)])).row(0, named=True)
+    row = summary([ctx('1', source=None)]).row(0, named=True)
     assert row['frequencyCategory'] is None
 
 
 def test_summary_quote_from_main_context_when_category_is_main():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx(
                 '1', frequencyWord='common', patientPopulation='children', evidenceQuote='children quote', agreement=1.0
@@ -426,12 +391,12 @@ def test_summary_quote_from_main_context_when_category_is_main():
 
 
 def test_summary_table_context_flag():
-    assert summary_frame(frame([ctx('1', tableLocation='Table 2')]))['tableContext'][0] is True
-    assert summary_frame(frame([ctx('1')]))['tableContext'][0] is False
+    assert summary([ctx('1', tableLocation='Table 2')])['tableContext'][0] is True
+    assert summary([ctx('1')])['tableContext'][0] is False
 
 
 def test_summary_event_role_prefers_reaction():
-    rows = summary_frame(
+    rows = summary(
         frame([
             ctx('1', 'Tremor', eventRole='manifestation', parentEvent='Parkinsonism'),
             ctx('2', 'Tremor', eventRole='reaction'),
@@ -452,7 +417,7 @@ def test_summary_event_role_prefers_reaction():
 
 
 def _role_of(rows: list[dict]) -> dict:
-    return summary_frame(frame(rows)).row(0, named=True)
+    return summary(rows).row(0, named=True)
 
 
 def test_role_by_largest_agreement():
@@ -515,9 +480,13 @@ def test_contexts_take_role_and_parent_from_one_run():
     assert pairs <= {('reaction', None), ('manifestation', 'Gastric upset')}
 
 
-def test_summary_excludes_non_observed():
+def test_summary_tags_non_observed():
     contexts = frame([ctx('1', assertion='class_effect'), ctx('1', 'Headache')])
-    assert summary_frame(contexts)['adverseEvent'].to_list() == ['Headache']
+    result = summary(contexts)
+    assert dict(zip(result['adverseEvent'], result['attribution'], strict=True)) == {
+        'Headache': 'product',
+        'Nausea': 'class',
+    }
 
 
 def test_summary_assertion_majority():
@@ -525,19 +494,22 @@ def test_summary_assertion_majority():
         ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.33),
         ctx('1', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67),
     ])
-    assert summary_frame(minority).height == 0
+    assert summary(minority)['attribution'].to_list() == ['class']
+    assert summary(minority)['frequencyCategory'].to_list() == [None]
     tied = frame([
         ctx('1', 'Hyperthermia', agreement=0.5),
         ctx('1', 'Hyperthermia', assertion='other_product', frequencyWord='rare', agreement=0.5),
     ])
-    assert summary_frame(tied).height == 1
+    assert summary(tied)['attribution'].to_list() == ['product']
     both = frame([
         ctx('1', 'Hyperthermia', frequencyWord='common', tableLocation='Table 1'),
         ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare'),
     ])
-    row = summary_frame(both).row(0, named=True)
+    row = summary(both).row(0, named=True)
     assert row['pages'] == [1] and row['smpcIds'] == ['P1#1']
-    assert row['frequencyCategory'] == 'common' and row['frequencyByPopulation'][0]['frequencyCategory'] == 'common'
+    assert row['frequencyCategory'] == 'common' and row['attribution'] == 'product'
+    entries = [(e['frequencyCategory'], e['attribution']) for e in row['frequencyByPopulation']]
+    assert entries == [('common', 'product'), ('rare', 'class')]
 
 
 def test_summary_assertion_majority_weighs_a_page_by_maximum_agreement():
@@ -548,7 +520,7 @@ def test_summary_assertion_majority_weighs_a_page_by_maximum_agreement():
             for s in ('1', '2', '3')
         ),
     ])
-    assert summary_frame(spread).height == 1
+    assert summary(spread)['attribution'].to_list() == ['product']
     outvoted = frame([
         ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.33),
         *(
@@ -556,18 +528,20 @@ def test_summary_assertion_majority_weighs_a_page_by_maximum_agreement():
             for s in ('1', '2')
         ),
     ])
-    assert summary_frame(outvoted).height == 0
+    assert summary(outvoted)['attribution'].to_list() == ['class']
 
 
-def test_summary_losing_page_stays_out_of_the_category_and_entries():
+def test_summary_losing_page_stays_out_of_the_category():
     contexts = frame([
         ctx('1', 'Hyperthermia', frequencyWord='common', agreement=1.0, page=1),
         ctx('2', 'Hyperthermia', frequencyWord='very common', agreement=0.33, page=2),
         ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67, page=2),
     ])
-    row = summary_frame(contexts).row(0, named=True)
+    row = summary(contexts).row(0, named=True)
     assert row['frequencyCategory'] == 'common' and row['pages'] == [1]
-    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+    # page 2's class statement wins its vote: its rate is an entry, its outvoted observed rate none
+    entries = [(e['frequencyCategory'], e['attribution']) for e in row['frequencyByPopulation']]
+    assert entries == [('common', 'product'), ('rare', 'class')]
 
 
 def test_summary_assertion_majority_keys_on_canonical_of_any_assertion():
@@ -575,7 +549,7 @@ def test_summary_assertion_majority_keys_on_canonical_of_any_assertion():
         ctx('1', 'Pyrexia', frequencyWord='common'),
         ctx('1', 'pyrexia', assertion='class_effect', termCanonical='Fever', agreement=0.33),
     ])
-    row = summary_frame(contexts).row(0, named=True)
+    row = summary(contexts).row(0, named=True)
     assert row['eventKey'] == 'fever' and row['frequencyCategory'] == 'common'
 
 
@@ -584,7 +558,7 @@ def test_agreement_two_of_three_runs():
         ctx('1', agreement=2 / 3, eventAgreement=2 / 3),
         ctx('2', agreement=1 / 3, eventAgreement=2 / 3),
     ])
-    row = summary_frame(contexts).row(0, named=True)
+    row = summary(contexts).row(0, named=True)
     assert row['agreement'] == pytest.approx(2 / 3) and row['evidenceQuote'] == 'quote 1'
 
 
@@ -596,7 +570,7 @@ def test_event_agreement_spans_different_contexts():
     ])
     assert contexts['agreement'].to_list() == pytest.approx([1 / 3, 1 / 3])
     assert contexts['eventAgreement'].to_list() == pytest.approx([2 / 3, 2 / 3])
-    assert summary_frame(contexts)['agreement'][0] == pytest.approx(2 / 3)
+    assert summary(contexts)['agreement'][0] == pytest.approx(2 / 3)
 
 
 def test_assertion_and_source_are_part_of_the_merge_key():
@@ -606,7 +580,7 @@ def test_assertion_and_source_are_part_of_the_merge_key():
         row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common')]),
     ])
     assert sorted(contexts['assertion']) == ['animal', 'observed']
-    assert summary_frame(contexts)['adverseEvent'].to_list() == ['Nausea']
+    assert summary(contexts)['adverseEvent'].to_list() == ['Nausea']
     contexts, _ = layers([
         row('key-1-3', 1, [event('Nausea', QUOTE_NAUSEA, 'common', source='clinical_trial')]),
         row('key-1-3', 2, [event('Nausea', QUOTE_NAUSEA, 'common', source='postmarketing')]),
@@ -616,9 +590,9 @@ def test_assertion_and_source_are_part_of_the_merge_key():
 
 def test_summary_groups_spellings_and_picks_most_common():
     contexts = frame([ctx('1', 'Nausea'), ctx('2', 'nausea '), ctx('3', 'Nausea'), ctx('1', 'Rash')])
-    summary = summary_frame(contexts).sort('adverseEvent')
-    assert summary['adverseEvent'].to_list() == ['Nausea', 'Rash']
-    assert summary['pages'][0].to_list() == [1, 2, 3]
+    result = summary(contexts).sort('adverseEvent')
+    assert result['adverseEvent'].to_list() == ['Nausea', 'Rash']
+    assert result['pages'][0].to_list() == [1, 2, 3]
 
 
 def test_summary_merges_marker_variants_and_agreement_after_merge():
@@ -632,15 +606,15 @@ def test_summary_merges_marker_variants_and_agreement_after_merge():
         ],
         [unit(text=page)],
     )
-    summary = summary_frame(contexts)
-    assert summary.height == 1
-    assert summary['adverseEvent'][0] == 'Abdominal pain'
-    assert summary['agreement'][0] == 1.0
+    result = summary(contexts)
+    assert result.height == 1
+    assert result['adverseEvent'][0] == 'Abdominal pain'
+    assert result['agreement'][0] == 1.0
 
 
 def test_summary_keys_on_term_canonical():
     contexts = frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Fever', termCanonical='Pyrexia')])
-    assert summary_frame(contexts).height == 1
+    assert summary(contexts).height == 1
 
 
 def test_summary_missing_term_canonical_does_not_split_the_event():
@@ -648,9 +622,9 @@ def test_summary_missing_term_canonical_does_not_split_the_event():
         ctx('1', 'Hepatocellular injury', termCanonical='Hepatotoxicity', eventAgreement=1 / 3),
         ctx('2', 'Hepatocellular injury', eventAgreement=2 / 3),
     ])
-    summary = summary_frame(contexts)
-    assert summary.height == 1
-    assert summary['termCanonical'][0] == 'Hepatotoxicity'
+    result = summary(contexts)
+    assert result.height == 1
+    assert result['termCanonical'][0] == 'Hepatotoxicity'
 
 
 def test_contexts_missing_term_canonical_does_not_split_the_event():
@@ -665,12 +639,12 @@ def test_contexts_missing_term_canonical_does_not_split_the_event():
     )
     assert contexts.height == 1
     assert contexts['agreement'][0] == 1.0 and contexts['eventAgreement'][0] == 1.0
-    assert summary_frame(contexts).height == 1
+    assert summary(contexts).height == 1
 
 
 def test_summary_carries_the_event_key():
-    summary = summary_frame(frame([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Rash')]))
-    assert summary['eventKey'].n_unique() == summary.height == 2
+    result = summary([ctx('1', 'Pyrexia', termCanonical='Pyrexia'), ctx('2', 'Rash')])
+    assert result['eventKey'].n_unique() == result.height == 2
 
 
 def test_summary_merges_prose_paraphrase():
@@ -678,15 +652,15 @@ def test_summary_merges_prose_paraphrase():
         ctx('1', 'Pain in extremity', frequencyWord='common', tableLocation='Table 1'),
         ctx('2', 'Extremity pain'),
     ])
-    summary = summary_frame(contexts)
-    assert summary.height == 1
-    assert summary['adverseEvent'][0] == 'Pain in extremity'
-    assert summary['frequencyCategory'][0] == 'common'
+    result = summary(contexts)
+    assert result.height == 1
+    assert result['adverseEvent'][0] == 'Pain in extremity'
+    assert result['frequencyCategory'][0] == 'common'
 
 
 def test_summary_term_canonical_first_stated():
     contexts = frame([ctx('1'), ctx('2', termCanonical='Nausea')])
-    assert summary_frame(contexts)['termCanonical'][0] == 'Nausea'
+    assert summary(contexts)['termCanonical'][0] == 'Nausea'
 
 
 def _shuffled_layers(seed: int):
@@ -711,7 +685,7 @@ def _shuffled_layers(seed: int):
     e = extractions(rows).sample(fraction=1, shuffle=True, seed=seed)
     u = u.sample(fraction=1, shuffle=True, seed=seed)
     contexts = contexts_frame(e, u, MANIFEST)
-    return contexts, dropped_frame(e, u, MANIFEST), summary_frame(contexts.sample(fraction=1, shuffle=True, seed=seed))
+    return contexts, dropped_frame(e, u, MANIFEST), summary(contexts.sample(fraction=1, shuffle=True, seed=seed))
 
 
 def test_layers_do_not_depend_on_the_order_of_the_inputs():
@@ -758,7 +732,7 @@ def test_quote_from_page_false_for_model_quotes():
 
 
 def _entries(contexts):
-    return summary_frame(frame(contexts)).row(0, named=True)['frequencyByPopulation']
+    return summary(contexts).row(0, named=True)['frequencyByPopulation']
 
 
 def test_population_labels_fold():
@@ -799,13 +773,13 @@ def test_population_main_entry_kept_when_values_differ():
     assert len(entries) == 2
 
 
-def test_population_excludes_manifestation_among_patients_with_another_reaction():
+def test_population_separates_manifestation_among_patients_with_another_reaction():
     quote = 'Pyrexia occurred in 99% among patients with CRS.'
     entries = _entries([
         ctx('1', frequencyPercent=5.0),
         ctx('2', frequencyPercent=99.0, eventRole='manifestation', parentEvent='CRS', evidenceQuote=quote),
     ])
-    assert [e['frequencyPercent'] for e in entries] == [5.0]
+    assert [(e['frequencyPercent'], e['isSubset']) for e in entries] == [(99.0, True), (5.0, False)]
 
 
 @pytest.mark.parametrize('treatment', ['sildenafil compared to placebo', 'Benlysta plus standard of care'])
@@ -863,7 +837,7 @@ def test_contexts_prefer_a_model_quote_to_a_page_quote():
 
 
 def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
-    row = summary_frame(
+    row = summary(
         frame([
             ctx('1', frequencyWord='common', evidenceQuote='a page quote', quoteFromPage=True),
             ctx('1', frequencyWord='common', evidenceQuote='z model quote', quoteFromPage=False),
@@ -887,44 +861,50 @@ def _afstyla(parent_observed: float, parent_class: float) -> list[dict]:
     ]
 
 
-def test_manifestation_dropped_with_class_effect_parent():
-    rows = summary_frame(frame(_afstyla(0.33, 0.67)))
-    assert rows.height == 0
+def _attributions(rows) -> dict:
+    return dict(zip(rows['adverseEvent'], rows['attribution'], strict=True))
+
+
+def test_manifestation_takes_class_effect_parent_attribution():
+    rows = summary(_afstyla(0.33, 0.67))
+    assert _attributions(rows) == {'Angioedema': 'class', PARENT: 'class', 'Wheezing': 'class'}
+    assert rows['frequencyCategory'].to_list() == [None, None, None]
 
 
 def test_manifestation_kept_with_observed_parent():
-    rows = summary_frame(frame(_afstyla(0.67, 0.33)))
+    rows = summary(_afstyla(0.67, 0.33))
     by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
     assert by_event['Angioedema']['eventRole'] == 'manifestation'
     assert by_event['Angioedema']['parentEvent'] == PARENT
-    assert PARENT in by_event
+    assert {e: r['attribution'] for e, r in by_event.items()} == dict.fromkeys(
+        ['Angioedema', PARENT, 'Wheezing'], 'product'
+    )
 
 
-def test_manifestation_dropped_with_class_parent_whose_canonical_term_is_observed():
+def test_manifestation_class_with_class_parent_whose_canonical_term_is_observed():
     # Afstyla: the parent's canonical term merges it with an observed Hypersensitivity on the same page
     hypersensitivity = {'termCanonical': 'Hypersensitivity'}
     rows = _afstyla(0.33, 0.67)
     rows[0] |= hypersensitivity
     rows[1] |= hypersensitivity
     rows.append(ctx('7', 'Hypersensitivity', termCanonical='Hypersensitivity'))
-    events = summary_frame(frame(rows))['adverseEvent'].to_list()
-    assert 'Angioedema' not in events
-    assert 'Wheezing' not in events
+    by_event = _attributions(summary(rows))
+    assert (by_event['Angioedema'], by_event['Wheezing']) == ('class', 'class')
 
 
-def test_manifestation_dropped_with_parent_only_a_class_effect():
-    rows = summary_frame(frame(_afstyla(0.33, 0.67)[1:]))
-    assert rows.height == 0
+def test_manifestation_class_with_parent_only_a_class_effect():
+    rows = summary(_afstyla(0.33, 0.67)[1:])
+    assert set(_attributions(rows).values()) == {'class'}
 
 
 def test_manifestation_without_parent_on_page_kept():
     # the parent is named only on the previous page
     child = {'eventRole': 'manifestation', 'parentEvent': PARENT, 'agreement': 0.33, 'eventAgreement': 0.33}
-    rows = summary_frame(
+    rows = summary(
         frame([
             ctx('6', PARENT, assertion='class_effect', agreement=0.67, page=6),
             ctx('7', 'Angioedema', **child),
             ctx('7', 'Angioedema', assertion='class_effect', agreement=0.33),
         ])
     )
-    assert rows['adverseEvent'].to_list() == ['Angioedema']
+    assert _attributions(rows) == {'Angioedema': 'product', PARENT: 'class'}

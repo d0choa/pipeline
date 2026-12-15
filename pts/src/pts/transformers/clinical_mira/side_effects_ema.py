@@ -29,6 +29,7 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     record_text,
 )
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
+from pts.transformers.clinical_mira.side_effects.labels import NO_REGIMENS, NO_TYPES, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units
@@ -402,7 +403,9 @@ def stage_side_effects(
     extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending + retries, config, client)
     unit_rows = units_frame(units)
     contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
-    summary = summary_frame(contexts)
+    # the main-regimen read and the typing pass are not run yet: every product reads as unread
+    unread = manifest.select('emaProductNumber', 'inn', hasDrugAloneData=pl.lit(None, dtype=pl.Boolean))
+    summary = summary_frame(label_contexts(contexts, unread, NO_REGIMENS, NO_TYPES), unread)
 
     selected = select_for_judging(
         summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share

@@ -1,0 +1,322 @@
+"""Label each context with whose side effect it states and what its rate is scoped to, before the summary votes."""
+
+import re
+
+import polars as pl
+
+from pts.transformers.clinical_mira.side_effects.regimens import type_regimen
+from pts.transformers.clinical_mira.side_effects.terms import event_key, label_key, severity_scope
+
+ATTRIBUTIONS = ('product', 'component', 'combination', 'other_product', 'class')
+"""Attribution values, in the order that breaks ties between pages."""
+NOT_SIDE_EFFECTS = ('negated', 'hypothetical', 'placebo_only', 'animal')
+"""Assertions that state no side effect: their contexts have no attribution and stay out of the summary."""
+_INN_SPLIT = re.compile(r';| / ')
+_COMPOUND = re.compile(r'\s+(?:and|or|including)\s+|\s*/\s*', re.IGNORECASE)
+_FAMILY = {'product': 'observed', 'combination': 'observed'}
+"""Attributions the label states as observed share one side of the page vote: two regimens' columns do not compete."""
+_FAMILY_ORDER = ('observed', 'component', 'other_product', 'class')
+
+NO_REGIMENS = pl.DataFrame(
+    schema={'emaProductNumber': pl.String, 'hasDrugAloneData': pl.Boolean, 'studiedWithPartners': pl.List(pl.String)}
+)
+"""No main-regimen reads: every product reads as unread."""
+NO_TYPES = pl.DataFrame(
+    schema={
+        'emaProductNumber': pl.String,
+        'treatmentDescription': pl.String,
+        'regimenType': pl.String,
+        'regimenPartners': pl.List(pl.String),
+    }
+)
+"""No typing pass: a treatment the rules leave undecided is ``unstated``."""
+
+_REGIMEN = pl.Struct({'regimenType': pl.String, 'regimenPartners': pl.List(pl.String)})
+
+
+def active_substances(inn: str | None) -> list[str]:
+    """The product's active substances: ``inn`` split on ``;`` and `` / ``, stripped and lower-cased."""
+    return [s.strip().lower() for s in _INN_SPLIT.split(inn or '') if s.strip()]
+
+
+def comparator() -> pl.Expr:
+    """True when the context's treatment is a comparator arm."""
+    pattern = r'^\s*(comparator\b|placebo\b|vehicle\b|soct?\b|standard of care|best supportive care)'
+    return pl.col('treatmentDescription').str.strip_chars().str.to_lowercase().str.contains(pattern).fill_null(False)
+
+
+def subset() -> pl.Expr:
+    """True when the context's rate counts a subset of patients: those with another event.
+
+    A manifestation quoted as a rate ``among patients with`` another reaction is a subset too, whatever its population.
+    A severity beyond all grades is not a subset; ``severityScope`` holds it.
+    """
+    population = pl.col('patientPopulation').str.strip_chars().str.to_lowercase()
+    quote = pl.col('evidenceQuote').str.to_lowercase()
+    pattern = r'\b(who|that) (experienced|developed|had)\b|\bamong\b|\bwith (a|an) [\w -]*\b(reaction|event)s?\b'
+    ordinary = r'\bhad (undergone|received|been|normal)\b'  # no look-around in the regex engine
+    among = (pl.col('eventRole') == 'manifestation') & quote.str.contains(
+        r'\bamong (patients|those|subjects) (with|who)\b'
+    )
+    return (population.str.contains(pattern) & ~population.str.contains(ordinary)).fill_null(False) | among.fill_null(
+        False
+    )
+
+
+def _substances(products: pl.DataFrame) -> dict[str, list[str]]:
+    return {number: active_substances(inn) for number, inn in products.select('emaProductNumber', 'inn').iter_rows()}
+
+
+def _regimens(contexts: pl.DataFrame, substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.DataFrame:
+    """``regimenType`` and ``regimenPartners``: the rules first, then the typing pass; undecided is ``unstated``."""
+    passed = {
+        (row['emaProductNumber'], row['treatmentDescription']): (row['regimenType'], row['regimenPartners'])
+        for row in typed.iter_rows(named=True)
+        if row['regimenType'] is not None
+    }
+
+    def typed_regimen(row: dict) -> dict:
+        product, treatment = row['emaProductNumber'], row['treatmentDescription']
+        decided = type_regimen(treatment, substances.get(product, []))
+        kind, partners = decided or passed.get((product, treatment), ('unstated', []))
+        return {'regimenType': kind, 'regimenPartners': sorted(partners or [])}
+
+    return contexts.with_columns(
+        pl
+        .struct('emaProductNumber', 'treatmentDescription')
+        .map_elements(typed_regimen, return_dtype=_REGIMEN, skip_nulls=False)
+        .alias('regimen')
+    ).unnest('regimen')
+
+
+def _main_regimen() -> pl.Expr:
+    """True for the label's main regimen: the drug alone when the label has drug-alone data, else ``studiedWith``.
+
+    A context matches ``studiedWith`` when its partners are some or all of the main regimen's partners (Ibrance "with
+    fulvestrant" of "with letrozole or fulvestrant") or include them all (Thalidomide "with melphalan and prednisone or
+    dexamethasone"). False everywhere when the read returned nothing.
+    """
+    partners = pl.col('regimenPartners')
+    main = pl.col('studiedWithPartners')
+    overlap = partners.list.set_intersection(main).list.len()
+    matches = (
+        (partners.list.len() > 0)
+        & (main.list.len() > 0)
+        & ((overlap == partners.list.len()) | (overlap == main.list.len()))
+    )
+    alone = pl.col('hasDrugAloneData')
+    return (
+        pl
+        .when(alone)
+        .then(pl.col('regimenType') == 'alone')
+        .when(alone.not_())
+        .then(matches & (pl.col('regimenType') != 'comparator'))
+        .otherwise(pl.lit(value=False))
+        .fill_null(value=False)
+    )
+
+
+def _names_a_component(substances: dict[str, list[str]]) -> pl.Expr:
+    """True when the context's quote, treatment or table location names some but not all of the product's substances.
+
+    A product with one active substance has no component.
+    """
+
+    def names(row: dict) -> bool:
+        own = substances.get(row['emaProductNumber'], [])
+        if len(own) < 2:
+            return False
+        text = ' '.join(row[c] or '' for c in ('evidenceQuote', 'treatmentDescription', 'tableLocation')).lower()
+        named = [s for s in own if re.search(rf'(?<![\w-]){re.escape(s)}(?![\w-])', text)]
+        return 0 < len(named) < len(own)
+
+    return pl.struct('emaProductNumber', 'evidenceQuote', 'treatmentDescription', 'tableLocation').map_elements(
+        names, return_dtype=pl.Boolean, skip_nulls=False
+    )
+
+
+def _attribution(substances: dict[str, list[str]]) -> pl.Expr:
+    """Whose side effect the context states, from its assertion and regimen; null when it states none.
+
+    ``other_product`` naming one of the product's own substances without the others is ``component`` (Kyinsu
+    semaglutide); an observed context of a combination that is not the main regimen is ``combination``.
+    """
+    assertion = pl.col('assertion')
+    return (
+        pl
+        .when(assertion.is_in(NOT_SIDE_EFFECTS) | assertion.is_null())
+        .then(pl.lit(None, dtype=pl.String))
+        .when(assertion == 'class_effect')
+        .then(pl.lit('class'))
+        .when(assertion == 'other_product')
+        .then(pl.when(_names_a_component(substances)).then(pl.lit('component')).otherwise(pl.lit('other_product')))
+        .when(
+            pl.col('regimenType').is_in(['combination', 'sequence'])
+            & ~pl.col('isMainRegimen')
+            & ~pl.col('isComparator')
+        )
+        .then(pl.lit('combination'))
+        .otherwise(pl.lit('product'))
+    )
+
+
+def page_vote(contexts: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
+    """Per ``keys``, the attribution of the best-agreed contexts and the family the vote keeps.
+
+    Each family (the observed ``product`` and ``combination`` together, ``component``, ``other_product``, ``class``)
+    weighs its largest ``agreement``; ties go to the observed family, then in the order of :py:data:`ATTRIBUTIONS`.
+    A page the observed family wins is ``product`` when it has a ``product`` context, else ``combination``.
+    """
+    order = {family: rank for rank, family in enumerate(_FAMILY_ORDER)}
+    return (
+        contexts
+        .filter(pl.col('attribution').is_not_null())
+        .with_columns(family=pl.col('attribution').replace(_FAMILY))
+        .group_by(*keys, 'family')
+        .agg(
+            pl.col('agreement').max().round(6).alias('weight'),
+            (pl.col('attribution') == 'product').any().alias('hasProduct'),
+        )
+        .with_columns(order=pl.col('family').replace_strict(order, return_dtype=pl.Int64))
+        .sort('weight', 'order', descending=[True, False])
+        .group_by(keys, maintain_order=True)
+        .agg(pl.col('family').first().alias('keptFamily'), pl.col('hasProduct').first())
+        .with_columns(
+            pageAttribution=pl
+            .when(pl.col('keptFamily') != 'observed')
+            .then('keptFamily')
+            .when(pl.col('hasProduct'))
+            .then(pl.lit('product'))
+            .otherwise(pl.lit('combination'))
+        )
+        .drop('hasProduct')
+    )
+
+
+def family() -> pl.Expr:
+    """The vote family of the context's attribution (see :py:func:`page_vote`)."""
+    return pl.col('attribution').replace(_FAMILY)
+
+
+def _parent_attribution(contexts: pl.DataFrame) -> pl.DataFrame:
+    """A manifestation's observed contexts take the attribution of its parent's page vote when that is not ``product``.
+
+    The parent is voted on its stated term on the same product, SmPC and page; a parent not on the page leaves its
+    manifestations as they are.
+    """
+    page = ['emaProductNumber', 'smpcId', 'page']
+    stated = pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+    parents = page_vote(contexts.with_columns(parentKey=stated), [*page, 'parentKey']).select(
+        *page, 'parentKey', pl.col('pageAttribution').alias('parentAttribution')
+    )
+    return (
+        contexts
+        .with_columns(
+            parentKey=pl.when(pl.col('eventRole') == 'manifestation').then(
+                pl.col('parentEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+            )
+        )
+        .join(parents, on=[*page, 'parentKey'], how='left', maintain_order='left')
+        .with_columns(
+            attribution=pl
+            .when(
+                (family() == 'observed')
+                & pl.col('parentAttribution').is_not_null()
+                & (pl.col('parentAttribution') != 'product')
+            )
+            .then('parentAttribution')
+            .otherwise('attribution')
+        )
+        .drop('parentKey', 'parentAttribution')
+    )
+
+
+def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
+    """A table term joining parts that are each a table event on the same page becomes a ``grouping``.
+
+    The term splits on "and", "or", "/" or "including" (Onbrez "Hyperglycaemia and diabetes mellitus"). Its parts
+    become ``reaction`` without a parent, taking the whole's band when they state none. No row is added.
+    """
+    page = ['emaProductNumber', 'smpcId', 'page']
+    tables = contexts.filter(pl.col('tableLocation').is_not_null())
+    on_page: dict[tuple, set[str]] = {}
+    for *where, term in tables.select(*page, 'adverseEvent').iter_rows():
+        on_page.setdefault(tuple(where), set()).add(event_key(term))
+    compounds: dict[tuple, str | None] = {}  # (page, part key) -> the whole's band
+    wholes: set[tuple] = set()
+    for row in tables.select(*page, 'adverseEvent', 'frequencyWord').iter_rows(named=True):
+        parts = [p for p in _COMPOUND.split(row['adverseEvent']) if p.strip()]
+        where = tuple(row[c] for c in page)
+        keys = [event_key(p) for p in parts]
+        if len(parts) < 2 or not all(k in on_page[where] for k in keys):
+            continue
+        wholes.add((*where, row['adverseEvent']))
+        for k in keys:
+            compounds.setdefault((*where, k), row['frequencyWord'])
+    if not wholes:
+        return contexts
+
+    def roles(row: dict) -> dict:
+        where = tuple(row[c] for c in page)
+        if (*where, row['adverseEvent']) in wholes:
+            return {'eventRole': 'grouping', 'parentEvent': None, 'frequencyWord': row['frequencyWord']}
+        part = (*where, event_key(row['adverseEvent']))
+        if row['tableLocation'] is not None and part in compounds:
+            return {
+                'eventRole': 'reaction',
+                'parentEvent': None,
+                'frequencyWord': row['frequencyWord'] or compounds[part],
+            }
+        return {k: row[k] for k in ('eventRole', 'parentEvent', 'frequencyWord')}
+
+    dtype = pl.Struct({'eventRole': pl.String, 'parentEvent': pl.String, 'frequencyWord': pl.String})
+    return (
+        contexts
+        .with_columns(
+            pl
+            .struct(*page, 'adverseEvent', 'tableLocation', 'eventRole', 'parentEvent', 'frequencyWord')
+            .map_elements(roles, return_dtype=dtype, skip_nulls=False)
+            .alias('roles')
+        )
+        .drop('eventRole', 'parentEvent', 'frequencyWord')
+        .unnest('roles')
+        .select(contexts.columns)
+    )
+
+
+def label_contexts(
+    contexts: pl.DataFrame, products: pl.DataFrame, regimens: pl.DataFrame, typed: pl.DataFrame
+) -> pl.DataFrame:
+    """The contexts with the columns the summary votes on.
+
+    Args:
+        contexts: The grounded contexts.
+        products: ``emaProductNumber`` and ``inn``, whose :py:func:`active_substances` type the regimens.
+        regimens: The main-regimen reads, one row per product (``hasDrugAloneData``, ``studiedWithPartners``).
+        typed: The typing pass, one row per product and ``treatmentDescription`` (``regimenType``,
+            ``regimenPartners``), for the treatments the rules leave undecided.
+
+    Returns:
+        pl.DataFrame: ``contexts`` plus ``regimenType``, ``regimenPartners``, ``isMainRegimen``, ``severityScope``,
+        ``isSubset``, ``isComparator``, ``attribution``, ``populationKey`` and ``treatmentKey``; compound table terms
+        re-tagged (see :py:func:`_compound_roles`).
+    """
+    substances = _substances(products)
+    reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
+    labelled = (
+        _regimens(_compound_roles(contexts), substances, typed)
+        .join(reads, on='emaProductNumber', how='left', maintain_order='left')
+        .with_columns(
+            isMainRegimen=_main_regimen(),
+            severityScope=pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False),
+            isSubset=subset(),
+            isComparator=comparator() | (pl.col('regimenType') == 'comparator'),
+            populationKey=pl.col('patientPopulation').map_elements(label_key, return_dtype=pl.String, skip_nulls=False),
+            treatmentKey=pl.col('treatmentDescription').map_elements(
+                label_key, return_dtype=pl.String, skip_nulls=False
+            ),
+        )
+        .drop('hasDrugAloneData', 'studiedWithPartners')
+        .with_columns(attribution=_attribution(substances))
+    )
+    return _parent_attribution(labelled)
