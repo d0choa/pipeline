@@ -157,7 +157,7 @@ def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, lis
 
 REGIMEN_MODEL = 'side_effects_regimen'
 TYPING_MODEL = 'side_effects_regtype'
-"""Names of the models in the record store."""
+# names of the models in the record store
 REGIMEN_EFFORT = 'low'
 REGIMEN_MAX_TOKENS = 1000
 HAIKU = 'claude-haiku-5-5'
@@ -278,10 +278,14 @@ def read_main_regimens(
     inputs = _main_regimen_inputs(units, contexts)
     inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
     revision = _revision_of('main_regimen', MainRegimen)
-    texts = {product: f'{product}|main_regimen={revision[:16]}' for product in inputs}
-    contents = {
-        texts[product]: _main_regimen_content(_substances(inn.get(product)), pages) for product, pages in inputs.items()
-    }
+    contents: dict[str, list[dict]] = {}
+    texts: dict[str, str] = {}
+    for product, pages in inputs.items():
+        content = _main_regimen_content(_substances(inn.get(product)), pages)
+        where = ','.join(sorted(unit.unit_key for unit in pages))
+        digest = hashlib.sha256(content[0]['text'].encode('utf-8')).hexdigest()[:16]
+        texts[product] = f'{product}|{where}|{digest}|main_regimen={revision[:16]}'
+        contents[texts[product]] = content
     outputs, errors = _run(
         contents,
         response_model=MainRegimen,
@@ -330,8 +334,8 @@ def type_regimens(
     """Type each ``(product, treatmentDescription)``: by the rules where they decide, else by Claude.
 
     Returns:
-        pl.DataFrame: One row per pair with a treatment, with ``regimenType`` and ``regimenPartners``; null when
-        the rules miss and the request failed.
+        pl.DataFrame: One row per pair with a treatment, with ``regimenType`` and ``regimenPartners``; null
+        when the rules miss and the request failed, then ``regimenTypeError`` is the error.
 
     Raises:
         ComputeAborted: If there is something to type, no client is given and the workspace id variable is unset.
@@ -354,7 +358,7 @@ def type_regimens(
         if (result := type_regimen(treatment, substances)) is not None:
             decided[product, treatment] = result
             continue
-        text = f'{product}|{treatment}|regtype={revision[:16]}'
+        text = f'{product}|{"; ".join(substances)}|{treatment}|regtype={revision[:16]}'
         texts[product, treatment] = text
         contents[text] = [
             {
@@ -362,7 +366,7 @@ def type_regimens(
                 'text': f'Active substances: {"; ".join(substances) or "unknown"}\nTreatment: {treatment}',
             }
         ]
-    outputs, _ = _run(
+    outputs, errors = _run(
         contents,
         response_model=RegimenType,
         prompt='regimen_type',
@@ -376,6 +380,7 @@ def type_regimens(
     rows = []
     for pair in pairs:
         key = (pair['emaProductNumber'], pair['treatmentDescription'])
+        error = None
         if key in decided:
             kind, partners = decided[key]
         elif texts[key] in outputs:
@@ -385,11 +390,13 @@ def type_regimens(
             partners = sorted({c for p in answer.partners if (c := canonical_partner(p)) and c not in own})
         else:
             kind, partners = None, None
+            error = errors.get(texts[key], 'failed')
         rows.append({
             'emaProductNumber': key[0],
             'treatmentDescription': key[1],
             'regimenType': kind,
             'regimenPartners': partners,
+            'regimenTypeError': error,
         })
     return pl.DataFrame(
         rows,
@@ -398,5 +405,6 @@ def type_regimens(
             'treatmentDescription': pl.String,
             'regimenType': pl.String,
             'regimenPartners': pl.List(pl.String),
+            'regimenTypeError': pl.String,
         },
     )

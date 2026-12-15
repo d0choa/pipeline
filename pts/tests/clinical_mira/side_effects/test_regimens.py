@@ -1,6 +1,7 @@
 import itertools
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -331,3 +332,31 @@ def test_records_reused(tmp_path: Path) -> None:
     assert len(batches.sent) == 1
     assert second.equals(first)
     assert typed.sent and len(again.sent) == 0
+
+
+def test_changed_page_text_sends_a_new_request(tmp_path: Path) -> None:
+    contexts = _contexts([('EMEA/H/C/000001', 4, 'palbociclib plus letrozole', None)])
+    _, first = _read([_unit('EMEA/H/C/000001', 4)], contexts, tmp_path, _alone)
+    updated = replace(_unit('EMEA/H/C/000001', 4), page_text='revised text')
+    _, second = _read([updated], contexts, tmp_path, _alone)
+
+    assert len(first.sent) == 1
+    assert len(second.sent) == 1
+    assert 'revised text' in second.sent[0]
+
+
+def test_failed_typing_leaves_error(tmp_path: Path) -> None:
+    contexts = _contexts([('EMEA/H/C/000001', 4, 'Fulvestrant-based regimen', None)])
+
+    result = type_regimens(
+        contexts,
+        PRODUCTS,
+        store_uri=str(tmp_path / 'store'),
+        snapshot='snap',
+        config=_config(tmp_path),
+        client=_client(FakeBatches(lambda _text: None)),
+    )
+
+    row = result.to_dicts()[0]
+    assert row['regimenType'] is None
+    assert row['regimenTypeError'] is not None
