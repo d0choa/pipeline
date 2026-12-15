@@ -105,14 +105,26 @@ lookup table maps 0.680 of summary rows and 0.346 of distinct terms (0.658 / 0.2
 - **Synonym layer** for pharmacovigilance and British forms the retry misses: paraesthesia, hypoaesthesia,
   dysaesthesia, anaphylactic reaction(s), "blood X increased" / "X count decreased", injection site terms, NAION.
   The 669 unmapped terms seen in 10 or more products are the place to start.
-- **Combination products and ChEMBL**: a combination product maps to several molecules. Use the provenance field
-  (next extraction plan) so molecule-level aggregation does not give every component the others' side effects
-  (elexacaftor inheriting ivacaftor's gynaecomastia). Ultibro (indacaterol + glycopyrronium) against Onbrez
-  (indacaterol) and Seebri (glycopyrronium): the combination's side effects split cleanly by component (ischaemic
-  heart disease, tachycardia, muscle spasm only in Onbrez; dry mouth, urinary retention, dental caries only in Seebri;
-  glaucoma and pyrexia in neither, as Ultibro's footnote says). Keep combination side effects at product level and
-  attribute to a component only with evidence from a single-component product's label. Frequencies are per product
-  (ischaemic heart disease common with Onbrez, uncommon with Ultibro), so do not pool them by molecule.
+- **Combination products: report at product level, link every ingredient, never guess attribution** (David,
+  2026-12-15). Section 4.8 of a fixed-dose combination (Ultibro, Trimbow, Biktarvy, Janumet) describes the product:
+  its tables come from trials of the combination, so splitting them by ingredient would be our inference, not the
+  label's. Keep each side effect on the product, link the product to all of its ChEMBL molecules, and flag the row
+  as a combination naming the partner ingredients. 158 of the 1,530 extracted products list several active
+  substances (`inn` split on `;`; Roclanda, Alyftrek and Voncento use ` / `), mostly antivirals (32), diabetes (28),
+  inhaled asthma/COPD (24) and blood pressure (18).
+  - Attribute to one ingredient only when the label itself says so (a footnote "observed with component X alone",
+    Kaftrio's ivacaftor-monotherapy rows), through the provenance field of the next extraction plan, quoted from the
+    label. Do not infer attribution from other labels: Ultibro against Onbrez (indacaterol) and Seebri
+    (glycopyrronium) splits cleanly (ischaemic heart disease, tachycardia, muscle spasm only in Onbrez; dry mouth,
+    urinary retention, dental caries only in Seebri; glaucoma and pyrexia in neither), but the single-ingredient
+    labels already carry that evidence as their own rows.
+  - Molecule-level views (an ingredient's drug page) show combination rows flagged, e.g. "as Ultibro, with
+    glycopyrronium", so they do not read as single-ingredient evidence (elexacaftor must not appear to cause
+    ivacaftor's gynaecomastia). Display is the platform's call.
+  - Frequencies are per product (ischaemic heart disease common with Onbrez, uncommon with Ultibro): do not pool them
+    by molecule.
+  - Not the same case as co-administered regimens in a single-ingredient label (Keytruda with chemotherapy): those
+    stay populations naming the partners, with the headline from the drug-alone column (see "Headline frequency from the drug alone" under Next extraction plan).
 - **Restrict mapping to effect ontologies.** Tezspire "Hypersensitivity" maps to `GO_0002524` (a Gene Ontology
   process): the lookup table carries GO labels. Keep EFO, MONDO and HP for side effects, or flag other prefixes.
 - **Ranked list of missing terms for EFO** (D12, D27), by number of products, from the same unmapped set.
