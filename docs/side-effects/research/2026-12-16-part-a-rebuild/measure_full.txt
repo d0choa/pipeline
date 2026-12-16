@@ -1,0 +1,76 @@
+ROWS BY ATTRIBUTION
+shape: (5, 2)
+┌───────────────┬────────┐
+│ attribution   ┆ count  │
+│ ---           ┆ ---    │
+│ str           ┆ u32    │
+╞═══════════════╪════════╡
+│ product       ┆ 110585 │
+│ combination   ┆ 2417   │
+│ other_product ┆ 776    │
+│ class         ┆ 546    │
+│ component     ┆ 213    │
+└───────────────┴────────┘
+HEADLINE NULL ONLY BECAUSE OF THE DOSE GATE: 2613 [{'attribution': 'product', 'count': 2563}, {'attribution': 'combination', 'count': 50}]
+shape: (20, 4)
+┌──────────────────┬────────────────────────────────────┬─────────────┬─────────────────────┐
+│ emaProductNumber ┆ adverseEvent                       ┆ attribution ┆ dose                │
+│ ---              ┆ ---                                ┆ ---         ┆ ---                 │
+│ str              ┆ str                                ┆ str         ┆ str                 │
+╞══════════════════╪════════════════════════════════════╪═════════════╪═════════════════════╡
+│ EMEA/H/C/005434  ┆ Haematuria                         ┆ product     ┆                     │
+│ EMEA/H/C/005074  ┆ Contusion                          ┆ product     ┆                     │
+│ EMEA/H/C/000703  ┆ urticaria                          ┆ product     ┆                     │
+│ EMEA/H/C/005074  ┆ Burns                              ┆ product     ┆                     │
+│ EMEA/H/C/001046  ┆ Pulmunary haemorrage               ┆ product     ┆                     │
+│ EMEA/H/C/004127  ┆ Anorexia                           ┆ product     ┆                     │
+│ EMEA/H/C/006459  ┆ Skin exfoliation                   ┆ product     ┆                     │
+│ EMEA/H/C/003984  ┆ Gastric pH decreased               ┆ product     ┆                     │
+│ EMEA/H/C/000574  ┆ somnolence                         ┆ product     ┆                     │
+│ EMEA/H/C/000795  ┆ Pulmonary arterial hypertension    ┆ product     ┆                     │
+│ EMEA/H/C/005997  ┆ Headache                           ┆ product     ┆                     │
+│ EMEA/H/C/002325  ┆ Conjunctivitis                     ┆ product     ┆ 100 mg/m²; 75 mg/m² │
+│ EMEA/H/C/000420  ┆ Elevations in alkaline phosphatase ┆ product     ┆                     │
+│ EMEA/H/C/002386  ┆ Night sweats                       ┆ product     ┆                     │
+│ EMEA/H/C/000539  ┆ Radiation injuries                 ┆ product     ┆                     │
+│ EMEA/H/C/000829  ┆ clinical relevant bleeds           ┆ product     ┆ 150 mg twice daily  │
+│ EMEA/H/C/004076  ┆ Electrocardiogram abnormalities    ┆ product     ┆                     │
+│ EMEA/H/C/003770  ┆ Vitamin B12 decrease               ┆ product     ┆                     │
+│ EMEA/H/C/006219  ┆ Pain                               ┆ product     ┆                     │
+│ EMEA/H/C/004163  ┆ tachycardia                        ┆ product     ┆                     │
+└──────────────────┴────────────────────────────────────┴─────────────┴─────────────────────┘
+stored keys without a new row (key reconstruction differs, not necessarily lost): 11
+STORED HEADLINE CHANGED: 6408
+shape: (6, 2)
+┌───────────────────────────┬──────┐
+│ reason                    ┆ len  │
+│ ---                       ┆ ---  │
+│ str                       ┆ u32  │
+╞═══════════════════════════╪══════╡
+│ dose gate                 ┆ 2488 │
+│ no product row            ┆ 1751 │
+│ lost: other               ┆ 1436 │
+│ band moved                ┆ 341  │
+│ gained headline           ┆ 336  │
+│ scoped to another regimen ┆ 56   │
+└───────────────────────────┴──────┘
+shape: (3, 3)
+┌─────────┬─────────┬──────┐
+│ oldNull ┆ newNull ┆ len  │
+│ ---     ┆ ---     ┆ ---  │
+│ bool    ┆ bool    ┆ u32  │
+╞═════════╪═════════╪══════╡
+│ true    ┆ false   ┆ 391  │
+│ false   ┆ true    ┆ 5675 │
+│ false   ┆ false   ┆ 342  │
+└─────────┴─────────┴──────┘
+lost keys 1436 | with banded product contexts 1268
+shape: (1, 3)
+┌──────────────┬────────────────┬──────────┐
+│ severityOnly ┆ comparatorOnly ┆ excluded │
+│ ---          ┆ ---            ┆ ---      │
+│ u32          ┆ u32            ┆ u32      │
+╞══════════════╪════════════════╪══════════╡
+│ 1180         ┆ 61             ┆ 1252     │
+└──────────────┴────────────────┴──────────┘
+not explained by severity, subset or comparator: 16

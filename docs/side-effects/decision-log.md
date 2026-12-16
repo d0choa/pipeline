@@ -390,3 +390,25 @@ withdrawn 24, refused 4), whose document is not an approved label *(controller's
 the 412 share an active substance with an authorised product; many withdrawals are commercial); telling safety
 withdrawals apart needs another source and is not part of this decision. Cost, about 1,850 units at plan 1's rate:
 roughly $13 extraction plus the judge, so the run needs approval under D21.
+
+## D46 — The unstated headline vote is decided per table block
+
+2026-12-16 · controller, on David's "fix this next" · The first full Part A run lost 5,355 headlines against the
+run before it: on drug-alone labels a context with no stated regimen could not vote when the event had a combination
+context anywhere in the label (Isentress 9 → 199 product rows without a headline). The vote is now decided per
+block: the "Table N" `tableLocation` names, on its SmPC, else the page. An unstated context votes unless its block
+holds a won combination context of the product and no drug-alone context. "X alone or in combination with …" is
+typed `pooled`. Lost headlines fell to 4,173 (4,102 after the rerun's re-typing), Isentress to 8. Two looser rules
+(a count majority, 2,495 lost; the majority on pages only, 2,777) each leaked a combination band as the drug's own
+in 4 of 40 sampled rows (10%, twice the 1-in-20 bar), all from combination tables `tableLocation` does not name. A
+wrong headline is worse than a missing one, and the band stays an entry, so the stricter rule stays; about 1,700 rows
+(about 85% right by the sample) wait for table captions read from the page text (backlog).
+`research/2026-12-16-part-a-rebuild.md`.
+
+## D47 — The Part A rerun sends no new judge requests
+
+2026-12-16 · controller · The rerun after D46 set `max_judge` 0 for `side_effects_ema`: stored verdicts are reused,
+no new row is judged. The sample run ($4.67) and the first full run ($12.84) had taken the plan to about $17.7 of
+David's $20. The rerun cost $0.44. Cost: rows whose judge text changed go unjudged, and the judge's sample group
+shrank from 349 to 103 judged rows, so the weighted judge precision (0.970 against 0.982) rests on a small sample;
+settling it takes about $2.7 more (David's decision, `research/2026-12-16-part-a-rebuild.md`).

@@ -1,0 +1,926 @@
+{
+ "full arm, union": {
+  "pooled": {
+   "events": [
+    0.8211920529801324,
+    0.7713841368584758
+   ],
+   "category": [
+    0.8966861598440545,
+    0.717628705148206
+   ],
+   "percent": [
+    0.9019607843137255,
+    0.9349593495934959
+   ]
+  },
+  "per_doc": {
+   "WC500032598": {
+    "events": [
+     57,
+     18,
+     15
+    ],
+    "category": [
+     58,
+     21,
+     12
+    ],
+    "percent": [
+     26,
+     2,
+     8
+    ]
+   },
+   "WC500034925": {
+    "events": [
+     210,
+     15,
+     20
+    ],
+    "category": [
+     218,
+     7,
+     4
+    ],
+    "percent": [
+     3,
+     4,
+     8
+    ]
+   },
+   "WC500037050": {
+    "events": [
+     79,
+     17,
+     13
+    ],
+    "category": [
+     46,
+     41,
+     1
+    ],
+    "percent": [
+     10,
+     0,
+     0
+    ]
+   },
+   "WC500107728": {
+    "events": [
+     18,
+     42,
+     23
+    ],
+    "category": [
+     17,
+     91,
+     19
+    ],
+    "percent": [
+     1,
+     4,
+     3
+    ]
+   },
+   "WC500108581": {
+    "events": [
+     56,
+     17,
+     18
+    ],
+    "category": [
+     57,
+     17,
+     15
+    ],
+    "percent": [
+     34,
+     2,
+     2
+    ]
+   },
+   "palbociclib-viatris-epar-product-information_en": {
+    "events": [
+     33,
+     25,
+     2
+    ],
+    "category": [
+     30,
+     0,
+     0
+    ],
+    "percent": [
+     133,
+     0,
+     1
+    ]
+   },
+   "vaxchora-epar-product-information_en": {
+    "events": [
+     18,
+     1,
+     1
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     9,
+     4,
+     1
+    ]
+   },
+   "xerava-epar-product-information_en": {
+    "events": [
+     25,
+     12,
+     16
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     14,
+     0,
+     2
+    ]
+   }
+  }
+ },
+ "full arm, reactions only": {
+  "pooled": {
+   "events": [
+    0.7913907284768212,
+    0.8505338078291815
+   ],
+   "category": [
+    0.8966861598440545,
+    0.7407407407407407
+   ],
+   "percent": [
+    0.8901960784313725,
+    0.9497907949790795
+   ]
+  },
+  "per_doc": {
+   "WC500032598": {
+    "events": [
+     56,
+     17,
+     16
+    ],
+    "category": [
+     58,
+     17,
+     12
+    ],
+    "percent": [
+     26,
+     2,
+     8
+    ]
+   },
+   "WC500034925": {
+    "events": [
+     209,
+     5,
+     21
+    ],
+    "category": [
+     218,
+     5,
+     4
+    ],
+    "percent": [
+     3,
+     2,
+     8
+    ]
+   },
+   "WC500037050": {
+    "events": [
+     68,
+     13,
+     24
+    ],
+    "category": [
+     46,
+     33,
+     1
+    ],
+    "percent": [
+     10,
+     0,
+     0
+    ]
+   },
+   "WC500107728": {
+    "events": [
+     17,
+     32,
+     24
+    ],
+    "category": [
+     17,
+     85,
+     19
+    ],
+    "percent": [
+     0,
+     2,
+     4
+    ]
+   },
+   "WC500108581": {
+    "events": [
+     55,
+     14,
+     19
+    ],
+    "category": [
+     57,
+     17,
+     15
+    ],
+    "percent": [
+     34,
+     2,
+     2
+    ]
+   },
+   "palbociclib-viatris-epar-product-information_en": {
+    "events": [
+     33,
+     0,
+     2
+    ],
+    "category": [
+     30,
+     0,
+     0
+    ],
+    "percent": [
+     131,
+     0,
+     3
+    ]
+   },
+   "vaxchora-epar-product-information_en": {
+    "events": [
+     18,
+     1,
+     1
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     9,
+     4,
+     1
+    ]
+   },
+   "xerava-epar-product-information_en": {
+    "events": [
+     22,
+     2,
+     19
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     14,
+     0,
+     2
+    ]
+   }
+  }
+ },
+ "default arm, union": {
+  "pooled": {
+   "events": [
+    0.8211920529801324,
+    0.7713841368584758
+   ],
+   "category": [
+    0.8966861598440545,
+    0.717628705148206
+   ],
+   "percent": [
+    0.9019607843137255,
+    0.9349593495934959
+   ]
+  },
+  "per_doc": {
+   "WC500032598": {
+    "events": [
+     57,
+     18,
+     15
+    ],
+    "category": [
+     58,
+     21,
+     12
+    ],
+    "percent": [
+     26,
+     2,
+     8
+    ]
+   },
+   "WC500034925": {
+    "events": [
+     210,
+     15,
+     20
+    ],
+    "category": [
+     218,
+     7,
+     4
+    ],
+    "percent": [
+     3,
+     4,
+     8
+    ]
+   },
+   "WC500037050": {
+    "events": [
+     79,
+     17,
+     13
+    ],
+    "category": [
+     46,
+     41,
+     1
+    ],
+    "percent": [
+     10,
+     0,
+     0
+    ]
+   },
+   "WC500107728": {
+    "events": [
+     18,
+     42,
+     23
+    ],
+    "category": [
+     17,
+     91,
+     19
+    ],
+    "percent": [
+     1,
+     4,
+     3
+    ]
+   },
+   "WC500108581": {
+    "events": [
+     56,
+     17,
+     18
+    ],
+    "category": [
+     57,
+     17,
+     15
+    ],
+    "percent": [
+     34,
+     2,
+     2
+    ]
+   },
+   "palbociclib-viatris-epar-product-information_en": {
+    "events": [
+     33,
+     25,
+     2
+    ],
+    "category": [
+     30,
+     0,
+     0
+    ],
+    "percent": [
+     133,
+     0,
+     1
+    ]
+   },
+   "vaxchora-epar-product-information_en": {
+    "events": [
+     18,
+     1,
+     1
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     9,
+     4,
+     1
+    ]
+   },
+   "xerava-epar-product-information_en": {
+    "events": [
+     25,
+     12,
+     16
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     14,
+     0,
+     2
+    ]
+   }
+  }
+ },
+ "default arm, reactions only": {
+  "pooled": {
+   "events": [
+    0.7913907284768212,
+    0.8505338078291815
+   ],
+   "category": [
+    0.8966861598440545,
+    0.7407407407407407
+   ],
+   "percent": [
+    0.8901960784313725,
+    0.9497907949790795
+   ]
+  },
+  "per_doc": {
+   "WC500032598": {
+    "events": [
+     56,
+     17,
+     16
+    ],
+    "category": [
+     58,
+     17,
+     12
+    ],
+    "percent": [
+     26,
+     2,
+     8
+    ]
+   },
+   "WC500034925": {
+    "events": [
+     209,
+     5,
+     21
+    ],
+    "category": [
+     218,
+     5,
+     4
+    ],
+    "percent": [
+     3,
+     2,
+     8
+    ]
+   },
+   "WC500037050": {
+    "events": [
+     68,
+     13,
+     24
+    ],
+    "category": [
+     46,
+     33,
+     1
+    ],
+    "percent": [
+     10,
+     0,
+     0
+    ]
+   },
+   "WC500107728": {
+    "events": [
+     17,
+     32,
+     24
+    ],
+    "category": [
+     17,
+     85,
+     19
+    ],
+    "percent": [
+     0,
+     2,
+     4
+    ]
+   },
+   "WC500108581": {
+    "events": [
+     55,
+     14,
+     19
+    ],
+    "category": [
+     57,
+     17,
+     15
+    ],
+    "percent": [
+     34,
+     2,
+     2
+    ]
+   },
+   "palbociclib-viatris-epar-product-information_en": {
+    "events": [
+     33,
+     0,
+     2
+    ],
+    "category": [
+     30,
+     0,
+     0
+    ],
+    "percent": [
+     131,
+     0,
+     3
+    ]
+   },
+   "vaxchora-epar-product-information_en": {
+    "events": [
+     18,
+     1,
+     1
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     9,
+     4,
+     1
+    ]
+   },
+   "xerava-epar-product-information_en": {
+    "events": [
+     22,
+     2,
+     19
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     14,
+     0,
+     2
+    ]
+   }
+  }
+ },
+ "gold run on original PDFs (2e), union": {
+  "pooled": {
+   "events": [
+    0.8394039735099338,
+    0.7466863033873343
+   ],
+   "category": [
+    0.9239766081871345,
+    0.8618181818181818
+   ],
+   "percent": [
+    0.8666666666666667,
+    0.91701244813278
+   ]
+  },
+  "per_doc": {
+   "WC500032598": {
+    "events": [
+     60,
+     15,
+     12
+    ],
+    "category": [
+     62,
+     13,
+     8
+    ],
+    "percent": [
+     26,
+     2,
+     8
+    ]
+   },
+   "WC500034925": {
+    "events": [
+     209,
+     49,
+     21
+    ],
+    "category": [
+     218,
+     5,
+     4
+    ],
+    "percent": [
+     4,
+     9,
+     7
+    ]
+   },
+   "WC500037050": {
+    "events": [
+     85,
+     3,
+     7
+    ],
+    "category": [
+     47,
+     0,
+     0
+    ],
+    "percent": [
+     10,
+     0,
+     0
+    ]
+   },
+   "WC500107728": {
+    "events": [
+     21,
+     54,
+     20
+    ],
+    "category": [
+     20,
+     37,
+     16
+    ],
+    "percent": [
+     1,
+     2,
+     3
+    ]
+   },
+   "WC500108581": {
+    "events": [
+     56,
+     13,
+     18
+    ],
+    "category": [
+     63,
+     17,
+     9
+    ],
+    "percent": [
+     24,
+     3,
+     12
+    ]
+   },
+   "palbociclib-viatris-epar-product-information_en": {
+    "events": [
+     33,
+     25,
+     2
+    ],
+    "category": [
+     30,
+     0,
+     0
+    ],
+    "percent": [
+     133,
+     0,
+     1
+    ]
+   },
+   "vaxchora-epar-product-information_en": {
+    "events": [
+     18,
+     1,
+     1
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     9,
+     4,
+     1
+    ]
+   },
+   "xerava-epar-product-information_en": {
+    "events": [
+     25,
+     12,
+     16
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     14,
+     0,
+     2
+    ]
+   }
+  }
+ },
+ "gold run on original PDFs (2e), reactions only": {
+  "pooled": {
+   "events": [
+    0.8079470198675497,
+    0.8872727272727273
+   ],
+   "category": [
+    0.9239766081871345,
+    0.8810408921933085
+   ],
+   "percent": [
+    0.8549019607843137,
+    0.9396551724137931
+   ]
+  },
+  "per_doc": {
+   "WC500032598": {
+    "events": [
+     60,
+     14,
+     12
+    ],
+    "category": [
+     62,
+     13,
+     8
+    ],
+    "percent": [
+     26,
+     2,
+     8
+    ]
+   },
+   "WC500034925": {
+    "events": [
+     208,
+     3,
+     22
+    ],
+    "category": [
+     218,
+     3,
+     4
+    ],
+    "percent": [
+     4,
+     3,
+     7
+    ]
+   },
+   "WC500037050": {
+    "events": [
+     71,
+     2,
+     21
+    ],
+    "category": [
+     47,
+     0,
+     0
+    ],
+    "percent": [
+     10,
+     0,
+     0
+    ]
+   },
+   "WC500107728": {
+    "events": [
+     20,
+     28,
+     21
+    ],
+    "category": [
+     20,
+     32,
+     16
+    ],
+    "percent": [
+     0,
+     2,
+     4
+    ]
+   },
+   "WC500108581": {
+    "events": [
+     56,
+     12,
+     18
+    ],
+    "category": [
+     63,
+     12,
+     9
+    ],
+    "percent": [
+     24,
+     3,
+     12
+    ]
+   },
+   "palbociclib-viatris-epar-product-information_en": {
+    "events": [
+     33,
+     0,
+     2
+    ],
+    "category": [
+     30,
+     0,
+     0
+    ],
+    "percent": [
+     131,
+     0,
+     3
+    ]
+   },
+   "vaxchora-epar-product-information_en": {
+    "events": [
+     18,
+     1,
+     1
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     9,
+     4,
+     1
+    ]
+   },
+   "xerava-epar-product-information_en": {
+    "events": [
+     22,
+     2,
+     19
+    ],
+    "category": [
+     17,
+     2,
+     1
+    ],
+    "percent": [
+     14,
+     0,
+     2
+    ]
+   }
+  }
+ }
+}
