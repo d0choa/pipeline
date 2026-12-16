@@ -70,8 +70,27 @@ def test_canonical_partner():
     assert canonical_partner('Cabozantinib 40 mg once daily (N=12) arm') == 'cabozantinib'
 
 
-def test_treated_with_own_substance_is_not_a_combination():
-    assert type_regimen('patients treated with atazanavir', ['atazanavir']) is None
+def test_treated_with_own_substance_is_alone():
+    assert type_regimen('patients treated with atazanavir', ['atazanavir']) == ('alone', [])
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'expected'),
+    [
+        ('patients receiving selpercatinib (N=1188)', ['selpercatinib'], ('alone', [])),
+        ('patients receiving palbociclib', ['palbociclib'], ('alone', [])),
+        ('Adult patients receiving palbociclib', ['palbociclib'], ('alone', [])),
+        (
+            'patients receiving talazoparib in combination with enzalutamide',
+            ['talazoparib'],
+            ('combination', ['enzalutamide']),
+        ),
+        ('patients receiving chemotherapy', ['palbociclib'], ('pooled', [])),
+        ('patients receiving talazoparib in these clinical studies', ['talazoparib'], ('pooled', [])),
+    ],
+)
+def test_patients_receiving_own_substance_is_alone(text, substances, expected):
+    assert type_regimen(text, substances) == expected
 
 
 @pytest.mark.parametrize(
@@ -81,7 +100,7 @@ def test_treated_with_own_substance_is_not_a_combination():
         ('Combination with axitinib', ('combination', ['axitinib'])),
         ('Plus letrozole', ('combination', ['letrozole'])),
         ('patients receiving pembrolizumab in combination with axitinib', ('combination', ['axitinib'])),
-        ('patients receiving pembrolizumab', ('pooled', [])),
+        ('patients receiving pembrolizumab', ('alone', [])),
         ('tofacitinib 5 mg twice daily', ('alone', [])),
         ('ticagrelor', ('alone', [])),
     ],

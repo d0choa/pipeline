@@ -26,6 +26,9 @@ POOLED = re.compile(
     r'regardless of the combination|overall clinical programme|\bpooled\b|across (all )?(indications|studies|regimens)'
 )
 RECEIVING = re.compile(r'\bpatients receiving\b')
+PATIENTS = re.compile(
+    r'^(?:(?:adult|paediatric|pediatric) )?patients (?:receiving|treated with|who received)\s+', re.IGNORECASE
+)
 COMBINATION = re.compile(
     r'\bcombination(?: therapy| treatment)?(?: with)?\b|\bcombined with\b|\bco-?administered with\b|\badded to\b'
     r'|\bplus\b|\s\+\s?|\bwith\b',
@@ -146,7 +149,7 @@ def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, lis
     if ALONE.search(text):
         return None if has_cue else ('alone', [])
     own = {canonical_partner(s) for s in substances} - {''}
-    pieces = [canonical_partner(piece) for piece in SPLIT.split(text)]
+    pieces = [canonical_partner(piece) for piece in SPLIT.split(PATIENTS.sub('', text))]
     if own and all(piece in own for piece in pieces):
         return 'alone', []
     if not has_cue:
