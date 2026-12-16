@@ -103,7 +103,7 @@ def test_missed_events_end_to_end_with_fake_runner(tmp_path: Path, monkeypatch: 
         return dict.fromkeys(contents, answer), {}
 
     monkeypatch.setattr(recall_judge, 'run_records', fake_run_records)
-    frame = missed_events(PARITY, PDFS, tmp_path, n_units=5)
+    frame = missed_events(PARITY, PDFS, tmp_path, n_units=5, n_products=2)
     assert len(seen) == 5
     assert frame.columns == ['emaProductNumber', 'smpcId', 'page', 'unitKey', 'adverseEvent', 'evidenceQuote']
     assert frame.height == 5
@@ -117,7 +117,7 @@ def test_missed_events_end_to_end_with_fake_runner(tmp_path: Path, monkeypatch: 
 def test_missed_events_stops_over_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recall_judge, 'REQUEST_COST', 100.0)
     with pytest.raises(BudgetExceededError):
-        missed_events(PARITY, PDFS, tmp_path, n_units=3)
+        missed_events(PARITY, PDFS, tmp_path, n_units=3, n_products=2)
 
 
 class _FakeHandle:
