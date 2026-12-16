@@ -166,10 +166,10 @@ def _pdfium_lines(source: pdfium.PdfDocument, index: int, *, tops: bool = False)
         lines, offset = [], 0
         for line in raw:
             boxes = [textpage.get_charbox(k) for k in range(offset, offset + len(line))]
-            heights = [box[3] for box in boxes if box[3] > box[1]]
+            char_tops = [box[3] for box in boxes if box[3] > box[1]]
             text = line.replace('\ufffe', '').strip()
-            if text and heights:
-                lines.append((index, edge - max(heights), text))
+            if text and char_tops:
+                lines.append((index, edge - max(char_tops), text))
             offset += len(line) + 2
         return sorted(lines, key=lambda line: line[1])
     finally:
@@ -257,8 +257,8 @@ def find_sections(pdf: bytes) -> list[Section]:
 def _find_sections(doc: pdfplumber.PDF, source: pdfium.PdfDocument) -> list[Section]:
     """The SmPCs' 4.8 sections, located on pdfplumber's lines of the pages pdfium's text points to.
 
-    Every page is read when pdfium finds no 4.8, when the chosen pages locate fewer sections than pdfium's text does or
-    when a section runs past them. When pdfplumber locates none, pdfium's own lines locate them.
+    Every page is read when pdfium finds no 4.8, when the chosen pages locate none or fewer sections than pdfium's text
+    does, or when a section runs past them. When pdfplumber locates none, pdfium's own lines locate them.
     """
     page_count = len(source)
     loose = [line for index in range(page_count) for line in _pdfium_lines(source, index)]
@@ -266,7 +266,7 @@ def _find_sections(doc: pdfplumber.PDF, source: pdfium.PdfDocument) -> list[Sect
     located = None
     if chosen is not None:
         located = locate(_plumber_lines(doc, sorted(chosen)))
-        if len(located) < len(locate(loose)) or not all(
+        if not located or len(located) < len(locate(loose)) or not all(
             _read_whole(section, chosen, page_count) for section in located
         ):
             logger.debug(f'{len(chosen)} pages located {len(located)} sections short or open; reading all')

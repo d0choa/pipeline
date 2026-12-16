@@ -1444,8 +1444,8 @@ steps:
       settings:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
-        # the six labels newly located (Norvir, Kaletra, Lumigan, Humira, Ganfort, Waylivra: 168 unit-runs) and the
-        # 42 stored max_tokens failures, about twice over: more means other labels' units moved
+        # twice the six labels newly located (Norvir, Kaletra, Lumigan, Humira, Ganfort, Waylivra: 168 unit-runs)
+        # plus the 42 stored max_tokens failures, rounded up (2 x 168 + 42 = 378): more means other labels moved
         max_compute: 400
         # stored verdicts are reused; no new judge requests
         max_judge: 0
@@ -1472,7 +1472,8 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
-        max_compute: 100
+        # Humira and Ganfort, newly located, need 78 unit-runs before their retries and halves
+        max_compute: 200
         max_judge: 600
         confidence_model: *side_effects_confidence_model
   ##################################################################################################

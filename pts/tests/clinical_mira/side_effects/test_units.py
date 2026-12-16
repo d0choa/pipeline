@@ -399,3 +399,19 @@ def test_section_located_on_pdfium_text_when_pdfplumber_reads_none():
     assert [u.page for u in built] == [2, 3, 4, 5]
     assert built[0].page_text == normalise(built[0].page_text_alt)
     assert built[1].context_text == built[0].page_text
+
+
+def test_find_sections_reads_every_page_when_the_chosen_ones_locate_none(monkeypatch):
+    # pdfium's text has "4.8Undesirable effects": its loose search finds a candidate, its strict locate counts none
+    expected = find_sections(read('vaxchora_4_8.pdf'))
+    pdfium_lines = units._pdfium_lines
+
+    def squeezed(source, index, *, tops=False):
+        lines = pdfium_lines(source, index, tops=tops)
+        return lines if tops else [(p, t, text.replace('4.8 Undesirable', '4.8Undesirable')) for p, t, text in lines]
+
+    monkeypatch.setattr(units, '_pdfium_lines', squeezed)
+    monkeypatch.setattr(units, 'pages_to_read', lambda lines, page_count: {0, 1})
+    sections = find_sections(read('vaxchora_4_8.pdf'))
+    assert sections == expected
+    assert not sections[0].pdfium_text

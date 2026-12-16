@@ -145,6 +145,7 @@ def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tupl
     ) as pool:
         for number, result in zip(numbers, pool.map(_read_product, numbers, uris, [config] * len(rows)), strict=True):
             if isinstance(result, str):
+                logger.error(f'{number}: {result}')
                 errors[number] = result
             else:
                 units += result
