@@ -2,9 +2,10 @@
 
 Each downloaded product's PDF is cut into page units, and every unit is extracted ``runs`` times through the record
 store, so a rerun computes only what the store lacks. The extractions become grounded contexts, dropped contexts and
-a per-product summary; the summary rows the runs disagree on, and a sample of the rest, are judged. The snapshot is
-five write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``, ``contexts``, ``rejected`` (the
-summary rows the judge answered ``no`` to) and, last, ``summary``, so a published summary means a complete snapshot.
+a per-product summary; of its ``product`` and ``combination`` rows, those the runs disagree on and a sample of the
+rest are judged. The snapshot is five write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``,
+``contexts``, ``rejected`` (the summary rows the judge answered ``no`` to) and, last, ``summary``, so a published
+summary means a complete snapshot.
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ JUDGE_SEED = 0
 """Seed of the sample of agreed summary rows sent to the judge."""
 DEFAULT_FILTER = 'attribution = product'
 """The filter a reader of the summary applies unless they ask for other attributions."""
+JUDGED_ATTRIBUTIONS = ('product', 'combination')
+"""The attributions the judge's question fits; rows of the others keep a null verdict and stay in the summary."""
 JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
 
 
@@ -436,7 +439,10 @@ def stage_side_effects(
     )
 
     selected = select_for_judging(
-        summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share
+        summary.filter(pl.col('attribution').is_in(JUDGED_ATTRIBUTIONS)),
+        settings.judge_sample_share,
+        seed=JUDGE_SEED,
+        prose_share=settings.judge_prose_share,
     )
     selected_count = selected.height
     selected = cap_judging(

@@ -644,6 +644,34 @@ def test_judged_no_rows_rejected(tmp_path: Path) -> None:
     assert counts['summary'] == summary.height
 
 
+def test_only_product_and_combination_rows_are_judged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_summary_frame = module.summary_frame
+
+    def with_a_class_row(*args: Any, **kwargs: Any) -> pl.DataFrame:
+        summary = real_summary_frame(*args, **kwargs)
+        first = pl.int_range(pl.len()) == 0
+        return summary.with_columns(
+            attribution=pl.when(first).then(pl.lit('class')).otherwise('attribution'),
+            agreement=pl.when(first).then(0.5).otherwise('agreement'),
+        )
+
+    monkeypatch.setattr(module, 'summary_frame', with_a_class_row)
+    batches = FakeBatches(judge_no=100)
+
+    stats = _stage(tmp_path, batches)
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    rejected = pl.read_parquet(root / 'rejected' / 'data.parquet')
+    judge_requests = [r for batch in batches.created for r in batch if 'Does this page' in str(r)]
+    assert len(judge_requests) == rejected.height
+    assert rejected['attribution'].unique().to_list() == ['product']
+    assert summary['attribution'].to_list() == ['class']
+    assert summary['agreement'].to_list() == [0.5]
+    assert summary['judgeVerdict'].to_list() == [None]
+    assert summary['judgeReason'].to_list() == [None]
+
+
 TREATED = {
     'adverse_events': [
         {
