@@ -110,11 +110,18 @@ versions, so a label whose 4.8 pages have not changed is never paid for twice.
 ### 2. Intake (`pis_ema_labels`)
 
 - Read the EMA medicines JSON report and the EPAR documents JSON report (both nightly). Keep
-  human medicines that are authorised and have an English product-information PDF (1,540 on
-  2026-12-10). Join on `ema_product_number`.
+  human medicines that are or were authorised and have an English product-information PDF
+  (D45): authorised, plus withdrawn, lapsed, expired, revoked and suspended (1,543 authorised and
+  384 formerly authorised listed a product-information document on 2026-12-10). Medicines never
+  authorised (application withdrawn, refused) are left out: their document is not an approved
+  label. Join on `ema_product_number`.
 - Download each PDF. Keep per product: product number, medicine name, INN / active substance,
-  ATC, generic / biosimilar flags, the document URL, its `last_updated_date` and the
-  medicines report's `revision_number`.
+  ATC, generic / biosimilar flags, the document URL, its `last_updated_date`, the medicines
+  report's `revision_number`, `medicineStatus` (EMA's `medicine_status`), the authorisation date
+  and the end date (EMA's withdrawal / expiry / revocation / lapse date, or the suspension date).
+  The status and dates reach `products` and the summary, so users can filter or weight withdrawn
+  labels. A withdrawn label stops at its last revision and can lag the current label of the
+  same substance; the report gives no withdrawal reason, and many withdrawals are commercial.
 - Write the staged copy under the staging version; the PDFs and reports are the record of what
   the date held (EMA keeps no history).
 

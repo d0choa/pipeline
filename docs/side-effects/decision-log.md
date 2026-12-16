@@ -377,3 +377,16 @@ context keeps the term as the label wrote it, and a flag says its rate is shared
 entry carries the flag, so the rate is not read as the rate of one term alone. No row for the joint term. Synonym
 pairs (weight decreased/weight loss) collapse in mapping. Grouped terms (ILD/pneumonitis, SJS/TEN) follow the same
 rule for now. Replaces the backlog's "whole term as a grouping" proposal for compound table terms.
+
+## D45 — Formerly authorised EMA medicines are in scope
+
+2026-12-16 · David · From Ines's review: for safety, a withdrawn medicine's label matters most, and the intake kept
+only `medicine_status == 'Authorised'`. On 2026-12-10, 412 non-authorised human medicines still list a
+product-information PDF (409 in English). In scope from the next extraction: the 384 that were once authorised
+(withdrawn 330, lapsed 26, expired 17, revoked 10, suspended 1). Left out: the 28 never authorised (application
+withdrawn 24, refused 4), whose document is not an approved label *(controller's call)*. Each product keeps
+`medicineStatus`, its authorisation date and its end date, through to the summary. Three gold labels come back
+(Olanzapine Apotex and Sustiva, withdrawn; Docetaxel Mylan 002317, lapsed). EMA gives no withdrawal reason (210 of
+the 412 share an active substance with an authorised product; many withdrawals are commercial); telling safety
+withdrawals apart needs another source and is not part of this decision. Cost, about 1,850 units at plan 1's rate:
+roughly $13 extraction plus the judge, so the run needs approval under D21.

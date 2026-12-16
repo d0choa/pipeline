@@ -55,6 +55,10 @@ Work agreed for later plans. Plan 2 covers evaluation and gold; plan 3 the relea
 
 Input and reading (from the full run's follow-ups, checked 2026-12-15):
 
+- **Formerly authorised medicines (D45).** `select_products` in `pis/src/pis/tasks/ema_product_information.py`
+  keeps `medicine_status` in {Authorised, Withdrawn, Lapsed, Expired, Revoked, Suspended}; adds `medicineStatus`,
+  `authorisationDate` and `endDate` to the manifest, `products` and the summary; tests for each status and for the
+  two left out. About 384 more products (~1,850 units); the run needs approval (D21).
 - **The input join drops 31 authorised products, Agamree among them.** pis joins EMA's documents report to the
   medicines report on `ema_product_number` as written (`pis/src/pis/tasks/ema_product_information.py`, line 72).
   - 4 products carry a trailing space in the documents report (Agamree `"EMEA/H/C/005679 "`, Elucirem, Vueway,
