@@ -89,6 +89,22 @@ def test_keytruda_headline_from_alone_column():
     assert entries[('combination', 'combination')] == 'very common'
 
 
+def test_unstated_context_votes_on_a_page_with_alone_and_combination_contexts():
+    # accepted behaviour: without table names, a page stating the drug alone and a combination is not a
+    # combination block, so an unstated read of the combination column votes (here it ties and takes the higher band)
+    contexts = [
+        ctx('17', 'neutropenia', frequencyWord='common', treatmentDescription='Monotherapy', agreement=0.33),
+        ctx('17', 'neutropenia', frequencyWord='very common', treatmentDescription=CHEMO, agreement=0.67),
+        ctx('17', 'neutropenia', frequencyWord='very common', agreement=0.33),
+    ]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=CHEMO_TYPED).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'very common',
+        None,
+    )
+
+
 def test_combination_only_event_scoped():
     contexts = [ctx('17', 'febrile neutropenia', frequencyWord='common', treatmentDescription=CHEMO, agreement=0.67)]
     row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=CHEMO_TYPED).row(0, named=True)

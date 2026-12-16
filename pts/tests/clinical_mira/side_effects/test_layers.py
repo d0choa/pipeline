@@ -1105,3 +1105,62 @@ def test_bandless_unstated_context_outside_a_combination_table_takes_the_combina
         ),
     ])
     assert _headline(row) == ('product', 'very common', CAPECITABINE_COMBINATION)
+
+
+CAPECITABINE_TABLE_6_GI = 'Table 6, Gastrointestinal disorders, Very Common All grades'
+
+
+@pytest.mark.parametrize(
+    ('location', 'smpc', 'votes'),
+    [
+        # the same table, whatever its case and spacing, across pages
+        ('TABLE  6, Gastrointestinal disorders, Very Common', 'P1#1', False),
+        # a lettered table is another table
+        ('Table 6a, Gastrointestinal disorders, Very Common', 'P1#1', True),
+        # the same table number on another SmPC is another table
+        (CAPECITABINE_TABLE_6_GI, 'P1#2', True),
+    ],
+)
+def test_block_is_the_named_table_on_its_smpc(location, smpc, votes):
+    row = _capecitabine_row(
+        [
+            _capecitabine(
+                16,
+                frequencyWord='very common',
+                tableLocation=CAPECITABINE_TABLE_6,
+                treatmentDescription=CAPECITABINE_COMBINATION,
+            ),
+            ctx('1', 'Constipation', smpcId=smpc, page=17, frequencyWord='very common', tableLocation=location),
+        ],
+        'Constipation',
+    )
+    assert row['frequencyCategory'] == ('very common' if votes else None)
+
+
+@pytest.mark.parametrize(
+    ('combination_location', 'votes'),
+    [
+        # a table named mid-string is not read as that table: the context's block is its page
+        (CAPECITABINE_TABLE_6, True),
+        (None, False),
+    ],
+)
+def test_table_named_mid_string_falls_back_to_the_page_block(combination_location, votes):
+    row = _capecitabine_row(
+        [
+            _capecitabine(
+                16,
+                frequencyWord='very common',
+                tableLocation=combination_location,
+                treatmentDescription=CAPECITABINE_COMBINATION,
+            ),
+            _capecitabine(
+                16,
+                'Constipation',
+                frequencyWord='very common',
+                tableLocation='Adverse reactions, Table 6, Gastrointestinal disorders',
+            ),
+        ],
+        'Constipation',
+    )
+    assert row['frequencyCategory'] == ('very common' if votes else None)

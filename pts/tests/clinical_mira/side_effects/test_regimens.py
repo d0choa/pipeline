@@ -415,8 +415,8 @@ def test_alone_or_in_combination_is_pooled(text, substances):
         ('insulin (with or without metformin)', ['lixisenatide']),
     ],
 )
-def test_alternative_beside_another_drug_is_not_pooled(text, substances):
-    assert type_regimen(text, substances) != ('pooled', [])
+def test_alternative_beside_another_drug_is_left_to_the_typing_pass(text, substances):
+    assert type_regimen(text, substances) is None
 
 
 def test_alone_and_combination_cues_alone_are_unchanged():
