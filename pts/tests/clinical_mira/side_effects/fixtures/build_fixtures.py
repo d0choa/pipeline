@@ -1,10 +1,11 @@
 """Rebuild the PDF fixtures from the EMA product-information PDFs.
 
 Usage (from pts/): uv run --frozen python -I \
-    tests/clinical_mira/side_effects/fixtures/build_fixtures.py <vaxchora.pdf> <xarelto.pdf> <olanzapine.pdf>
+    tests/clinical_mira/side_effects/fixtures/build_fixtures.py <vaxchora.pdf> <xarelto.pdf> <olanzapine.pdf> \
+    <norvir.pdf>
 
 Page numbers are 0-based indices into the source PDFs (vaxchora EMEA/H/C/003876, xarelto EMEA/H/C/000944,
-olanzapine Glenmark EMEA/H/C/001086).
+olanzapine Glenmark EMEA/H/C/001086, norvir EMEA/H/C/000127).
 """
 
 import array
@@ -25,6 +26,8 @@ SLICES = [
     ('two_smpcs.pdf', 'xarelto', [1, 9, 10, 11, 12, 13, 28, 36, 37, 38, 39, 40]),
     # two formulations' SmPCs with the same 4.8 text: each 1. NAME page, then its 4.8 to 5. on p12
     ('near_duplicate_smpcs.pdf', 'olanzapine', [1, 6, 7, 8, 9, 10, 11, 16, 21, 22, 23, 24, 25, 26]),
+    # pdfplumber reads no text from Norvir: the tablets SmPC's 1. NAME page, then its 4.8 to 4.9 on p26
+    ('pdfplumber_blind.pdf', 'norvir', [1, 23, 24, 25, 26]),
 ]
 # no_4_9.pdf: a SmPC whose 4.8 runs straight into section 5, no 4.9 (drawn, not sliced)
 NO_4_9_PAGES = [
@@ -58,8 +61,8 @@ def draw_no_4_9(path: Path) -> None:
     doc.save(path)
 
 
-def main(vaxchora: Path, xarelto: Path, olanzapine: Path) -> None:
-    sources = {'vaxchora': vaxchora, 'xarelto': xarelto, 'olanzapine': olanzapine}
+def main(vaxchora: Path, xarelto: Path, olanzapine: Path, norvir: Path) -> None:
+    sources = {'vaxchora': vaxchora, 'xarelto': xarelto, 'olanzapine': olanzapine, 'norvir': norvir}
     for name, source, pages in SLICES:
         src = pdfium.PdfDocument(sources[source])
         out = pdfium.PdfDocument.new()
@@ -70,4 +73,4 @@ def main(vaxchora: Path, xarelto: Path, olanzapine: Path) -> None:
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
