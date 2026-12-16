@@ -29,8 +29,9 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     record_text,
 )
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
-from pts.transformers.clinical_mira.side_effects.labels import NO_REGIMENS, NO_TYPES, label_contexts
+from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
 
 JUDGE_SEED = 0
 """Seed of the sample of agreed summary rows sent to the judge."""
+DEFAULT_FILTER = 'attribution = product'
+"""The filter a reader of the summary applies unless they ask for other attributions."""
 JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
 
 
@@ -283,7 +286,7 @@ def _retry_capped(
 def _products(
     manifest: pl.DataFrame, units: list[Unit], extractions: pl.DataFrame, pdf_errors: dict[str, str]
 ) -> pl.DataFrame:
-    """The manifest rows with their number of units, ``status`` and the error of a failed product.
+    """The manifest rows with their number of units, ``status``, the error of a failed product and its substances.
 
     ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
     has no output in some run; ``no_section``: no 4.8 was found.
@@ -326,6 +329,12 @@ def _products(
             .otherwise(pl.lit('extracted'))
         )
         .drop('pdfError', 'extractionError')
+        .with_columns(
+            activeSubstances=pl.col('inn').map_elements(
+                active_substances, return_dtype=pl.List(pl.String), skip_nulls=False
+            )
+        )
+        .with_columns(combinationProduct=pl.col('activeSubstances').list.len() > 1)
     )
 
 
@@ -403,9 +412,20 @@ def stage_side_effects(
     extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending + retries, config, client)
     unit_rows = units_frame(units)
     contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
-    # the main-regimen read and the typing pass are not run yet: every product reads as unread
-    unread = manifest.select('emaProductNumber', 'inn', hasDrugAloneData=pl.lit(None, dtype=pl.Boolean))
-    summary = summary_frame(label_contexts(contexts, unread, NO_REGIMENS, NO_TYPES), unread)
+    regimens = read_main_regimens(
+        units,
+        manifest,
+        contexts,
+        store_uri=settings.store_uri,
+        snapshot=settings.snapshot,
+        config=config,
+        client=client,
+    )
+    typed = type_regimens(
+        contexts, manifest, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=client
+    )
+    contexts = label_contexts(contexts, manifest, regimens, typed)
+    summary = summary_frame(contexts, manifest.join(regimens, on='emaProductNumber', how='left', maintain_order='left'))
 
     selected = select_for_judging(
         summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share
@@ -443,7 +463,9 @@ def stage_side_effects(
     ).drop('eventKey')
     rejected = summary.filter(pl.col('judgeVerdict') == 'no')
     summary = summary.filter(pl.col('judgeVerdict').is_null() | (pl.col('judgeVerdict') != 'no'))
-    products = _products(manifest, units, extractions, pdf_errors)
+    products = _products(manifest, units, extractions, pdf_errors).join(
+        regimens, on='emaProductNumber', how='left', maintain_order='left'
+    )
 
     statuses = products['status'].value_counts()
     counts = {
@@ -458,6 +480,11 @@ def stage_side_effects(
         'judged': judged.height,
         'retried': retried,
         'halved': halved,
+        'regimen_reads': regimens.height,
+        'regimen_types': typed.height,
+        'by_attribution': {
+            str(a): int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()
+        },
     }
     judge_counts = {
         'max_judge': settings.max_judge,
@@ -465,7 +492,7 @@ def stage_side_effects(
         'judged': judged.height,
         'dropped_by_cap': selected_count - judged.height,
     }
-    metadata = {**metadata, 'counts': counts, 'judge': judge_counts}
+    metadata = {**metadata, 'counts': counts, 'judge': judge_counts, 'default_filter': DEFAULT_FILTER}
     uri = f'{destination.rstrip("/")}/{tag}'
     published = False
     for table, frame in (
