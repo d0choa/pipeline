@@ -18,9 +18,16 @@ import polars as pl
 from otter.config.model import Config
 from pts.transformers.clinical_mira.side_effects.labels import label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import summary_frame
-from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimen, type_regimens
+from pts.transformers.clinical_mira.side_effects.regimens import (
+    _substances,
+    read_main_regimens,
+    type_regimen,
+    type_regimens,
+)
 from pts.transformers.clinical_mira.side_effects.units import build_units
 
+MAX_CLAUDE_PRODUCTS = 20
+"""The most products one run may send to Claude (the cost cap of the check runs)."""
 STORE_URI = 'gs://side_effects_staging/store'
 SNAPSHOT = 'partA-local'
 READ_SCHEMA = {
@@ -35,8 +42,6 @@ READ_SCHEMA = {
 
 def rule_typed(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFrame:
     """Type each ``(product, treatmentDescription)`` by the rules alone; undecided pairs get null types."""
-    from pts.transformers.clinical_mira.side_effects.regimens import _substances
-
     inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
     rows = []
     pairs = contexts.filter(pl.col('treatmentDescription').is_not_null()).select(
@@ -100,6 +105,9 @@ def rebuild(
         reads = pl.DataFrame(schema=READ_SCHEMA)
         typed = rule_typed(contexts, all_products)
     else:
+        if not products or len(products) > MAX_CLAUDE_PRODUCTS:
+            msg = f'Claude calls need --products with at most {MAX_CLAUDE_PRODUCTS} products; use --no-claude for all'
+            raise SystemExit(msg)
         if pdf_dir is None:
             msg = '--pdf-dir is required unless --no-claude'
             raise SystemExit(msg)

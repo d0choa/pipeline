@@ -1,8 +1,8 @@
 """The design's acceptance rows that need only the nine Part A products, on a rebuilt summary.
 
-``EXPECTED`` is the prototype's output for Keytruda (``regimens/regimen_rules.py``, run on the pre-Part A code, which it
-needs: its ``summary_frame`` call predates the products argument). Its ``adverseEvent``, ``has_alone`` and
-``aloneBand`` columns are the alone column's headlines.
+``EXPECTED`` is the prototype's output for Keytruda (``regimens/regimen_rules.py``, run on the pre-Part A code
+``f34c9401``, whose ``summary_frame`` call it needs): its ``adverseEvent``, ``has_alone`` and ``headline`` columns are
+the alone column's headlines.
 
 Usage (from ``pts``): uv run --frozen python -I ../experiments/side_effects/partA/checks.py
        SNAP OUT EXPECTED.parquet
@@ -10,25 +10,56 @@ Usage (from ``pts``): uv run --frozen python -I ../experiments/side_effects/part
 
 from __future__ import annotations
 
-import sys
+import argparse
 from pathlib import Path
 
 import polars as pl
 from pts.transformers.clinical_mira.side_effects.terms import event_key
 
 KEYTRUDA = 'EMEA/H/C/003820'
-IBRANCH = 'EMEA/H/C/003853'
+IBRANCE = 'EMEA/H/C/003853'
 THALIDOMIDE = {'EMEA/H/C/000823': 'BMS', 'EMEA/H/C/005715': 'Lipomed'}
 KYINSU = 'EMEA/H/C/006279'
 NINE = [
     KEYTRUDA,
-    IBRANCH,
+    IBRANCE,
     'EMEA/H/C/006624',
     *THALIDOMIDE,
     KYINSU,
     'EMEA/H/C/001114',
     'EMEA/H/C/004075',
     'EMEA/H/C/002494',
+]
+KEYTRUDA_ALONE_ROWS = 106
+STUDIED_WITH = 'with melphalan and prednisone'
+STUDIED_PARTNERS = ['melphalan', 'prednisone']
+DEXAMETHASONE_SCOPE = 'with dexamethasone'
+# the 15 events of thalidomide's dexamethasone column (BMS and Lipomed alike): event key and band, from the stored
+# contexts whose treatment names dexamethasone and neither melphalan nor prednisone
+DEXAMETHASONE_EVENTS = {
+    'accident cerebrovascular': 'uncommon',
+    'altered mood': 'common',
+    'anxiety': 'common',
+    'blurred vision': 'common',
+    'bronchitis': 'uncommon',
+    'diverticular perforation': 'uncommon',
+    'dyspepsia': 'common',
+    'event ischaemic transient': 'common',
+    'fatigue': 'very common',
+    'hypotension': 'common',
+    'hypotension orthostatic': 'uncommon',
+    'nausea': 'common',
+    'peritonitis': 'uncommon',
+    'syncope': 'common',
+    'vertigo': 'common',
+}
+# Kyinsu's semaglutide-alone events (terms as the summary shows them)
+KYINSU_COMPONENT_EVENTS = [
+    'Angioedema',
+    'Delayed gastric emptying',
+    'Increased amylase',
+    'Increased lipase',
+    'Intestinal obstruction',
 ]
 
 
@@ -61,6 +92,8 @@ def keytruda_alone(summary: pl.DataFrame, expected: pl.DataFrame) -> bool:
             'adverseEvent', pl.col('headline').alias('want')
         )
     )
+    if want.height != KEYTRUDA_ALONE_ROWS:
+        return verdict('Keytruda against the alone column', False, f'expected list has {want.height} rows')
     rows = keyed(
         summary.filter((pl.col('emaProductNumber') == KEYTRUDA) & (pl.col('attribution') == 'product')).select(
             'adverseEvent', 'frequencyCategory'
@@ -79,7 +112,7 @@ def ibrance_labs(summary: pl.DataFrame) -> bool:
     ok = True
     for term in ('white blood cell count decreased', 'neutrophil count decreased', 'platelet count decreased'):
         row = summary.filter(
-            (pl.col('emaProductNumber') == IBRANCH)
+            (pl.col('emaProductNumber') == IBRANCE)
             & (pl.col('attribution') == 'product')
             & (pl.col('eventKey') == event_key(term))
         )
@@ -91,36 +124,67 @@ def ibrance_labs(summary: pl.DataFrame) -> bool:
 def thalidomide(summary: pl.DataFrame, reads: pl.DataFrame, stored: pl.DataFrame) -> bool:
     ok = True
     for number, name in THALIDOMIDE.items():
+        read = reads.filter(pl.col('emaProductNumber') == number)
+        studied = read['studiedWith'].to_list()
+        partners = read['studiedWithPartners'].to_list()
+        ok &= verdict(f'Thalidomide {name} studiedWith', studied == [STUDIED_WITH], f'{studied}')
+        ok &= verdict(f'Thalidomide {name} studiedWithPartners', partners == [STUDIED_PARTNERS], f'{partners}')
+
         every = summary.filter(pl.col('emaProductNumber') == number)
-        rows = every.filter(pl.col('attribution') == 'product')
-        scoped = every.filter(
-            pl.col('frequencyCategoryRegimen').str.contains('dexamethasone', literal=True).fill_null(value=False)
+        scoped = every.filter(pl.col('frequencyCategoryRegimen') == DEXAMETHASONE_SCOPE).select(
+            'eventKey', 'attribution', 'frequencyCategory'
         )
-        studied = reads.filter(pl.col('emaProductNumber') == number)['studiedWith'].to_list()
+        have = dict(zip(scoped['eventKey'], scoped['frequencyCategory'], strict=True))
+        missing = sorted(set(DEXAMETHASONE_EVENTS) - set(have))
+        extra = sorted(set(have) - set(DEXAMETHASONE_EVENTS))
+        wrong_band = sorted(k for k, band in DEXAMETHASONE_EVENTS.items() if k in have and have[k] != band)
         ok &= verdict(
-            f'Thalidomide {name} studiedWith',
-            len(studied) == 1 and (studied[0] or '').endswith('with melphalan and prednisone'),
-            f'{studied}',
+            f'Thalidomide {name} dexamethasone events scoped "{DEXAMETHASONE_SCOPE}"',
+            not (missing or extra or wrong_band),
+            f'{len(DEXAMETHASONE_EVENTS) - len(missing)} of {len(DEXAMETHASONE_EVENTS)}; missing {missing}, '
+            f'extra {extra}, wrong band {wrong_band}',
         )
-        ok &= verdict(f'Thalidomide {name} dexamethasone-scoped events', scoped.height == 15, f'{scoped.height}')
-        old = stored.filter(pl.col('emaProductNumber') == number).with_columns(
-            eventKey=pl.struct('adverseEvent', 'termCanonical').map_elements(
-                lambda r: key_of(r['adverseEvent'], r['termCanonical']), return_dtype=pl.String
+
+        old = (
+            stored
+            .filter(pl.col('emaProductNumber') == number)
+            .with_columns(
+                eventKey=pl.struct('adverseEvent', 'termCanonical').map_elements(
+                    lambda r: key_of(r['adverseEvent'], r['termCanonical']), return_dtype=pl.String
+                )
             )
+            .select('eventKey', 'adverseEvent', pl.col('frequencyCategory').alias('old'))
+            .unique('eventKey')
         )
-        both = old.select('eventKey', pl.col('frequencyCategory').alias('old')).join(
-            rows.select('eventKey', pl.col('frequencyCategory').alias('new'), 'frequencyCategoryRegimen'),
-            on='eventKey',
-            how='inner',
+        product = every.filter(pl.col('attribution') == 'product')
+        severity_only = {
+            key
+            for key, entries in zip(product['eventKey'], product['frequencyByPopulation'], strict=True)
+            if len(entries) > 0 and all(e['severityScope'] != 'all' for e in entries)
+        }
+        new = product.select('eventKey', pl.col('frequencyCategory').alias('new'))
+        both = old.join(new, on='eventKey', how='left')
+        has_row = both['eventKey'].is_in(new['eventKey'].implode())
+        both = both.with_columns(
+            why=pl
+            .when(has_row & pl.col('old').eq_missing(pl.col('new')))
+            .then(pl.lit('same'))
+            .when(pl.col('eventKey').is_in(list(severity_only)) & pl.col('new').is_null())
+            .then(pl.lit('severity-only rates, no headline (D41)'))
+            .when(~has_row & pl.col('eventKey').replace_strict(have, default=None).eq_missing(pl.col('old')))
+            .then(pl.lit('scoped to the dexamethasone regimen, same band'))
+            .when(has_row)
+            .then(pl.lit('CHANGED'))
+            .otherwise(pl.lit('NO ROW'))
         )
-        unscoped = both.filter(pl.col('frequencyCategoryRegimen').is_null())
-        changed = unscoped.filter(pl.col('old').ne_missing(pl.col('new')))
-        if changed.height:
-            show(changed)
+        counts = both.group_by('why').len().sort('why')
+        bad = both.filter(pl.col('why').is_in(['CHANGED', 'NO ROW']))
+        if bad.height:
+            show(bad)
         ok &= verdict(
-            f'Thalidomide {name} unscoped bands unchanged',
-            changed.height == 0,
-            f'{unscoped.height - changed.height} of {unscoped.height}',
+            f'Thalidomide {name} stored bands accounted for',
+            bad.height == 0,
+            f'{dict(zip(counts["why"], counts["len"], strict=True))} of {old.height} stored events',
         )
     return ok
 
@@ -128,7 +192,13 @@ def thalidomide(summary: pl.DataFrame, reads: pl.DataFrame, stored: pl.DataFrame
 def kyinsu(summary: pl.DataFrame) -> bool:
     rows = summary.filter((pl.col('emaProductNumber') == KYINSU) & (pl.col('attribution') == 'component'))
     show(rows.select('adverseEvent', 'frequencyCategory', 'frequencyCategoryRegimen'))
-    return verdict('Kyinsu component rows', rows.height == 5, f'{rows.height}')
+    terms = sorted(rows['adverseEvent'].to_list())
+    headlines = rows['frequencyCategory'].drop_nulls().to_list()
+    return verdict(
+        'Kyinsu component rows',
+        terms == sorted(KYINSU_COMPONENT_EVENTS) and not headlines,
+        f'{terms}, headlines {headlines}',
+    )
 
 
 def lymphocytes(summary: pl.DataFrame) -> bool:
@@ -149,7 +219,9 @@ def lymphocytes(summary: pl.DataFrame) -> bool:
     chemo = any(p == 31.7 and 'chemotherapy' in (d or '') for d, p, _ in grade)
     ok = row['frequencyCategory'] is None and alone and chemo
     return verdict(
-        'Keytruda lymphocytes decreased', ok, f'headline={row["frequencyCategory"]} alone9.9={alone} chemo31.7={chemo}'
+        'Keytruda lymphocytes decreased',
+        ok,
+        f'headline={row["frequencyCategory"]} alone9.9={alone} chemo31.7={chemo}',
     )
 
 
@@ -158,7 +230,11 @@ def sjogren(summary: pl.DataFrame) -> bool:
         (pl.col('emaProductNumber') == KEYTRUDA) & pl.col('adverseEvent').str.to_lowercase().str.contains('sj.gren')
     )
     show(rows.select('adverseEvent', 'attribution', 'frequencyCategory'))
-    return verdict("Keytruda Sjogren's syndrome", rows.height == 1, f'{rows.height} rows')
+    return verdict(
+        "Keytruda Sjogren's syndrome",
+        rows.height == 1 and rows['attribution'].to_list() == ['product'],
+        f'{rows.height} rows, attribution {rows["attribution"].to_list()}',
+    )
 
 
 def stored_rows_kept(summary: pl.DataFrame, stored: pl.DataFrame) -> bool:
@@ -182,12 +258,16 @@ def stored_rows_kept(summary: pl.DataFrame, stored: pl.DataFrame) -> bool:
 
 
 def main() -> None:
-    snap, out, expected = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    summary = pl.read_parquet(out / 'summary.parquet')
-    reads = pl.read_parquet(out / 'reads.parquet')
-    stored = pl.read_parquet(snap / 'summary' / 'data.parquet')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('snap', type=Path, help='the stored full-run snapshot')
+    parser.add_argument('out', type=Path, help='the rebuild_local.py output of the nine products')
+    parser.add_argument('expected', type=Path, help="the prototype's Keytruda parquet")
+    args = parser.parse_args()
+    summary = pl.read_parquet(args.out / 'summary.parquet')
+    reads = pl.read_parquet(args.out / 'reads.parquet')
+    stored = pl.read_parquet(args.snap / 'summary' / 'data.parquet')
     results = [
-        keytruda_alone(summary, pl.read_parquet(expected)),
+        keytruda_alone(summary, pl.read_parquet(args.expected)),
         ibrance_labs(summary),
         thalidomide(summary, reads, stored),
         kyinsu(summary),
