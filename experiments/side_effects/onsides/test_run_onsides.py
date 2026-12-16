@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parents[1] / 'parity'))
 
-from run_onsides import clean_rows, forms_by_product, roles_by_product, score_arm
+from run_onsides import clean_rows, forms_by_product, majority_events, roles_by_product, score_arm
 from score_onsides import annotated_events
 
 NAN = float('nan')
@@ -136,3 +136,32 @@ def test_forms_by_product_keeps_raw_texts_for_the_concept_lookup() -> None:
     ours = {'A': {'drug reaction with eosinophilia and systemic symptoms dress'}}
     assert score_arm(rows, ours, {}, vocab)['pooled']['concept']['recall'] == 0.0
     assert score_arm(rows, ours, {}, vocab, forms=forms)['pooled']['concept']['recall'] == 1.0
+
+
+def test_majority_uses_event_agreement() -> None:
+    import polars as pl
+
+    # Sylvant rash: three runs word the population differently, so each context is at 1/3 but the event is at 1
+    contexts = pl.DataFrame({
+        'emaProductNumber': ['A', 'A', 'A', 'A'],
+        'smpcId': ['A#1'] * 4,
+        'adverseEvent': ['Rash', 'Rash', 'Rash', 'Fatigue'],
+        'eventRole': ['reaction'] * 4,
+        'agreement': [1 / 3, 1 / 3, 1 / 3, 1 / 3],
+        'eventAgreement': [1.0, 1.0, 1.0, 1 / 3],
+    })
+    assert majority_events(contexts, runs=3) == {'A': {'rash'}}
+
+
+def test_garbled_annotation_dropped() -> None:
+    text = 'abscess diarrhoea congestive heart failure'
+    annotations = [
+        ['disordersdiarrhoea', 'diarrhoea', 1.0, NAN, NAN, 0, 18],
+        ['abscess', 'abscess', 2.0, NAN, NAN, 0, 7],
+    ]
+    rows = [{'label': 'zirabev', 'section_text': None, 'label_text': text, 'adverse_events': annotations}]
+    cleaned, dropped = clean_rows(rows)
+    assert [a[0] for a in cleaned[0]['adverse_events']] == ['abscess']
+    assert dict(dropped) == {'not_in_text': 1}
+    kept, _ = clean_rows([{**rows[0], 'label_text': None}])  # no label text: nothing to check against
+    assert len(kept[0]['adverse_events']) == 2

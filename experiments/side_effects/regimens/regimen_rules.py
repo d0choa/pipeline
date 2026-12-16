@@ -1,4 +1,6 @@
-"""Regimen rules prototype: current summary vs scoped headline, from the stored contexts of one product.
+"""HISTORICAL (not run since the summary took labelled contexts: ``summary_frame(contexts, products)``).
+
+Regimen rules prototype: current summary vs scoped headline, from the stored contexts of one product.
 
 usage: cd pts && uv run --frozen python ../experiments/side_effects/regimens/regimen_rules.py \
     SNAP OUTDIR PRODUCT_NUMBER [MAIN_PATTERN MAIN_LABEL]
