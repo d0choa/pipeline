@@ -515,14 +515,34 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+_TABLE = r'(?i)^\s*(table\s*\d+[a-z]?)'
+
+
+def _combination_block() -> pl.Expr:
+    """True for a context in a block that states a combination and not the drug alone.
+
+    A context's block is its table on the product's SmPC when ``tableLocation`` names one ("Table 5, ..."), else its
+    page. A combination block holds a ``combination`` context of the product that wins its page, own or
+    ``combination``, and no ``alone`` context of the product: Capecitabine Accord's Table 6, beside its drug-alone
+    Table 5.
+    """
+    table = pl.col('tableLocation').str.extract(_TABLE, 1).str.to_lowercase().str.replace_all(r'\s+', '')
+    block = pl.coalesce(table, pl.format('page {}', pl.col('page')))
+    over = ('emaProductNumber', 'smpcId', block)
+    regimen = pl.col('regimenType')
+    combination = (regimen == 'combination') & pl.col('attribution').is_in(['product', 'combination']) & pl.col('won')
+    alone = (regimen == 'alone') & (pl.col('attribution') == 'product')
+    return combination.fill_null(value=False).any().over(over) & ~alone.fill_null(value=False).any().over(over)
+
+
 def _headline_flags() -> list[pl.Expr]:
     """``primary``: the contexts the headline votes on; ``fallback``: another regimen's, for when they state no band.
 
     Only the product's own contexts that win their page, on a ``product`` row, all grades, not a subset or comparator,
     are primary:
 
-    1. with drug-alone data, the ``alone`` contexts, and the ``unstated`` ones when the event has no ``combination``
-       context that wins its page;
+    1. with drug-alone data, the ``alone`` contexts, and the ``unstated`` ones outside a combination block (see
+       :py:func:`_combination_block`);
     2. without, the main regimen's, ``pooled`` and ``unstated`` contexts;
     3. when the read returned nothing, the ``alone``, ``pooled`` and ``unstated`` contexts.
 
@@ -536,12 +556,11 @@ def _headline_flags() -> list[pl.Expr]:
     eligible = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator')
     regimen = pl.col('regimenType')
     event = ('emaProductNumber', 'eventKey')
-    has_combination = ((pl.col('attribution') == 'combination') & pl.col('won')).any().over(event)
     alone = pl.col('hasDrugAloneData')
     regimen_votes = (
         pl
         .when(alone)
-        .then((regimen == 'alone') | ((regimen == 'unstated') & ~has_combination))
+        .then((regimen == 'alone') | ((regimen == 'unstated') & ~_combination_block()))
         .when(alone.not_())
         .then(pl.col('isMainRegimen') | regimen.is_in(['pooled', 'unstated']))
         .otherwise(regimen.is_in(['alone', 'pooled', 'unstated']))

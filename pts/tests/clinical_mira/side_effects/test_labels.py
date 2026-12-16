@@ -66,11 +66,20 @@ def test_non_side_effects_have_no_attribution_and_no_row(assertion):
 
 
 def test_keytruda_headline_from_alone_column():
+    # as Keytruda's stored contexts: the monotherapy column outside "Table 2", the combination columns in it
+    table = 'Table 2, Blood and lymphatic system disorders, Very common'
     contexts = [
         ctx('17', 'neutropenia', frequencyWord='common', treatmentDescription='Monotherapy', agreement=0.33),
-        ctx('17', 'neutropenia', frequencyWord='very common', treatmentDescription=CHEMO, agreement=0.67),
-        # the chemotherapy column read without its treatment: unstated, and the event has a combination context
-        ctx('17', 'neutropenia', frequencyWord='very common', agreement=0.33),
+        ctx(
+            '17',
+            'neutropenia',
+            frequencyWord='very common',
+            treatmentDescription=CHEMO,
+            tableLocation=table,
+            agreement=0.67,
+        ),
+        # the chemotherapy column read without its treatment: unstated, in a table of combination contexts only
+        ctx('17', 'neutropenia', frequencyWord='very common', tableLocation=table, agreement=0.33),
     ]
     row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=CHEMO_TYPED).row(0, named=True)
     assert (row['frequencyCategory'], row['frequencyCategoryRegimen']) == ('common', None)

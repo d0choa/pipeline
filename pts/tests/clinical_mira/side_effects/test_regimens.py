@@ -386,3 +386,39 @@ def test_main_regimen_prompt_asks_for_the_short_form() -> None:
     prompt = load_prompt('main_regimen')
     assert '"with melphalan and prednisone"' in prompt
     assert '"with letrozole or fulvestrant"' in prompt
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances'),
+    [
+        ('Raltegravir (alone or in combination with other ART)', ['raltegravir']),
+        ('nivolumab as monotherapy or in combination with ipilimumab', ['nivolumab']),
+        ('trametinib as monotherapy and in combination with dabrafenib', ['trametinib']),
+        ('ramucirumab as a single agent or in combination with cytotoxic chemotherapy', ['ramucirumab']),
+        ('tenofovir disoproxil alone or in combination with other antiretrovirals', ['tenofovir disoproxil']),
+        ('with or without dexamethasone', ['thalidomide']),
+        ('atazanavir, with or without ritonavir', ['atazanavir']),
+        ('raltegravir alone or with other ART', ['raltegravir']),
+    ],
+)
+def test_alone_or_in_combination_is_pooled(text, substances):
+    assert type_regimen(text, substances) == ('pooled', [])
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances'),
+    [
+        # a definite partner beside the alternative
+        ('Combination with ipilimumab (with or without chemotherapy)', ['nivolumab']),
+        ('Calquence in combination with venetoclax with or without obinutuzumab', ['acalabrutinib']),
+        # another drug that is not the product's
+        ('insulin (with or without metformin)', ['lixisenatide']),
+    ],
+)
+def test_alternative_beside_another_drug_is_not_pooled(text, substances):
+    assert type_regimen(text, substances) != ('pooled', [])
+
+
+def test_alone_and_combination_cues_alone_are_unchanged():
+    assert type_regimen('monotherapy', ['nivolumab']) == ('alone', [])
+    assert type_regimen('in combination with ipilimumab', ['nivolumab']) == ('combination', ['ipilimumab'])

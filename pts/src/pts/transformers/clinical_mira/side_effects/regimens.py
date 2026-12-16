@@ -26,6 +26,12 @@ POOLED = re.compile(
     r'regardless of the combination|overall clinical programme|\bpooled\b|across (all )?(indications|studies|regimens)'
 )
 RECEIVING = re.compile(r'\bpatients receiving\b')
+# the drug alone and with others as alternatives, to the end of the clause
+ALTERNATIVES = re.compile(
+    r'(?:\b(?:alone|monotherapy|single[- ]agent)\s+(?:or|and)\s+(?:in\s+)?(?:combination|with)\b|\bwith or without\b)'
+    r'[^);,]*'
+)
+FILLER = re.compile(r'\b(?:as|a)\b|[(),]')
 PATIENTS = re.compile(
     r'^(?:(?:adult|paediatric|pediatric) )?patients (?:receiving|treated with|who received)\s+', re.IGNORECASE
 )
@@ -134,6 +140,21 @@ def _partners(treatment: str, substances: list[str]) -> list[str] | None:
     return partners or None
 
 
+def _alone_or_combination(text: str, own: set[str]) -> bool:
+    """True when the treatment joins the drug alone and with others as alternatives, and names no other drug.
+
+    Isentress "Raltegravir (alone or in combination with other ART)", "with or without dexamethasone". Outside the
+    alternative, only the product's own substances may be named: "Combination with ipilimumab (with or without
+    chemotherapy)" stays a combination.
+    """
+    if ALTERNATIVES.search(text) is None:
+        return False
+    rest = FILLER.sub(' ', PATIENTS.sub('', ALTERNATIVES.sub(' ', text)))
+    if COMBINATION.search(NOT_A_CUE.sub(' ', rest)):
+        return False
+    return all(piece in own for piece in (canonical_partner(p) for p in SPLIT.split(rest)) if piece)
+
+
 def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, list[str]] | None:
     """(regimenType, sorted canonical partners) of a treatment, or None when the rules cannot decide."""
     if treatment is None:
@@ -145,10 +166,12 @@ def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, lis
         return 'pooled', []
     if SEQUENCE.search(text):
         return 'sequence', []
+    own = {canonical_partner(s) for s in substances} - {''}
+    if _alone_or_combination(text, own):
+        return 'pooled', []
     has_cue = COMBINATION.search(NOT_A_CUE.sub(' ', text)) is not None
     if ALONE.search(text):
         return None if has_cue else ('alone', [])
-    own = {canonical_partner(s) for s in substances} - {''}
     pieces = [canonical_partner(piece) for piece in SPLIT.split(PATIENTS.sub('', text))]
     if own and all(piece in own for piece in pieces):
         return 'alone', []

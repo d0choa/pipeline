@@ -973,17 +973,18 @@ def test_pooled_only_event_on_a_drug_alone_label_takes_the_pooled_band():
 
 
 def test_pooled_fallback_names_the_typed_partners():
-    mekinist = 'trametinib as monotherapy and in combination with dabrafenib'
+    # Capecitabine Medac; the rules leave the wording to the typing pass
+    medac = 'capecitabine monotherapy and capecitabine plus docetaxel combination therapy'
     row = summary(
-        [ctx('17', 'Pyrexia', frequencyWord='very common', treatmentDescription=mekinist)],
-        inn='trametinib',
+        [ctx('17', 'Pyrexia', frequencyWord='very common', treatmentDescription=medac)],
+        inn='capecitabine',
         read=regimens(alone=True, partners=[]),
-        types={mekinist: ('pooled', ['dabrafenib'])},
+        types={medac: ('pooled', ['docetaxel'])},
     ).row(0, named=True)
     assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
         'product',
         'very common',
-        'with dabrafenib',
+        'with docetaxel',
     )
 
 
@@ -1005,3 +1006,102 @@ def test_pooled_band_unused_when_the_event_has_an_alone_context():
         ctx('7', 'anaemia', treatmentDescription='monotherapy'),
     ])
     assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == ('product', None, None)
+
+
+CAPECITABINE_TABLE_5 = 'Table 5, Common (All grades), Blood and lymphatic system disorders'
+CAPECITABINE_TABLE_6 = 'Table 6, Blood and lymphatic system disorders, Very Common All grades'
+CAPECITABINE_COMBINATION = 'capecitabine in combination treatment'
+
+
+def _capecitabine(page: int, event_name: str = 'Anaemia', **kw) -> dict:
+    return ctx('1', event_name, smpcId='P1#1', page=page, **kw)
+
+
+def _capecitabine_row(contexts: list[dict], event_name: str = 'Anaemia') -> dict:
+    rows = summary(
+        contexts,
+        inn='capecitabine',
+        read=regimens(alone=True, partners=[]),
+        types={CAPECITABINE_COMBINATION: ('combination', [])},
+    )
+    return rows.filter(pl.col('adverseEvent') == event_name).row(0, named=True)
+
+
+def _headline(row: dict) -> tuple:
+    return row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']
+
+
+def test_unstated_monotherapy_table_votes_beside_a_combination_table():
+    # Capecitabine Accord: Table 5 (pages 13-15) states the drug alone without treatment text, Table 6 the combination
+    row = _capecitabine_row([
+        _capecitabine(13, frequencyWord='common', tableLocation=CAPECITABINE_TABLE_5),
+        _capecitabine(
+            16,
+            frequencyWord='very common',
+            tableLocation=CAPECITABINE_TABLE_6,
+            treatmentDescription=CAPECITABINE_COMBINATION,
+            agreement=0.67,
+        ),
+    ])
+    assert _headline(row) == ('product', 'common', None)
+
+
+def test_unstated_page_votes_beside_a_combination_page():
+    row = _capecitabine_row([
+        _capecitabine(13, frequencyWord='common'),
+        _capecitabine(16, frequencyWord='very common', treatmentDescription=CAPECITABINE_COMBINATION, agreement=0.67),
+    ])
+    assert _headline(row) == ('product', 'common', None)
+
+
+def test_unstated_context_in_a_combination_table_does_not_vote():
+    # Table 6 is the combination's: an event it states without treatment text is not the drug alone's
+    row = _capecitabine_row(
+        [
+            _capecitabine(
+                16,
+                frequencyWord='very common',
+                tableLocation=CAPECITABINE_TABLE_6,
+                treatmentDescription=CAPECITABINE_COMBINATION,
+            ),
+            _capecitabine(16, 'Constipation', frequencyWord='very common', tableLocation='Table 6, Gastrointestinal'),
+        ],
+        'Constipation',
+    )
+    assert _headline(row) == ('product', None, None)
+
+
+def test_unstated_context_votes_in_a_table_with_alone_and_combination_columns():
+    table = 'Table 2, Blood and lymphatic system disorders'
+    row = _capecitabine_row(
+        [
+            _capecitabine(13, 'Neutropenia', frequencyWord='common', tableLocation=table),
+            _capecitabine(
+                13,
+                'Neutropenia',
+                frequencyWord='very common',
+                tableLocation=table,
+                treatmentDescription=CAPECITABINE_COMBINATION,
+                agreement=0.33,
+            ),
+            _capecitabine(
+                13, frequencyWord='common', tableLocation=table, treatmentDescription='capecitabine monotherapy'
+            ),
+        ],
+        'Neutropenia',
+    )
+    assert _headline(row) == ('product', 'common', None)
+
+
+def test_bandless_unstated_context_outside_a_combination_table_takes_the_combination_band():
+    row = _capecitabine_row([
+        _capecitabine(13, tableLocation=CAPECITABINE_TABLE_5),
+        _capecitabine(
+            16,
+            frequencyWord='very common',
+            tableLocation=CAPECITABINE_TABLE_6,
+            treatmentDescription=CAPECITABINE_COMBINATION,
+            agreement=0.67,
+        ),
+    ])
+    assert _headline(row) == ('product', 'very common', CAPECITABINE_COMBINATION)

@@ -8,4 +8,6 @@ Choose "regimen_type":
 - "comparator": a comparator, placebo or control arm.
 - "unstated": the string does not say.
 
+The medicine alone and with other drugs given as alternatives is "pooled": "raltegravir (alone or in combination with other ART)", "nivolumab as monotherapy or in combination with ipilimumab", "with or without dexamethasone". When the medicine is always given with a drug and only a further drug is optional, it is "combination": "Combination with ipilimumab (with or without chemotherapy)".
+
 "partners" lists the other drugs given with the medicine, in lower case, by name, without doses. Do not list the medicine's own active substances. Name drugs, not drug classes; leave partners empty when the string names none.
