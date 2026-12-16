@@ -9,7 +9,7 @@ from pts.transformers.clinical_mira.side_effects.layers import (
     units_frame,
 )
 from pts.transformers.clinical_mira.side_effects.units import Unit
-from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, summary
+from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, regimens, summary
 
 PAGE = 'Nausea was reported as common (12.7%). Headache was uncommon. Dizziness occurred in animals.'
 QUOTE_NAUSEA = 'Nausea was reported as common'
@@ -949,3 +949,59 @@ def test_higher_agreement_raises_confidence():
     )
     by_event = dict(rows.select('adverseEvent', 'confidence').iter_rows())
     assert by_event['Nausea'] > by_event['Headache']
+
+
+TALZENNA_POOLED = 'patients receiving talazoparib in these clinical studies'
+TALZENNA_ENZALUTAMIDE = 'patients receiving talazoparib in combination with enzalutamide'
+
+
+def _talzenna(contexts: list[dict], **kw) -> dict:
+    return summary(contexts, inn='talazoparib', read=regimens(alone=True, partners=[]), **kw).row(0, named=True)
+
+
+def test_pooled_only_event_on_a_drug_alone_label_takes_the_pooled_band():
+    row = _talzenna([
+        ctx('6', 'anaemia', frequencyPercent=55.6, treatmentDescription=TALZENNA_POOLED),
+        ctx('6', 'anaemia', frequencyPercent=39.2, severity='Grade ≥ 3', treatmentDescription=TALZENNA_POOLED),
+    ])
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'very common',
+        'pooled',
+    )
+    assert row['frequencyCategorySource'] == 'derived'
+
+
+def test_pooled_fallback_names_the_typed_partners():
+    mekinist = 'trametinib as monotherapy and in combination with dabrafenib'
+    row = summary(
+        [ctx('17', 'Pyrexia', frequencyWord='very common', treatmentDescription=mekinist)],
+        inn='trametinib',
+        read=regimens(alone=True, partners=[]),
+        types={mekinist: ('pooled', ['dabrafenib'])},
+    ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'very common',
+        'with dabrafenib',
+    )
+
+
+def test_pooled_fallback_comes_after_combination():
+    row = _talzenna([
+        ctx('6', 'anaemia', frequencyWord='common', treatmentDescription=TALZENNA_POOLED),
+        ctx('6', 'anaemia', frequencyWord='very common', treatmentDescription=TALZENNA_ENZALUTAMIDE, agreement=0.33),
+    ])
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'very common',
+        'with enzalutamide',
+    )
+
+
+def test_pooled_band_unused_when_the_event_has_an_alone_context():
+    row = _talzenna([
+        ctx('6', 'anaemia', frequencyPercent=55.6, treatmentDescription=TALZENNA_POOLED),
+        ctx('7', 'anaemia', treatmentDescription='monotherapy'),
+    ])
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == ('product', None, None)

@@ -528,8 +528,10 @@ def _headline_flags() -> list[pl.Expr]:
 
     The fallback contexts are the ``combination`` ones, all grades, not a subset, whether or not they win their page,
     of a ``combination`` row, or of a ``product`` row whose primary contexts name the event and none of whose own
-    contexts states a band (Thalidomide syncope). A ``product`` row whose own rates are all severity-restricted has no
-    headline.
+    contexts states a band (Thalidomide syncope). On a drug-alone label, a ``product`` row with no eligible ``alone``
+    or ``unstated`` own context but an eligible ``pooled`` one takes the ``combination`` contexts, then its own
+    ``pooled`` ones (Talzenna's "patients receiving talazoparib in these clinical studies"). A ``product`` row whose
+    own rates are all severity-restricted has no headline.
     """
     eligible = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator')
     regimen = pl.col('regimenType')
@@ -549,9 +551,24 @@ def _headline_flags() -> list[pl.Expr]:
     banded = pl.col('rank').is_not_null() | pl.col('belowPercent').is_not_null()
     own_banded = (own & ~pl.col('isComparator') & banded).fill_null(value=False)
     bandless = (pl.col('rowAttribution') == 'product') & primary.any().over(event) & ~own_banded.any().over(event)
+    own_eligible = (own & eligible).fill_null(value=False)
+    own_pooled = own_eligible & (regimen == 'pooled').fill_null(value=False)
+    pooled_only = (
+        (pl.col('rowAttribution') == 'product')
+        & alone.fill_null(value=False)
+        & ~(own_eligible & regimen.is_in(['alone', 'unstated']).fill_null(value=False)).any().over(event)
+        & own_pooled.any().over(event)
+    )
     return [
         primary.alias('primary'),
-        (((pl.col('rowAttribution') == 'combination') | bandless) & (pl.col('attribution') == 'combination') & eligible)
+        (
+            (
+                ((pl.col('rowAttribution') == 'combination') | bandless | pooled_only)
+                & (pl.col('attribution') == 'combination')
+                & eligible
+            )
+            | (pooled_only & own_pooled)
+        )
         .fill_null(value=False)
         .alias('fallback'),
     ]
@@ -574,8 +591,9 @@ def regimen_scope(partners: list[str] | None, treatment: str | None) -> str | No
 def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
     """Per product and event, the band of another regimen: its most agreed banded context's, ties to the higher band.
 
-    A stated word ranks before the band its percentage derives; ``not known`` only when no other band is stated. The
-    regimen is named by :py:func:`regimen_scope`.
+    ``combination`` contexts come before ``pooled`` ones. A stated word ranks before the band its percentage derives;
+    ``not known`` only when no other band is stated. The regimen is named by :py:func:`regimen_scope`, a ``pooled``
+    one without partners ``pooled``.
     """
     rank = pl.coalesce('rank', _percent_rank(pl.col('belowPercent')))
     return (
@@ -584,14 +602,20 @@ def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
         .with_columns(fallbackRank=rank, fallbackStated=pl.col('rank').is_not_null())
         .filter(pl.col('fallbackRank').is_not_null())
         .with_columns(
-            fallbackRegimen=pl.struct('regimenPartners', 'treatmentDescription').map_elements(
-                lambda r: regimen_scope(r['regimenPartners'], r['treatmentDescription']),
-                return_dtype=pl.String,
-                skip_nulls=False,
-            )
+            fallbackRegimen=pl
+            .when((pl.col('regimenType') == 'pooled') & (pl.col('regimenPartners').list.len() == 0))
+            .then(pl.lit('pooled'))
+            .otherwise(
+                pl.struct('regimenPartners', 'treatmentDescription').map_elements(
+                    lambda r: regimen_scope(r['regimenPartners'], r['treatmentDescription']),
+                    return_dtype=pl.String,
+                    skip_nulls=False,
+                )
+            ),
+            pooled=pl.col('attribution') != 'combination',
         )
         .with_columns(weight=pl.when(pl.col('fallbackRank') == _NOT_KNOWN).then(pl.lit(-1.0)).otherwise('agreement'))
-        .sort('weight', 'fallbackRank', descending=[True, False], maintain_order=True)
+        .sort('pooled', 'weight', 'fallbackRank', descending=[False, True, False], maintain_order=True)
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
             pl.col('fallbackRank').first(),
