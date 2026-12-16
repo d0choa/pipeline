@@ -1445,7 +1445,8 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         max_compute: 38000
-        max_judge: 2000
+        # stored verdicts are reused; no new judge requests
+        max_judge: 0
         confidence_model: &side_effects_confidence_model
           intercept: -1.793
           agreement: 2.9658

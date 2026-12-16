@@ -780,8 +780,8 @@ def test_rerun_pays_nothing(tmp_path: Path) -> None:
     assert batches.created == []
 
 
-def test_logic_version_is_7() -> None:
-    assert SIDE_EFFECTS_EMA.logic_version == 7
+def test_logic_version_is_8() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 8
 
 
 def test_unset_workspace_aborts_when_regimen_records_are_missing(
