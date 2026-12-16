@@ -1446,6 +1446,14 @@ steps:
         snapshot: '{{snapshot}}'
         max_compute: 38000
         max_judge: 2000
+        confidence_model: &side_effects_confidence_model
+          intercept: -1.793
+          agreement: 2.9658
+          tableContext: 0.99
+          role_manifestation: -0.3224
+          role_grouping: -0.89
+          quoteFromPage: -0.3181
+          n_pages: 0.0157
 
   # The 100-product sample of side_effects_ema (decision D24): same transformer over
   # input/ema/sample-100.jsonl, into its own dataset
@@ -1463,6 +1471,7 @@ steps:
         judge_sample_share: 0.1
         max_compute: 100
         max_judge: 600
+        confidence_model: *side_effects_confidence_model
   ##################################################################################################
 
   #: CLINICAL_MINING_MODELS STEP :#################################################################

@@ -134,7 +134,8 @@ def summary(
     inn: str | None = None,
     read: pl.DataFrame | None = None,
     types: dict[str, tuple[str, list[str]]] | None = None,
+    confidence_model: dict[str, float] | None = None,
 ) -> pl.DataFrame:
     """The summary of contexts labelled with the given read and typing pass (none by default)."""
     alone = None if read is None else read['hasDrugAloneData'][0]
-    return summary_frame(labelled(rows, inn=inn, read=read, types=types), products(inn, alone))
+    return summary_frame(labelled(rows, inn=inn, read=read, types=types), products(inn, alone), confidence_model)

@@ -77,6 +77,9 @@ class SideEffectsEmaSettings(BaseModel):
     max_judge: int | None = None
     """The most judge requests the run may send, or None for no limit. Beyond it a seeded subset is judged,
         the reserved share of agreed rows first, then disagreements, and the other selected rows keep a null verdict."""
+    confidence_model: dict[str, float] | None = None
+    """Coefficients of the summary's ``confidence`` (``intercept`` and the features of ``layers.CONFIDENCE_FEATURES``),
+        or None to leave it null. Part of the snapshot tag when set."""
     workspace_id_env: str = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
     """Name of the environment variable holding the Claude workspace id."""
 
@@ -88,6 +91,7 @@ class SideEffectsEmaSettings(BaseModel):
             'judge_sample_share': self.judge_sample_share,
             'judge_prose_share': self.judge_prose_share,
             'judge_sample_reserve': self.judge_sample_reserve,
+            **({} if self.confidence_model is None else {'confidence_model': self.confidence_model}),
         }
 
 
@@ -425,7 +429,11 @@ def stage_side_effects(
         contexts, manifest, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=client
     )
     contexts = label_contexts(contexts, manifest, regimens, typed)
-    summary = summary_frame(contexts, manifest.join(regimens, on='emaProductNumber', how='left', maintain_order='left'))
+    summary = summary_frame(
+        contexts,
+        manifest.join(regimens, on='emaProductNumber', how='left', maintain_order='left'),
+        settings.confidence_model,
+    )
 
     selected = select_for_judging(
         summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share

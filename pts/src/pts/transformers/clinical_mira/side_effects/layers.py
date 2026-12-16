@@ -631,7 +631,60 @@ def _dosed_only(banded: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFrame:
+CONFIDENCE_FEATURES = (
+    'agreement',
+    'tableContext',
+    'role_manifestation',
+    'role_grouping',
+    'quoteFromPage',
+    'n_pages',
+)
+"""The features of the confidence model (``eventRole`` reaction is the baseline), after the ``intercept``."""
+
+
+def confidence_features(summary: pl.DataFrame, contexts: pl.DataFrame) -> pl.DataFrame:
+    """The summary rows' ``emaProductNumber`` and ``eventKey`` and their numeric :py:data:`CONFIDENCE_FEATURES`.
+
+    ``quoteFromPage`` is true when any context of the row has a page quote; ``eventKey`` is taken from the rows, or
+    derived as :py:func:`_voted_pages` does when a table lacks it.
+    """
+    keys = ['emaProductNumber', 'eventKey']
+    rows = summary if 'eventKey' in summary.columns else summary.with_columns(eventKey=_event_key())
+    stated = contexts if 'eventKey' in contexts.columns else contexts.with_columns(eventKey=_event_key())
+    if 'quoteFromPage' not in stated.columns:
+        stated = stated.with_columns(quoteFromPage=pl.lit(value=False))
+    quoted = stated.group_by(keys).agg(pl.col('quoteFromPage').fill_null(value=False).any())
+    return rows.join(quoted, on=keys, how='left').select(
+        *keys,
+        pl.col('agreement').fill_null(0.0).cast(pl.Float64),
+        pl.col('tableContext').fill_null(value=False).cast(pl.Float64),
+        *[
+            (pl.col('eventRole') == role).fill_null(value=False).cast(pl.Float64).alias(f'role_{role}')
+            for role in _ROLES[1:]
+        ],
+        pl.col('quoteFromPage').fill_null(value=False).cast(pl.Float64),
+        pl.col('pages').list.len().cast(pl.Float64).alias('n_pages'),
+    )
+
+
+def apply_confidence(summary: pl.DataFrame, contexts: pl.DataFrame, coefficients: dict[str, float]) -> pl.DataFrame:
+    """``summary`` with ``confidence`` the logistic of ``intercept`` plus each feature times its coefficient.
+
+    A feature without a coefficient counts for nothing.
+    """
+    features = confidence_features(summary, contexts)
+    logit = pl.lit(coefficients.get('intercept', 0.0)) + pl.sum_horizontal(
+        pl.col(name) * coefficients.get(name, 0.0) for name in CONFIDENCE_FEATURES
+    )
+    scored = features.select('emaProductNumber', 'eventKey', confidence=1 / (1 + (-logit).exp()))
+    return summary.drop('confidence').join(
+        scored, on=['emaProductNumber', 'eventKey'], how='left', maintain_order='left'
+    )
+
+
+def summary_frame(
+    contexts: pl.DataFrame, products: pl.DataFrame, confidence_model: dict[str, float] | None = None
+) -> pl.DataFrame:
     """One row per product and event the labelled contexts state as a side effect, with whose it is.
 
     ``contexts`` are labelled (see :py:func:`label_contexts`); ``products`` holds ``hasDrugAloneData`` from the
@@ -658,6 +711,7 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
     the fallback's, else the highest-``agreement`` context. ``eventRole`` is the role with the largest single-context
     ``agreement``, ties to the more specific role; ``parentEvent`` is the commonest parent of the manifestation
     contexts, only when the role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
+    ``confidence`` is null, or with a ``confidence_model`` its :py:func:`apply_confidence`.
     """
     reads = products.select('emaProductNumber', 'hasDrugAloneData').unique('emaProductNumber')
     kept = (
@@ -701,7 +755,7 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
     top_percent = pl.col('derivable').max()
     own_rank = pl.coalesce('statedRank', 'postmarketingRank', 'derivedRank')
     use_fallback = own_rank.is_null() & pl.col('fallbackRank').is_not_null()
-    return (
+    summary = (
         observed
         .group_by(keys, maintain_order=True)
         .agg(
@@ -811,3 +865,4 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
             'eventKey',
         )
     )
+    return summary if confidence_model is None else apply_confidence(summary, contexts, confidence_model)

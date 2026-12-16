@@ -920,3 +920,32 @@ def test_manifestation_without_parent_on_page_kept():
         ])
     )
     assert _attributions(rows) == {'Angioedema': 'product', PARENT: 'class'}
+
+
+MODEL = {'intercept': -1.0, 'agreement': 2.0, 'tableContext': 0.5, 'quoteFromPage': 0.25, 'n_pages': 0.1}
+
+
+def test_confidence_null_without_a_model():
+    assert summary([ctx('1')])['confidence'].is_null().all()
+
+
+def test_confidence_in_unit_interval():
+    rows = summary(
+        frame([
+            ctx('1', 'Nausea', tableLocation='Table 2'),
+            ctx('2', 'Nausea', agreement=0.33, eventAgreement=0.33),
+            ctx('1', 'Tremor', eventRole='manifestation', parentEvent='Parkinsonism', eventAgreement=0.33),
+        ]),
+        confidence_model={**MODEL, 'intercept': -50.0, 'n_pages': 50.0},
+    )
+    assert rows['confidence'].is_not_null().all()
+    assert rows['confidence'].is_between(0.0, 1.0).all()
+
+
+def test_higher_agreement_raises_confidence():
+    rows = summary(
+        frame([ctx('1', 'Nausea'), ctx('1', 'Headache', agreement=0.33, eventAgreement=0.33)]),
+        confidence_model=MODEL,
+    )
+    by_event = dict(rows.select('adverseEvent', 'confidence').iter_rows())
+    assert by_event['Nausea'] > by_event['Headache']

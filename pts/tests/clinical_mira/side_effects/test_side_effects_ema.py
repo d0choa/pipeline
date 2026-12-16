@@ -766,3 +766,14 @@ def test_unset_workspace_aborts_when_regimen_records_are_missing(
 
     with pytest.raises(ComputeAborted, match='cannot be sent to Claude'):
         _stage_ultibro(tmp_path, None)
+
+
+def test_confidence_model_changes_the_snapshot_tag():
+    plain = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s')
+    fitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.0})
+    refitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.5})
+    assert plain.params() == SIDE_EFFECTS_EMA.params | {'runs': plain.runs} | {
+        k: getattr(plain, k) for k in ('judge_sample_share', 'judge_prose_share', 'judge_sample_reserve')
+    }
+    tags = {SIDE_EFFECTS_EMA.tag(s.params(), None) for s in (plain, fitted, refitted)}
+    assert len(tags) == 3
