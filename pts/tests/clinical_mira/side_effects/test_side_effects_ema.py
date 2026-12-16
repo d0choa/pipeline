@@ -1,5 +1,6 @@
 import itertools
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -753,3 +754,15 @@ def test_rerun_pays_nothing(tmp_path: Path) -> None:
 
 def test_logic_version_is_7() -> None:
     assert SIDE_EFFECTS_EMA.logic_version == 7
+
+
+def test_unset_workspace_aborts_when_regimen_records_are_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID', raising=False)
+    _stage_ultibro(tmp_path, RegimenBatches(TREATED))
+    shutil.rmtree(tmp_path / 'store' / 'side_effects_regimen')
+    shutil.rmtree(tmp_path / 'work')
+
+    with pytest.raises(ComputeAborted, match='cannot be sent to Claude'):
+        _stage_ultibro(tmp_path, None)

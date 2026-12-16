@@ -482,9 +482,7 @@ def stage_side_effects(
         'halved': halved,
         'regimen_reads': regimens.height,
         'regimen_types': typed.height,
-        'by_attribution': {
-            str(a): int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()
-        },
+        'by_attribution': {a: int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()},
     }
     judge_counts = {
         'max_judge': settings.max_judge,
