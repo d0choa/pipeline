@@ -1,12 +1,13 @@
 import pytest
 
 from pts.transformers.clinical_mira.side_effects.labels import active_substances
+from pts.transformers.clinical_mira.side_effects.layers import regimen_scope
 from tests.clinical_mira.side_effects.label_fixtures import ctx, labelled, regimens, summary
 
 KEYTRUDA = 'pembrolizumab'
 CHEMO = 'In combination with chemotherapy, radiation therapy or chemoradiotherapy'
 CHEMO_TYPED = {CHEMO: ('combination', ['chemoradiotherapy', 'chemotherapy', 'radiation therapy'])}
-CHEMO_SCOPE = 'with chemoradiotherapy and chemotherapy and radiation therapy'
+CHEMO_SCOPE = 'with chemoradiotherapy or chemotherapy or radiation therapy'
 ALONE_READ = regimens(alone=True, partners=[])
 IBRANCE_MAIN = 'IBRANCE plus letrozole or fulvestrant'
 IBRANCE_READ = regimens(
@@ -196,7 +197,7 @@ def test_headline_without_main_regimen_read(read):
     assert (stomatitis['attribution'], stomatitis['frequencyCategory'], stomatitis['frequencyCategoryRegimen']) == (
         'combination',
         'common',
-        'with fulvestrant and letrozole',
+        'with fulvestrant or letrozole',
     )
 
 
@@ -461,3 +462,23 @@ def test_outvoted_contexts_still_give_entries():
     assert (row['attribution'], row['frequencyCategory']) == ('class', None)
     entries = [(e['frequencyCategory'], e['attribution']) for e in row['frequencyByPopulation']]
     assert entries == [('rare', 'class'), ('common', 'product')]
+
+
+@pytest.mark.parametrize(
+    ('partners', 'treatment', 'scope'),
+    [
+        (['axitinib', 'lenvatinib'], 'In combination with axitinib or lenvatinib', 'with axitinib or lenvatinib'),
+        (['melphalan', 'prednisone'], MPT, 'with melphalan and prednisone'),
+        (['dexamethasone'], DEX, 'with dexamethasone'),
+        ([], CHEMO, CHEMO),
+    ],
+)
+def test_regimen_scope_keeps_the_label_s_or(partners, treatment, scope):
+    assert regimen_scope(partners, treatment) == scope
+
+
+def test_keytruda_either_or_column_scoped_with_or():
+    column = 'In combination with axitinib or lenvatinib'
+    contexts = [ctx('17', 'Proteinuria', frequencyWord='very common', treatmentDescription=column)]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategoryRegimen']) == ('combination', 'with axitinib or lenvatinib')

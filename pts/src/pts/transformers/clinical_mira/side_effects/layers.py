@@ -1,5 +1,8 @@
 """Build the side-effect layers from the extractions: grounded contexts, dropped contexts and the product summary."""
 
+import itertools
+import re
+
 import polars as pl
 
 from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page
@@ -553,11 +556,25 @@ def _headline_flags() -> list[pl.Expr]:
     ]
 
 
+def regimen_scope(partners: list[str] | None, treatment: str | None) -> str | None:
+    """A regimen's display name: "with" and its partners, joined by "or" when the treatment joins two of them so.
+
+    Keytruda "In combination with axitinib or lenvatinib" gives "with axitinib or lenvatinib"; Thalidomide
+    "with melphalan and prednisone" keeps "and". Without partners, the treatment as worded.
+    """
+    if not partners:
+        return treatment
+    text = (treatment or '').lower()
+    found = sorted((m.start(), m.end()) for p in partners for m in re.finditer(rf'\b{re.escape(p)}\b', text))
+    either = any(re.search(r'\bor\b', text[a_end:b_start]) for (_, a_end), (b_start, _) in itertools.pairwise(found))
+    return 'with ' + (' or ' if either else ' and ').join(partners)
+
+
 def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
     """Per product and event, the band of another regimen: its most agreed banded context's, ties to the higher band.
 
     A stated word ranks before the band its percentage derives; ``not known`` only when no other band is stated. The
-    regimen is named "with" its partners ("with dexamethasone"), or by its treatment wording when it has none.
+    regimen is named by :py:func:`regimen_scope`.
     """
     rank = pl.coalesce('rank', _percent_rank(pl.col('belowPercent')))
     return (
@@ -565,18 +582,20 @@ def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
         .filter(pl.col('fallback'))
         .with_columns(fallbackRank=rank, fallbackStated=pl.col('rank').is_not_null())
         .filter(pl.col('fallbackRank').is_not_null())
+        .with_columns(
+            fallbackRegimen=pl.struct('regimenPartners', 'treatmentDescription').map_elements(
+                lambda r: regimen_scope(r['regimenPartners'], r['treatmentDescription']),
+                return_dtype=pl.String,
+                skip_nulls=False,
+            )
+        )
         .with_columns(weight=pl.when(pl.col('fallbackRank') == _NOT_KNOWN).then(pl.lit(-1.0)).otherwise('agreement'))
         .sort('weight', 'fallbackRank', descending=[True, False], maintain_order=True)
         .group_by('emaProductNumber', 'eventKey', maintain_order=True)
         .agg(
             pl.col('fallbackRank').first(),
             pl.col('fallbackStated').first(),
-            pl
-            .when(pl.col('regimenPartners').list.len() > 0)
-            .then(pl.lit('with ') + pl.col('regimenPartners').list.join(' and '))
-            .otherwise('treatmentDescription')
-            .first()
-            .alias('fallbackRegimen'),
+            pl.col('fallbackRegimen').first(),
             pl.col('evidenceQuote').first().alias('fallbackQuote'),
         )
     )
