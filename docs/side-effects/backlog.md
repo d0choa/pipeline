@@ -182,12 +182,12 @@ complete with the right parents.
   "dyspnea". Keytruda: "Sjogren's syndrome" is two rows, straight and curly apostrophe (fold punctuation in
   `eventKey`, cheap); laboratory names beside table names ("lymphocyte(s) decreased", "bilirubin increased" / "blood
   bilirubin increased"); "severe skin reactions" / "immune-mediated severe skin reactions".
-- **One rule for compound table terms.** Onbrez and Ultibro split them three ways: "Hyperglycaemia and diabetes
+- **One rule for compound table terms (D44).** Onbrez and Ultibro split them three ways: "Hyperglycaemia and diabetes
   mellitus" and "Bladder obstruction and urinary retention" give the whole term plus both parts (three rows);
   "Pruritus/rash" gives only the two parts; "Oropharyngeal pain including throat irritation" gives the whole, the
-  first part, and "throat irritation" as a manifestation. Emit the parts as reactions with the table frequency and
-  keep the whole as a grouping. Thalidomide: "Hearing impaired or deafness" and "Menstrual disorders including
-  amenorrhea" give three rows each.
+  first part, and "throat irritation" as a manifestation. Thalidomide: "Hearing impaired or deafness" and "Menstrual
+  disorders including amenorrhea" give three rows each. Per D44: emit only the parts, each context with the term as
+  written and a shared-rate flag that reaches the summary entry; no row for the whole term.
 - **Smaller:** composite-endpoint parts that are procedures kept as symptoms (retinal photocoagulation, intravitreal
   treatment); prose phrases that are not side-effect terms (Orkambi "decline in ppFEV1", "worsening liver function");
   Rybelsus "anti-semaglutide antibodies" kept because the judge cap left it unjudged (Wegovy's was rejected); Keytruda: members of "severe skin

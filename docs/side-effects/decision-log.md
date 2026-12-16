@@ -366,3 +366,14 @@ fallback) and each must be tested alone.
 2026-12-15 · David · As in the backlog's "Regimens" item: structure the treatment; with drug-alone data the headline
 comes from it; without, the label's main regimen (read from the label, not counted) is the drug's rate; any other
 regimen keeps its band scoped by `frequencyCategoryRegimen`; a product-level `studiedWith` holds the main regimen.
+
+## D44 — Joined terms stay split; the label's wording and a shared-rate flag travel with them
+
+2026-12-16 · David · From Ines's review ("nausea/vomiting (73%)" gives nausea 73% and vomiting 73%). In the full
+run 478 products have a joined pair, 324 distinct pairs (nausea/vomiting 45 products, asthenia/fatigue 25,
+SJS/TEN 24). MedDRA lists the halves as separate preferred terms, and OnSIDES's EU and UK annotators split them
+(nausea/vomiting → Nausea + Vomiting in 8 of 8 clean EU cases), as does the gold. So the rows stay split. Each
+context keeps the term as the label wrote it, and a flag says its rate is shared by the joined terms; the summary
+entry carries the flag, so the rate is not read as the rate of one term alone. No row for the joint term. Synonym
+pairs (weight decreased/weight loss) collapse in mapping. Grouped terms (ILD/pneumonitis, SJS/TEN) follow the same
+rule for now. Replaces the backlog's "whole term as a grouping" proposal for compound table terms.
