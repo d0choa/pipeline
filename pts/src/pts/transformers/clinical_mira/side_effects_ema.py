@@ -11,7 +11,9 @@ summary means a complete snapshot.
 from __future__ import annotations
 
 import io
+import multiprocessing
 import os
+from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
@@ -115,18 +117,37 @@ def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     )
 
 
+def _read_product(number: str, uri: str, config: Config) -> list[Unit] | str:
+    """The page units of one product's PDF, or the error that kept it from being read or cut."""
+    try:
+        content, _ = StorageHandle(uri, config=config).read()
+        return build_units(content, number)
+    except Exception as e:
+        logger.error(f'{number}: could not cut {uri} into units: {e}')
+        return f'{type(e).__name__}: {e}'
+
+
 def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tuple[list[Unit], dict[str, str]]:
-    """The page units of every product, and the error of each product whose PDF could not be read or cut."""
+    """The page units of every product, and the error of each product whose PDF could not be read or cut.
+
+    One product a task over a process pool of the machine's cores; results are gathered in manifest order.
+    """
+    rows = manifest.select('emaProductNumber', 'pdfPath').rows()
+    if not rows:
+        return [], {}
+    numbers = [number for number, _ in rows]
+    uris = [f'{pdf_dir.rstrip("/")}/{pdf_path.rpartition("/")[2]}' for _, pdf_path in rows]
     units: list[Unit] = []
     errors: dict[str, str] = {}
-    for number, pdf_path in manifest.select('emaProductNumber', 'pdfPath').iter_rows():
-        uri = f'{pdf_dir.rstrip("/")}/{pdf_path.rpartition("/")[2]}'
-        try:
-            content, _ = StorageHandle(uri, config=config).read()
-            units += build_units(content, number)
-        except Exception as e:
-            logger.error(f'{number}: could not cut {uri} into units: {e}')
-            errors[number] = f'{type(e).__name__}: {e}'
+    # spawn, not fork: polars' thread pool does not survive a fork
+    with ProcessPoolExecutor(
+        max_workers=min(os.cpu_count() or 1, len(rows)), mp_context=multiprocessing.get_context('spawn')
+    ) as pool:
+        for number, result in zip(numbers, pool.map(_read_product, numbers, uris, [config] * len(rows)), strict=True):
+            if isinstance(result, str):
+                errors[number] = result
+            else:
+                units += result
     return units, errors
 
 

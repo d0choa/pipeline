@@ -805,3 +805,31 @@ def test_confidence_model_changes_the_snapshot_tag():
     }
     tags = {SIDE_EFFECTS_EMA.tag(s.params(), None) for s in (plain, fitted, refitted)}
     assert len(tags) == 3
+
+
+def test_product_units_pool_keeps_manifest_order_and_errors(tmp_path, monkeypatch):
+    pools = []
+
+    class Pool(module.ProcessPoolExecutor):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pools.append(kwargs.get('max_workers', args[0] if args else None))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(module, 'ProcessPoolExecutor', Pool)
+    rows = [
+        _manifest_row('EMEA/H/C/000003', 'vaxchora_4_8.pdf'),
+        _manifest_row('EMEA/H/C/000001', 'missing.pdf'),
+        _manifest_row('EMEA/H/C/000002', 'two_smpcs.pdf'),
+        _manifest_row('EMEA/H/C/000004', 'no_section.pdf'),
+    ]
+    manifest = pl.DataFrame(rows).select('emaProductNumber', 'pdfPath')
+    units, errors = module._product_units(manifest, str(FIXTURES), _config(tmp_path))
+    expected = [
+        *build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000003'),
+        *build_units((FIXTURES / 'two_smpcs.pdf').read_bytes(), 'EMEA/H/C/000002'),
+    ]
+    assert [(u.ema_product_number, u.unit_key, u.page) for u in units] == [
+        (u.ema_product_number, u.unit_key, u.page) for u in expected
+    ]
+    assert list(errors) == ['EMEA/H/C/000001']
+    assert len(pools) == 1  # one pool over the products, read in worker processes
