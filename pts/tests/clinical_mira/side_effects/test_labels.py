@@ -101,6 +101,19 @@ def test_unstated_votes_only_without_combination():
     )
 
 
+def test_outvoted_combination_context_leaves_unstated_voting():
+    event = 'Immune-mediated severe skin reactions'
+    contexts = [
+        ctx('23', event, frequencyPercent=1.7),
+        # page 24's class statement outvotes its combination rate
+        ctx('24', event, frequencyWord='very common', treatmentDescription=CHEMO, agreement=0.33),
+        ctx('24', event, assertion='class_effect', frequencyWord='rare', agreement=0.67),
+    ]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ, types=CHEMO_TYPED).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'common')
+    assert row['frequencyCategoryRegimen'] is None
+
+
 def test_ibrance_main_regimen_counts_as_drug():
     contexts = [
         ctx(

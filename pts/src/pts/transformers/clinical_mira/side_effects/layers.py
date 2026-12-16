@@ -412,11 +412,12 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     """One list of frequency entries per product and event: one per population, regimen, severity, attribution, dose.
 
     Every context but a comparator arm's counts, whatever its attribution, severity or page vote; a subset of patients
-    (``isSubset``) is an entry of its own. Labels that differ only in wording share an entry (see
-    :py:func:`label_key` and :py:func:`_regimen_key`), labelled as its most agreed context. The entry with neither
-    population nor treatment folds into a labelled one with the same band, percentage, severity, attribution and dose.
+    (``isSubset``) and the contexts that lose their page's vote (``won``) are entries of their own. Labels that differ
+    only in wording share an entry (see :py:func:`label_key` and :py:func:`_regimen_key`), labelled as its most agreed
+    context. The entry with neither population nor treatment folds into a labelled one with the same band, percentage,
+    severity, attribution and dose.
     """
-    scope = ['severityScope', 'attribution', 'isSubset', 'doseKey']
+    scope = ['severityScope', 'attribution', 'isSubset', 'won', 'doseKey']
     keys = ['emaProductNumber', 'eventKey', 'populationKey', 'regimenKey', *scope]
     value = ['emaProductNumber', 'eventKey', *scope, 'frequencyCategory', 'frequencyPercent']
     contexts = (
@@ -521,7 +522,7 @@ def _headline_flags() -> list[pl.Expr]:
     are primary:
 
     1. with drug-alone data, the ``alone`` contexts, and the ``unstated`` ones when the event has no ``combination``
-       context;
+       context that wins its page;
     2. without, the main regimen's, ``pooled`` and ``unstated`` contexts;
     3. when the read returned nothing, the ``alone``, ``pooled`` and ``unstated`` contexts.
 
@@ -533,7 +534,7 @@ def _headline_flags() -> list[pl.Expr]:
     eligible = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator')
     regimen = pl.col('regimenType')
     event = ('emaProductNumber', 'eventKey')
-    has_combination = (pl.col('attribution') == 'combination').any().over(event)
+    has_combination = ((pl.col('attribution') == 'combination') & pl.col('won')).any().over(event)
     alone = pl.col('hasDrugAloneData')
     regimen_votes = (
         pl
@@ -648,7 +649,7 @@ def summary_frame(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFram
     another product, a component or a class statement never sets it. ``frequencyCategorySource`` is ``stated`` or
     ``derived``.
 
-    ``frequencyByPopulation`` lists every rate but comparator arms, those of outvoted contexts included (see
+    ``frequencyByPopulation`` lists every rate but comparator arms, outvoted contexts' as entries of their own (see
     :py:func:`_population_entries`), most agreed first. The other columns come from the winning contexts on the pages
     whose attribution is the row's: ``categoryVariesBySmpc`` flags SmPCs stating different bands,
     ``categoryVariesByPopulation`` more than one stated band, ``not known`` aside. ``tableContext`` flags a context from

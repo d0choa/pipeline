@@ -541,9 +541,19 @@ def test_summary_losing_page_stays_out_of_the_category():
     ])
     row = summary(contexts).row(0, named=True)
     assert row['frequencyCategory'] == 'common' and row['pages'] == [1]
-    # page 2's class statement wins its vote: its rate is an entry, its outvoted observed rate none
+    # page 2's class statement wins its vote; its outvoted observed rate is an entry of its own, apart from page 1's
     entries = [(e['frequencyCategory'], e['attribution']) for e in row['frequencyByPopulation']]
-    assert entries == [('common', 'product'), ('rare', 'class')]
+    assert entries == [('common', 'product'), ('rare', 'class'), ('very common', 'product')]
+
+    contexts = frame([
+        ctx('1', 'Hyperthermia', frequencyPercent=5.0, agreement=1.0, page=1),
+        ctx('2', 'Hyperthermia', frequencyPercent=40.0, agreement=0.33, page=2),
+        ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67, page=2),
+    ])
+    row = summary(contexts).row(0, named=True)
+    assert row['frequencyCategory'] == 'common'
+    entries = [(e['frequencyCategory'], e['frequencyPercent'], e['attribution']) for e in row['frequencyByPopulation']]
+    assert entries == [('common', 5.0, 'product'), ('rare', None, 'class'), ('very common', 40.0, 'product')]
 
 
 def test_summary_assertion_majority_keys_on_canonical_of_any_assertion():
