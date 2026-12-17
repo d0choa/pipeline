@@ -346,8 +346,54 @@ These stay in the backlog:
 
 ## Readers
 
-*Pending: two Opus readers check the 10 labels (Keytruda, Ibrance, Thalidomide BMS, Kyinsu, Kaftrio, Onbrez, Ultibro,
-Afstyla, Kalydeco, Rybelsus) against their PDFs, as plan 2d's reading batches did. Their reports go in this section.*
+Two Opus readers checked the 10 labels against their PDFs on 2026-12-17. They read the tables from rendered pages.
+Their full reports are in this note's folder: `reading-batch-a.md` and `reading-batch-b.md`.
+
+| Labels | Rows | Attribution right | Headline right |
+|---|---|---|---|
+| Reader A: Keytruda, Thalidomide BMS, Kyinsu, Onbrez, Afstyla | 472 | 466 (98.7%) | 468 (99.2%) |
+| Reader B: Ibrance, Kaftrio, Ultibro, Kalydeco, Rybelsus | 236 | 200 (85%) | 187 (79%) |
+| Reader B without Kaftrio and Kalydeco | 144 | 144 | 132 |
+
+Ultibro and Ibrance are clean on attribution and headline: one regimen, or a pooled main regimen. All 36 of Reader B's
+wrong attributions, and 37 of its 45 wrong headlines, are on the two CFTR labels. Their tables mix regimens row by
+row with footnote marks, and the extraction loses those marks. This is the known extraction-side backlog item.
+
+What the readers found, by cost:
+
+1. **CFTR footnote marks are lost (Kaftrio 20, Kalydeco 16 attributions).**
+   - Kalydeco's marked rows are combination-only, yet read as `product`.
+   - Kaftrio's unmarked rows are not its own, yet read as `product`.
+   - The real fix needs the next extraction. Until then: flag the label, and keep a caption-derived `unstated`
+     context from voting `product` for marked rows.
+2. **Stated table bands do not set the headline on some drug-alone pages (Kalydeco 16, Rybelsus p9 6).**
+   - The headline comes from a prose percentage, or there is none.
+   - This needs a check against D46's block rule, and the table captions in plan B. A stated band should outrank a
+     derived one.
+3. **Main regimen typed `combination` in entries (Kaftrio ~46, Ibrance 10).** "In combination with IVA" and "with
+   endocrine therapy" should match `studiedWith` after canonicalising.
+4. **Scoped entries carry the row's all-grades band (Ibrance ~30 entries).** For example, "very common 0.1%
+   (grade 4)". A scoped entry's band should come from its own percentage, or be null.
+5. **A second SmPC that repeats a table without its columns turns a combination-only event into `product`.** Keytruda
+   UTI, febrile neutropenia and injection-site reactions: 3 headlines in the default view.
+6. **A row whose only entries are `class`, `component` or `other_product` is still voted `product`.** Afstyla
+   anaphylaxis; Kyinsu anaphylactic reaction (footnote 7, component).
+7. **Duplicate rows and entries from term and treatment variants.**
+   - About 10 rows: "X including Y", "A or B", slash aliases, a cell cut at a page break.
+   - About 45 rows with unmerged entries, from "(n=…)" and drug-name variants.
+   - These are in the backlog already (D44, normalising population and treatment).
+8. **Small:**
+   - Rybelsus conditional hypoglycaemia rows are merged.
+   - A Rybelsus footnote citing subcutaneous semaglutide is taken as the headline.
+   - A Keytruda ALT rate is taken from the neighbouring term.
+   - Ibrance creatinine reads 97.4, where the label says 95.5.
+   - "Adverse event" sentences produce non-ADR rows.
+
+Decisions they raise:
+- Should a frequency footnote citing the class ("based on studies with all FVIII products") make the band `class`?
+- For combination-only rows, a scoped headline (design) or null (the reading rubric)?
+
+Items 2–6 are summary-level and go to plan B. Item 1 and the extraction parts of 7 go to the next extraction plan.
 
 ## Parked
 
