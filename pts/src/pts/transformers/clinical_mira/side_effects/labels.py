@@ -413,10 +413,10 @@ def label_contexts(
         ``attribution``, ``populationKey`` (see :py:func:`population_key`), ``treatmentKey`` (see
         :py:func:`treatment_key`: without the product's own leading substances), ``study`` (the study the quote names,
         see :py:func:`study_of`), ``eventKey`` (the merge key of the canonical term, filled over every assertion, see
-        :py:func:`filled_canonical`), ``variantKey`` (the row key it folds into, see :py:func:`variant_keys`, whose
-        ``severe`` or ``serious`` prefix may scope ``severityScope``) and ``isShadowed`` (see :py:func:`_shadowed`: such
-        a context keeps its attribution but stays out of the summary); compound table terms re-tagged (see
-        :py:func:`_compound_roles`).
+        :py:func:`filled_canonical`), ``variantKey`` (the row key it folds into within its final attribution, see
+        :py:func:`variant_keys`, whose ``severe`` or ``serious`` prefix may scope ``severityScope``) and ``isShadowed``
+        (see :py:func:`_shadowed`: such a context keeps its attribution but stays out of the summary); compound table
+        terms re-tagged (see :py:func:`_compound_roles`).
     """
     substances = _substances(products)
     reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
@@ -442,4 +442,4 @@ def label_contexts(
         .drop('hasDrugAloneData', 'studiedWithPartners', 'mainIsOwn')
         .with_columns(attribution=_attribution(substances))
     )
-    return _parent_attribution(variant_keys(labelled).with_columns(isShadowed=_shadowed()))
+    return variant_keys(_parent_attribution(labelled)).with_columns(isShadowed=_shadowed())

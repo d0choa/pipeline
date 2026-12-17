@@ -26,9 +26,9 @@ def _strip(term: str) -> list[tuple[str, str | None]]:
 
 
 def _product_folds(counts: dict[str, int], terms: dict[str, list[str]]) -> dict[str, tuple[str, str | None]]:
-    """Per event key of one product that folds, its row key and the scope word its contexts take.
+    """Per event key of one product and attribution that folds, its row key and the scope word its contexts take.
 
-    ``counts`` holds the product's row keys and their number of contexts; ``terms`` the terms stating each key.
+    ``counts`` holds the row keys and their number of contexts; ``terms`` the terms stating each key.
     """
     folds: dict[str, tuple[str, str | None]] = {}
     generic = sorted((k for k in counts if k in GENERIC_LAB_FORMS), key=lambda k: (-counts[k], k))
@@ -54,9 +54,10 @@ def _product_folds(counts: dict[str, int], terms: dict[str, list[str]]) -> dict[
 
 
 def variant_keys(contexts: pl.DataFrame) -> pl.DataFrame:
-    """``contexts`` plus ``variantKey``: the row key its ``eventKey`` folds into within its product.
+    """``contexts`` plus ``variantKey``: the row key its ``eventKey`` folds into within its product and attribution.
 
-    The row keys of a product are the event keys of its contexts that have an ``attribution``. The rules, in order:
+    The row keys of a product and attribution are the event keys of its contexts with that ``attribution``. The rules,
+    in order:
 
     1. A generic transaminase form (:py:data:`GENERIC_LAB_FORMS`) takes the product's one specific test
        (:py:data:`SPECIFIC_LAB_FORMS`) when it has exactly one, else the product's commonest generic key.
@@ -65,33 +66,36 @@ def variant_keys(contexts: pl.DataFrame) -> pl.DataFrame:
        the way becomes the ``severityScope`` of the key's contexts scoped ``all``; ``immune-mediated`` leaves it.
     3. Any other key is its own.
 
-    A key folding into one that folds further follows it. No key folds across products.
+    A key folding into one that folds further follows it. No key folds across products or attributions (Jemperli's
+    product "immune-mediated myocarditis" stays apart from its combination "Myocarditis"); a context without
+    attribution keeps its key.
     """
+    group = ['emaProductNumber', 'attribution']
     term = pl.coalesce('termCanonical', 'adverseEvent')
     rows = contexts.filter(pl.col('attribution').is_not_null() & pl.col('eventKey').is_not_null())
-    counts = rows.group_by('emaProductNumber', 'eventKey').agg(pl.len().alias('n'), term.unique().alias('terms'))
-    folds: dict[tuple[str, str], tuple[str, str | None]] = {}
-    by_product: dict[str, tuple[dict[str, int], dict[str, list[str]]]] = {}
-    for product, key, n, terms in counts.iter_rows():
-        product_counts, product_terms = by_product.setdefault(product, ({}, {}))
-        product_counts[key] = n
-        product_terms[key] = [t for t in terms if t is not None]
-    for product, (product_counts, product_terms) in by_product.items():
-        for key, fold in _product_folds(product_counts, product_terms).items():
-            folds[product, key] = fold
+    counts = rows.group_by(*group, 'eventKey').agg(pl.len().alias('n'), term.unique().alias('terms'))
+    folds: dict[tuple[str, str, str], tuple[str, str | None]] = {}
+    by_group: dict[tuple[str, str], tuple[dict[str, int], dict[str, list[str]]]] = {}
+    for product, attribution, key, n, terms in counts.iter_rows():
+        group_counts, group_terms = by_group.setdefault((product, attribution), ({}, {}))
+        group_counts[key] = n
+        group_terms[key] = [t for t in terms if t is not None]
+    for (product, attribution), (group_counts, group_terms) in by_group.items():
+        for key, fold in _product_folds(group_counts, group_terms).items():
+            folds[product, attribution, key] = fold
     if not folds:
         return contexts.with_columns(variantKey=pl.col('eventKey'))
     table = pl.DataFrame(
         [
-            {'emaProductNumber': p, 'eventKey': k, 'variantKey': v, 'variantScope': s}
-            for (p, k), (v, s) in folds.items()
+            {'emaProductNumber': p, 'attribution': a, 'eventKey': k, 'variantKey': v, 'variantScope': s}
+            for (p, a, k), (v, s) in folds.items()
         ],
-        schema=dict.fromkeys(('emaProductNumber', 'eventKey', 'variantKey', 'variantScope'), pl.String),
+        schema=dict.fromkeys(('emaProductNumber', 'attribution', 'eventKey', 'variantKey', 'variantScope'), pl.String),
     )
     scoped = pl.col('variantScope').is_not_null() & (pl.col('severityScope') == 'all')
     return (
         contexts
-        .join(table, on=['emaProductNumber', 'eventKey'], how='left', maintain_order='left')
+        .join(table, on=[*group, 'eventKey'], how='left', maintain_order='left')
         .with_columns(
             variantKey=pl.coalesce('variantKey', 'eventKey'),
             severityScope=pl.when(scoped).then('variantScope').otherwise('severityScope'),

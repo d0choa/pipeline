@@ -101,3 +101,50 @@ def test_folded_row_keeps_the_base_canonical_term():
     assert frame.select('adverseEvent', 'termCanonical').rows() == [
         ('infusion-related reaction', 'infusion-related reaction')
     ]
+
+
+def _entries(row: dict) -> set[tuple]:
+    return {(e['frequencyCategory'], e['frequencyPercent'], e['severityScope']) for e in row['frequencyByPopulation']}
+
+
+def test_folds_stay_within_attribution():
+    """Jemperli: combination "Myocarditis" and the product's "immune-mediated myocarditis" stay two rows."""
+    rows = [
+        ctx(
+            '12',
+            'Myocarditis',
+            frequencyWord='uncommon',
+            treatmentDescription='dostarlimab in combination with chemotherapy',
+            tableLocation='Cardiac disorders; Uncommon; Dostarlimab in combination with chemotherapy column',
+        ),
+        ctx('13', 'immune-mediated myocarditis', tableLocation='footnote h'),
+    ]
+    types = {'dostarlimab in combination with chemotherapy': ('combination', ['chemotherapy'])}
+    frame = summary(rows, inn='dostarlimab', types=types)
+    assert sorted(frame.select('adverseEvent', 'attribution').rows()) == [
+        ('Myocarditis', 'combination'),
+        ('immune-mediated myocarditis', 'product'),
+    ]
+    contexts = labelled(rows, inn='dostarlimab', types=types)
+    assert (contexts['variantKey'] == contexts['eventKey']).all()
+
+
+def test_product_variant_keeps_its_band_beside_a_combination_base():
+    """Rixathon: the product's "severe late onset neutropenia" (rare) is not R-FC "late onset neutropenia" 25%."""
+    rows = [
+        ctx(
+            '20',
+            'late onset neutropenia',
+            frequencyPercent=25.0,
+            treatmentDescription='rituximab plus FC',
+            patientPopulation='previously untreated and relapsed/refractory CLL',
+        ),
+        ctx('26', 'severe late onset neutropenia', frequencyWord='rare', source='postmarketing'),
+    ]
+    types = {'rituximab plus FC': ('combination', ['cyclophosphamide', 'fludarabine'])}
+    frame = summary(rows, inn='rituximab', types=types).sort('adverseEvent')
+    assert frame.select('adverseEvent', 'attribution').rows() == [
+        ('late onset neutropenia', 'combination'),
+        ('severe late onset neutropenia', 'product'),
+    ]
+    assert _entries(frame.row(1, named=True)) == {('rare', None, 'all')}
