@@ -5,7 +5,7 @@ import re
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page
+from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page, widen_quote
 from pts.transformers.clinical_mira.side_effects.labels import ATTRIBUTIONS, family, page_vote
 from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
 from pts.transformers.clinical_mira.side_effects.units import Unit
@@ -71,10 +71,12 @@ _CONTEXT_COLUMNS = [
     ),
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
-    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage'),
+    *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage', 'quoteWidened'),
 ]
-_SUMMARY_ORDER = [c for c in _CONTEXT_COLUMNS if c != 'quoteFromPage']
-_SUMMARY_ORDER.insert(_SUMMARY_ORDER.index('evidenceQuote'), 'quoteFromPage')  # a model quote ahead of a page quote
+_QUOTE_FLAGS = ('quoteFromPage', 'quoteWidened')
+_SUMMARY_ORDER = [c for c in _CONTEXT_COLUMNS if c not in _QUOTE_FLAGS]
+# a model quote ahead of a page or widened quote
+_SUMMARY_ORDER[_SUMMARY_ORDER.index('evidenceQuote') : _SUMMARY_ORDER.index('evidenceQuote')] = _QUOTE_FLAGS
 _DROPPED_COLUMNS = [
     *('emaProductNumber', 'smpcId', 'page', 'run', 'adverseEvent', 'evidenceQuote', 'dropReason'),
     *('documentUrl', 'documentDate'),
@@ -84,6 +86,8 @@ _GROUNDING = pl.Struct({
     'contextOnly': pl.Boolean,
     'quoteFromPage': pl.Boolean,
     'pageQuote': pl.String,
+    'quoteWidened': pl.Boolean,
+    'widenedQuote': pl.String,
 })
 _BAND_RANK = {band: rank for rank, band in enumerate(BANDS)}
 
@@ -133,33 +137,39 @@ def _event_key() -> pl.Expr:
 
 
 def _ground(row: dict) -> dict:
-    reason, context_only = ground(
-        row['adverseEvent'],
-        row['evidenceQuote'],
-        row['page_text'],
-        alt_text=row['page_text_alt'] or '',
-        context_text=row['context_text'] or '',
-        term_canonical=row['termCanonical'],
-    )
-    from_page, page_quote = False, None
+    """Ground a context: quote the page for a manifestation without a quote, widen a quote that misses its event."""
+    texts = {
+        'alt_text': row['page_text_alt'] or '',
+        'context_text': row['context_text'] or '',
+        'term_canonical': row['termCanonical'],
+    }
+    event, page_text = row['adverseEvent'], row['page_text']
+    reason, context_only = ground(event, row['evidenceQuote'], page_text, **texts)
+    from_page, page_quote, widened, widened_quote = False, None, False, None
     if reason == 'no_quote' and row['eventRole'] == 'manifestation' and row['parentEvent']:
-        found = quote_from_page(
-            row['adverseEvent'],
-            row['parentEvent'],
-            row['page_text'],
-            alt_text=row['page_text_alt'] or '',
-            context_text=row['context_text'] or '',
-            term_canonical=row['termCanonical'],
-        )
+        found = quote_from_page(event, row['parentEvent'], page_text, **texts)
         if found:
             (page_quote, context_only), reason, from_page = found, None, True
-    return {'dropReason': reason, 'contextOnly': context_only, 'quoteFromPage': from_page, 'pageQuote': page_quote}
+    elif reason == 'event_not_in_quote':
+        found = widen_quote(event, row['evidenceQuote'], page_text, **texts)
+        if found:
+            (widened_quote, context_only), reason, widened = found, None, True
+    return {
+        'dropReason': reason,
+        'contextOnly': context_only,
+        'quoteFromPage': from_page,
+        'pageQuote': page_quote,
+        'quoteWidened': widened,
+        'widenedQuote': widened_quote,
+    }
 
 
 def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
     """One row per extracted context with its unit, document metadata and ``dropReason`` (null when grounded).
 
-    A context grounded on the unit's context page only takes that page as its ``page``.
+    A context grounded on the unit's context page only takes that page as its ``page``. ``evidenceQuote`` is the page
+    quote of a manifestation without a quote (``quoteFromPage``), else the widened quote of one that missed its event
+    (``quoteWidened``, see :py:func:`widen_quote`), else the model's.
     """
     parsed = (
         extractions
@@ -192,11 +202,11 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
             .alias('grounding'),
         )
         .unnest('grounding')
-        .with_columns(pl.coalesce('pageQuote', 'evidenceQuote').alias('evidenceQuote'))
+        .with_columns(pl.coalesce('pageQuote', 'widenedQuote', 'evidenceQuote').alias('evidenceQuote'))
         .with_columns(
             page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
         )
-        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly', 'pageQuote')
+        .drop('page_text_alt', 'context_text', 'context_page', 'contextOnly', 'pageQuote', 'widenedQuote')
         .join(document, on='emaProductNumber', how='left', maintain_order='left')
     )
 
@@ -229,7 +239,8 @@ def contexts_frame(
     Contexts agreeing on event, frequency, severity, dose, treatment, population, source, assertion and SmPC are
     one row, whose ``agreement`` is the share of the ``runs`` configured runs that produced it;
     ``eventAgreement`` is the share naming the event on the product, whatever its context. Runs without output count as
-    disagreeing.
+    disagreeing. ``quoteFromPage`` and ``quoteWidened`` are true when every run's quote is a page or widened one, and
+    ``evidenceQuote`` is a model quote when any run has one.
     """
     return _contexts_from(_grounded(extractions, units, manifest), runs)
 
@@ -280,7 +291,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             'unitKeys',
             'eventRole',
             'parentEvent',
-            'quoteFromPage',
+            *_QUOTE_FLAGS,
             'evidenceQuote',
         }
     ]
@@ -292,12 +303,17 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             pl.col('unit_key').unique().sort().alias('unitKeys'),
             pl.col('adverseEvent').mode().sort().first(),
             *first,
-            # the model's quote over a page quote, so a context shows a page quote only when every run has one
-            pl.col('evidenceQuote').sort_by('quoteFromPage', maintain_order=True).drop_nulls().first(),
+            # the model's quote over a page or widened one, so a context shows one only when no run has a model quote
+            pl
+            .col('evidenceQuote')
+            .sort_by(pl.col('quoteFromPage') | pl.col('quoteWidened'), maintain_order=True)
+            .drop_nulls()
+            .first(),
             # role and parent from one run, so a context never pairs one run's role with another's parent
             pl.struct('eventRole', 'parentEvent').first().alias('role'),
             pl.col('eventAgreement').first(),
             pl.col('quoteFromPage').all(),
+            pl.col('quoteWidened').all(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
         )
         .unnest('role')
@@ -753,10 +769,13 @@ def summary_frame(
     ``evidenceQuote`` comes from the highest-``agreement`` primary context with the category (or its percentage), else
     the fallback's, else the highest-``agreement`` context. ``eventRole`` is the role with the largest single-context
     ``agreement``, ties to the more specific role; ``parentEvent`` is the commonest parent of the manifestation
-    contexts, only when the role is ``manifestation``. ``eventKey`` is the merge key, unique per product.
+    contexts, only when the role is ``manifestation``. ``quoteWidened`` is true when every context in the row has a
+    widened quote (false for contexts without the column). ``eventKey`` is the merge key, unique per product.
     ``confidence`` is null, or with a ``confidence_model`` its :py:func:`apply_confidence`.
     """
     reads = products.select('emaProductNumber', 'hasDrugAloneData').unique('emaProductNumber')
+    if 'quoteWidened' not in contexts.columns:
+        contexts = contexts.with_columns(quoteWidened=pl.lit(value=False))
     kept = (
         _voted_pages(contexts)
         .join(reads, on='emaProductNumber', how='left')
@@ -816,6 +835,7 @@ def summary_frame(
             _percent_rank(top_percent).alias('derivedRank'),
             (pl.col('rank').filter(pl.col('rank') != _NOT_KNOWN).n_unique() > 1).alias('categoryVariesByPopulation'),
             pl.col('tableLocation').is_not_null().any().alias('tableContext'),
+            pl.col('quoteWidened').fill_null(value=False).all(),
             pl
             .concat_list([
                 pl.col('agreement').filter(_role_rank() == rank).max().fill_null(0.0) for rank in range(len(_ROLES))
@@ -905,6 +925,7 @@ def summary_frame(
             'tableContext',
             'eventRole',
             'parentEvent',
+            'quoteWidened',
             'eventKey',
         )
     )

@@ -1,4 +1,4 @@
-from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise, quote_from_page
+from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise, quote_from_page, widen_quote
 
 PAGE = 'Adverse reactions. Very common: nausea, vomiting, diarrhoea. Common: dizziness'
 
@@ -257,3 +257,59 @@ def test_ground_dotted_v7_quote():
 def test_quote_from_page_finds_plural_term():
     found = quote_from_page('Contusions', 'Haemorrhages', 'Haemorrhages includes contusion and purpura.')
     assert found == ('Haemorrhages includes contusion and purpura.', False)
+
+
+KEYTRUDA_PNEUMONITIS = (
+    'In patients with NSCLC, pneumonitis occurred in 230 (6.1%), including Grade 2, 3, 4 or 5 cases in\n'
+    '103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively. In patients with locally advanced or\n'
+    'metastatic NSCLC, pneumonitis occurred in 8.9% with a history of prior thoracic radiation. In patients\n'
+    'with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in\n'
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+KEYTRUDA_CHL = (
+    'In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in '
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+CHL_QUOTE = 'ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148)'
+IBRANCE_TABLE = (
+    'General disorders and administration site conditions\nVery common\n'
+    'Fatigue 362 (41.5) 23 (2.6) 2 (0.2)\nAsthenia 118 (13.5) 14 (1.6) 1 (0.1)\nPyrexia 115 (13.2) 1 (0.1) 0 (0.0)\n'
+    'Investigations\nVery common\nALT increased 92 (10.6) 18 (2.1) 1 (0.1)'
+)
+
+
+def test_widen_to_sentence():
+    assert ground('Pneumonitis', CHL_QUOTE, KEYTRUDA_PNEUMONITIS) == ('event_not_in_quote', False)
+    assert widen_quote('Pneumonitis', CHL_QUOTE, KEYTRUDA_PNEUMONITIS) == (KEYTRUDA_CHL, False)
+
+
+def test_widen_to_table_row():
+    found = widen_quote('ALT increased', '92 (10.6) 18 (2.1) 1 (0.1)', IBRANCE_TABLE)
+    assert found == ('ALT increased 92 (10.6) 18 (2.1) 1 (0.1)', False)
+
+
+def test_widen_never_crosses_sentence():
+    page = '103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively. Colitis occurred in 158 (2.1%) patients.'
+    assert widen_quote('Colitis', '17 (0.4%) and 10 (0.3%), respectively', page) is None
+
+
+def test_widen_tries_every_occurrence():
+    assert widen_quote('Pyrexia', '1 (0.1)', IBRANCE_TABLE) == ('Pyrexia 115 (13.2) 1 (0.1) 0 (0.0)', False)
+
+
+def test_widen_none_when_quote_not_on_page():
+    assert widen_quote('Pneumonitis', 'occurred in 324 (4.2%) patients', KEYTRUDA_PNEUMONITIS) is None
+
+
+def test_widen_on_context_page_flags_it():
+    found = widen_quote(
+        'Pneumonitis', CHL_QUOTE, 'Colitis occurred in 158 (2.1%) patients.', context_text=KEYTRUDA_PNEUMONITIS
+    )
+    assert found == (KEYTRUDA_CHL, True)
+
+
+def test_widen_respects_max_length():
+    cases = ', '.join(['143 (1.9%), 81 (1.1%), 19 (0.2%) and 9 (0.1%) patients'] * 12)
+    page = f'Pneumonitis occurred in 324 (4.2%) patients, including Grade 2, 3, 4 or 5 cases in {cases}, respectively.'
+    assert '\n' not in page and len(page) > 600
+    assert widen_quote('Pneumonitis', '19 (0.2%) and 9 (0.1%) patients', page) is None

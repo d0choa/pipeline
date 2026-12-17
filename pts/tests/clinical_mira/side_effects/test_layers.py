@@ -858,6 +858,56 @@ def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
     assert row['evidenceQuote'] == 'z model quote'
 
 
+KEYTRUDA_PAGE = (
+    'In patients with NSCLC, pneumonitis occurred in 230 (6.1%), including Grade 2, 3, 4 or 5 cases in\n'
+    '103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively. In patients\n'
+    'with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in\n'
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+CHL_QUOTE = 'ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148)'
+CHL_SENTENCE = (
+    'In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in '
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+CHL_MODEL_QUOTE = 'the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8%'
+
+
+def test_event_not_in_quote_widened_is_kept():
+    contexts, dropped = layers([row('key-1-3', 1, [event('Pneumonitis', CHL_QUOTE)])], [unit(text=KEYTRUDA_PAGE)])
+    assert dropped.height == 0
+    r = contexts.row(0, named=True)
+    assert contexts.height == 1 and r['evidenceQuote'] == CHL_SENTENCE
+    assert r['quoteWidened'] is True and r['quoteFromPage'] is False
+
+
+def test_widened_context_merge_prefers_model_quote():
+    runs = [
+        row('key-1-3', 1, [event('Pneumonitis', CHL_MODEL_QUOTE)]),
+        row('key-1-3', 2, [event('Pneumonitis', CHL_QUOTE)]),
+        row('key-1-3', 3, [event('Pneumonitis', CHL_QUOTE)]),
+    ]
+    contexts, dropped = layers(runs, [unit(text=KEYTRUDA_PAGE)])
+    assert dropped.height == 0 and contexts.height == 1
+    assert contexts['evidenceQuote'].to_list() == [CHL_MODEL_QUOTE]
+    assert contexts['quoteWidened'].to_list() == [False]
+
+
+def test_summary_quote_widened_only_when_every_context_is():
+    mixed = summary(
+        frame([
+            ctx('1', frequencyWord='common', quoteWidened=True),
+            ctx('2', frequencyWord='common', quoteWidened=False),
+        ])
+    )
+    assert mixed['quoteWidened'].to_list() == [False]
+    widened = summary(frame([ctx('1', frequencyWord='common', quoteWidened=True), ctx('2', quoteWidened=True)]))
+    assert widened['quoteWidened'].to_list() == [True]
+
+
+def test_summary_of_contexts_without_quote_widened():
+    assert summary(frame([ctx('1', frequencyWord='common')]))['quoteWidened'].to_list() == [False]
+
+
 PARENT = 'Hypersensitivity or allergic reactions'
 
 
