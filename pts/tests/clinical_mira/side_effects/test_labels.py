@@ -655,3 +655,58 @@ def test_unstated_beside_prose_regimen_still_votes():
     assert labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list() == [False, False]
     row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
     assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+LIBTAYO_POOL = 'monotherapy pool (n=1281)'
+LIBTAYO_FOOTNOTE = (
+    'Pancreatitis (acute pancreatitis and immune-mediated pancreatitis) was not observed in the studies included in '
+    'the monotherapy pool'
+)
+
+
+def _libtayo_15() -> list[dict]:
+    """Libtayo page 15: footnote t read as negated, with and without its pool, and as observed without a rate."""
+    common = {'smpcId': 'P1#1', 'page': 15, 'agreement': 0.33}
+    return [
+        ctx(
+            '1',
+            'Pancreatitis',
+            assertion='negated',
+            treatmentDescription=LIBTAYO_POOL,
+            tableLocation='footnote t',
+            evidenceQuote=f'{LIBTAYO_FOOTNOTE} (n=1281)',
+            **common,
+        ),
+        ctx(
+            '1',
+            'Pancreatitis',
+            assertion='negated',
+            tableLocation='footnote t',
+            evidenceQuote=LIBTAYO_FOOTNOTE,
+            **common,
+        ),
+        ctx('1', 'Pancreatitis', evidenceQuote=f't. {LIBTAYO_FOOTNOTE}', **common),
+        ctx(
+            '1',
+            'immune-mediated pancreatitis',
+            eventRole='manifestation',
+            parentEvent='Pancreatitis',
+            evidenceQuote='Pancreatitis (acute pancreatitis and immune-mediated pancreatitis)',
+            **common,
+        ),
+    ]
+
+
+def test_typed_context_without_a_rate_shadows_nothing():
+    types = {LIBTAYO_POOL: ('alone', [])}
+    contexts = labelled(_libtayo_15(), inn='cemiplimab', read=ALONE_READ, types=types)
+    assert contexts['isShadowed'].to_list() == [False, False, False, False]
+    rows = summary(_libtayo_15(), inn='cemiplimab', read=ALONE_READ, types=types)
+    # immune-mediated pancreatitis folds into the pancreatitis row, which stays
+    assert rows.select('eventKey', 'attribution').rows() == [('pancreatitis', 'product')]
+
+
+def test_negated_typed_context_with_a_rate_shadows_nothing():
+    rated = [c | {'frequencyWord': 'uncommon'} if c['assertion'] == 'negated' else c for c in _libtayo_15()]
+    contexts = labelled(rated, inn='cemiplimab', read=ALONE_READ, types={LIBTAYO_POOL: ('alone', [])})
+    assert not contexts['isShadowed'].any()

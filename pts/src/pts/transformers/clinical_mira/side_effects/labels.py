@@ -151,9 +151,13 @@ def _shadowed() -> pl.Expr:
     """True for an ``unstated`` context whose product, SmPC, page and row key also hold a regimen-typed table context.
 
     The table context states a column of its own (:py:data:`_COLUMN_TYPES`), so the ``unstated`` one is most likely the
-    same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows.
+    same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows. It must
+    state a rate for a side effect: a negated or placebo-only typed context, or one without a band or percentage,
+    shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool").
     """
-    column = pl.col('tableLocation').is_not_null() & pl.col('regimenType').is_in(_COLUMN_TYPES)
+    rated = pl.col('frequencyWord').is_not_null() | pl.col('frequencyPercent').is_not_null()
+    side_effect = pl.col('assertion').is_not_null() & ~pl.col('assertion').is_in(NOT_SIDE_EFFECTS)
+    column = pl.col('tableLocation').is_not_null() & pl.col('regimenType').is_in(_COLUMN_TYPES) & rated & side_effect
     page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')
     return ((pl.col('regimenType') == 'unstated') & column.any().over(page)).fill_null(value=False)
 
