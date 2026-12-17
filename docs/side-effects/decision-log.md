@@ -424,3 +424,146 @@ settling it takes about $2.7 more (David's decision, `research/2026-12-16-part-a
   −0.013 to +0.007; fresh rows alone 0.994).
 
 `research/2026-12-16-part-a-rebuild.md`.
+
+## D49 — A quote that misses its event is widened to one sentence or one table row
+
+2026-12-17 · David (Part B design), controller rulings in review · When an extraction's quote does not name its event,
+grounding looks for the one sentence or one table row of the page that holds both the event and the quote. That
+passage replaces the quote, and the context carries `quoteWidened`. The match is strict: the quote's normalised tokens
+must occur in the passage as one contiguous run, or as one run of whitespace-squashed text anchored at word and digit
+edges. A looser word-set match accepted 2 wrong passages in 10. Two passages are never joined.
+
+The summary sets `quoteWidened` when every context of a row is widened, and the judge samples those rows as a stratum
+of their own.
+
+On the full run, 7,225 contexts and 167 rows are widened. A reader found 0 wrong in 40, and the judge 19 yes in 25.
+`research/2026-12-17-part-b-rebuild.md`.
+
+## D50 — The block split and the stated-table-band headline rules are dropped
+
+2026-12-17 · controller, per plan B's own remedy · Part B was to bring back two headline rules:
+- a combination table block split from the drug-alone rows on the same page;
+- a band stated in a table preferred to one derived from a prose percentage.
+
+The leak sample read 3 combination bands taken as the drug's own in 40 rows, against a bar of 2:
+- Cabometyx: a continuation page of the combination's Table 3;
+- Libtayo: column groups. This one was already in Part A.
+
+Both rules and their code were removed. The headline block is Part A's again (D46): the named table, else the page.
+
+Part B keeps what the rules carried with them:
+- scoped entries take their own band;
+- 0% has no band;
+- the other-attribution rows (D52).
+
+**Cost:** about 790 headlines that Part A also lacked stay missing, among them Rybelsus' six p9 headlines and Kalydeco
+dizziness.
+
+Plan C rebuilds both rules on structured tables (captions and column headers), and reruns the leak sample.
+
+## D51 — The readers' voting rules that shipped, and shadowing by agreement
+
+2026-12-17 · controller rulings (Part B Tasks 3, 4, 9, 12a) · Three label rules from Part A's readers ship.
+
+- **Shadowing.** An `unstated` table context is shadowed by a typed column context on the same product, SmPC, page and
+  `variantKey`, and does not vote. Three conditions must all hold:
+  - the typed context states a rate for a side effect;
+  - it is not negated or placebo-only (C5);
+  - its agreement is at least the unstated context's own.
+
+  The agreement condition came after run 1 (12a). There, a typed reading by 1 run of 3 shadowed 2-of-3 unstated
+  readings: 84 of Thiotepa Riemser's rows moved to combination, and 443 rows across the table. A minority run's typing
+  does not overrule the majority, which is the voting rule everywhere else.
+- **Own-substance main regimen (C2).** On a label whose `studiedWithPartners` are all its own substances, a combination
+  whose partners are all own substances is the main regimen. Kaftrio with ivacaftor is `product`.
+- **Bands of scoped entries.** A scoped entry takes the band of its own percentage, and a 0% rate has no band.
+
+## D52 — A row whose stated rates all belong elsewhere leaves `product`
+
+2026-12-17 · controller ruling (Part B Task 4) · A `product` row becomes `class`, `component` or `other_product` when
+every context in the row that states a rate is of those attributions. Comparators are aside, and the band or percent
+may be of any severity. A row with any rate of its own stays `product`. Afstyla's anaphylaxis, stated only in the
+factor VIII class paragraph, is `class`.
+
+## D53 — Entry keys carry the rate, the study and an `outvoted` flag
+
+2026-12-17 · David (Part B design), controller ruling C1 · Rate entries merge on normalised population and treatment
+keys (`terms.population_key`, `treatment_key`). Each entry also carries:
+- `study`, when its quote names one;
+- `outvoted`, when only a minority of runs read it.
+
+The key includes the rate: two different rates (the percent, else the band) never share an entry. That is the "no
+rate lost" invariant, and the first full check broke it 32 times without this rule.
+
+On the full run, 463 entries carry a study and 1,176 are outvoted. No Part A rate is lost. Entries per row go from
+1.315 to 1.294.
+
+Each product also carries the version fields `pdfSha256` and `downloadedAt`, computed while its PDF is read.
+
+## D54 — The 4.1 indication read adds to `studiedWith` only without drug-alone data
+
+2026-12-17 · controller (Part B Task 5, reversed in Task 12a) · One Haiku read of section 4.1 per product asks whether
+the medicine is indicated only in combination, and with what. On a product without drug-alone data, a
+combination-only answer adds its partners to `studiedWith`. On a product with drug-alone data, it changes nothing.
+
+The Task 5 ruling ("studiedWith beside hasDrugAloneData changes nothing") was wrong in practice. Thiotepa Riemser and
+Tepadina, the same drug, read true and false. 33 products read combination-only and have drug-alone data.
+
+On the full run the read gave 128 true, 1,392 false and 23 null, with 3 errors at `max_tokens`. It added `studiedWith`
+on 14 products.
+
+## D55 — Term variants fold within one label and one attribution
+
+2026-12-17 · David (Part B design), controller rulings · Within one product and one attribution, wording variants of
+an event fold into one row through a `variantKey`:
+- the generic laboratory form into the specific one (transaminases into ALT when the label gives only ALT);
+- "severe", "serious" and "immune-mediated" prefixes into the base term.
+
+Rules:
+- **Severe or serious folds keep the variant's stated bands** as entries scoped `severe` or `serious` (12a).
+  Immune-mediated folds stay at scope `all` (ruling, Task 7).
+- **A folded row's canonical term is its own term's,** never the variant's (12a).
+- **Folds never cross attributions** (12a). Run 1 folded Rixathon's product "severe late onset neutropenia" into a
+  combination row and showed the combination's 25%. Per-attribution folds can leave a rateless remnant row beside the
+  fold target (Enbrel "serious infections"), which is accepted.
+
+Cross-label synonyms stay in plan 3. Missed variants (a "(laboratory)" suffix, "maximum transaminase (ALT or AST)") and
+one wrong fold (Keytruda "immune-mediated adverse reactions" into "adverse reactions") go to plan C.
+
+## D56 — A capped half is terminal
+
+2026-12-17 · controller rulings C4, C4b · A unit-run whose first attempt stopped at `max_tokens` is done when both of
+its half-page records are stored, each `ok` or itself failed at `max_tokens`. Part A did the same: the run is failed,
+and the merge skips it. Without this, Tecvayli's p18, whose half 2 caps again, stayed pending forever, and
+`max_compute` 0 aborted every rerun.
+
+Splitting into quarters is in the backlog.
+
+## D57 — logic_version 10 for the Part B fixes; the final rerun sends no judge requests
+
+2026-12-17 · controller · Part B's compute bumped logic_version 8 → 9 once (Task 8), as planned. Run 1 published v9 as
+`efc671f659fa-pffc5462b`.
+
+The 12a fixes changed the compute again, so a rerun at v9 computed the same tag, and the write-once check refused it.
+Nothing was written. The bump to 10 follows the write-once rule, and plan C's own bump becomes 10 → 11.
+
+The v10 run set `max_judge` 0. The 1,100 verdicts bought by run 1 and the refused rerun are stored and reused.
+- **Cost:** 459 rows whose judge record changed under 12a carry no verdict.
+
+The standing values (`max_compute` 38000 and `max_judge` 2000; sample 200 / 600) are restored after the run.
+
+## D58 — Part B accepted with gold percent-union precision 0.007 below Part A
+
+2026-12-17 · controller, under David's "don't stop unless widely off" (to be confirmed by David) · On the v10 run
+(`efc671f659fa-p14e16e13`) every gate passes but one:
+- **OnSIDES** recall is at most 0.0009 below Part A, inside a −0.005 tolerance.
+- **The judge** is at 0.9827 like for like, with a 95% interval of 0.978–0.987 that holds 0.979.
+- **Gold percent-union precision is 0.9280 against 0.9350.** The cause is 2 more false positives among about 150
+  percents, both stated rates now kept as entries (one is a 0% entry, a defect for review). Recall on that arm is
+  +0.0078. One item is worth about 0.0067, so a −0.005 bar cannot separate this from noise.
+
+The controller's own operationalisation of "widely off" was any precision drop beyond −0.005. This miss goes beyond it, so
+it is flagged for David.
+
+**Cost if wrong:** Part B merges with a small percent-precision dip that David may want reverted.
+`research/2026-12-17-part-b-rebuild.md`.

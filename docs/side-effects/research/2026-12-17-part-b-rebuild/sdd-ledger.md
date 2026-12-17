@@ -540,3 +540,22 @@ record again (`final_errors`), so Tecvayli p18 run 1 keeps its error, as in Part
 - **Plan B total: $3.808** ($0.273 + $3.535), under $6.
 
 **Local copy:** `/tmp/claude-1017/s/793619994082/scratchpad/partB-snap/`.
+
+## Task 12: gates on run 1, fixes, and run 2 (logic v10)
+
+- **Run 1 gates** (`pffc5462b`): rows passed, but entries, OnSIDES, gold and the judge failed.
+- **Task 12a** fixed four defects:
+  - severe and serious folds keep their bands;
+  - a folded row's canonical term is its own;
+  - folds stay within one attribution;
+  - the 4.1 read changes nothing beside drug-alone data.
+- **Shadowing by agreement:** a typed context shadows an unstated one only at equal or higher agreement.
+- **A rerun on dev17 was refused at publish,** because it computed the same v9 tag. It made 550 judge requests
+  ($3.499), which are stored.
+- **logic_version became 10.** On dev18 `6841834` with `max_judge` 0, run 2 gave `efc671f659fa-p14e16e13` in 40 min,
+  at $0.
+- **Gate scores** are in this folder: `compare.txt` and the others, overwritten from run 1. Run 1's numbers are in the
+  note.
+- **Readings** are in this folder: `reading-batch-a.md`, `reading-batch-b.md` and `widened-reading.md`, with
+  `widened_sample.md`.
+- **Write-up:** `../2026-12-17-part-b-rebuild.md`, with D49–D58.
