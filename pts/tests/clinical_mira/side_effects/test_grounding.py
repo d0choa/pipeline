@@ -1,4 +1,10 @@
-from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise, quote_from_page, widen_quote
+from pts.transformers.clinical_mira.side_effects.grounding import (
+    _holds,
+    ground,
+    normalise,
+    quote_from_page,
+    widen_quote,
+)
 
 PAGE = 'Adverse reactions. Very common: nausea, vomiting, diarrhoea. Common: dizziness'
 
@@ -384,3 +390,11 @@ def test_widen_holds_a_quote_whose_page_text_fuses_words():
         IBRANCE_FEBRILE,
         False,
     )
+
+
+def test_holds_a_squashed_quote_only_on_number_edges():
+    """A short numeric quote is not held by a longer number: "10 (0.3%)" in "110 (0.3%)", "1.0%" in "11.0%"."""
+    assert not _holds('10 (0.3%), respectively', 'occurred in 110 (0.3%), respectively, of patients')
+    assert not _holds('1.0% Grade 3', 'with 11.0% Grade 3 events')
+    assert _holds('10 (0.3%), respectively', 'occurred in 10 (0.3%), respectively, of patients')
+    assert _holds('in 1.7% of patients receiving palbociclib', IBRANCE_FEBRILE)

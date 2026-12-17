@@ -160,6 +160,13 @@ def _sentences(text: str) -> list[str]:
     return [part.strip() for r in runs for part in re.split(SENTENCE_END, r) if part.strip()]
 
 
+def _squashed_run(squashed: str, candidate: str) -> bool:
+    """Whether squashed text holds the squashed quote, without cutting a number out of a longer one ("10" in "110")."""
+    before = r'(?<![0-9.])' if squashed[0].isdigit() else ''
+    after = r'(?![0-9])' if squashed[-1].isdigit() else ''
+    return re.search(before + re.escape(squashed) + after, candidate) is not None
+
+
 def _holds(quote: str, candidate: str) -> bool:
     """Whether the candidate contains the quote as one contiguous run.
 
@@ -168,7 +175,7 @@ def _holds(quote: str, candidate: str) -> bool:
     """
     norm_quote, norm_candidate = normalise(quote), normalise(candidate)
     squashed = _squash(norm_quote)
-    if squashed and squashed in _squash(norm_candidate):
+    if squashed and _squashed_run(squashed, _squash(norm_candidate)):
         return True
     quote_words = re.findall(r'\w+', norm_quote)
     words = re.findall(r'\w+', norm_candidate)
