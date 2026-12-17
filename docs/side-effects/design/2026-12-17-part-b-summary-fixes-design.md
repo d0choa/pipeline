@@ -29,6 +29,15 @@ row came from. All five can be fixed in pts on the stored extractions, with no r
 5. **Version fields (#7).** Add `pdfSha256` and `downloadedAt` (the GCS object's creation time) to `products` and the
    summary, computed in pts from the PDF it already reads. No pis change.
 
+6. **The Part A readers' summary-level findings** (research note, "Readers"):
+   - A stated table band outranks a band derived from a prose percentage (Kalydeco, Rybelsus p9).
+   - A scoped entry's band comes from its own percentage, or is null (Ibrance "very common 0.1% (grade 4)").
+   - An `unstated` context on a page where the same event has a column-typed regimen context does not vote `product`
+     (Keytruda's repeated SmPC).
+   - A row whose entries are all `class`, `component` or `other_product` cannot be `product` (Afstyla, Kyinsu).
+   - Partners are matched against `studiedWith` after canonicalising ("endocrine therapy", "IVA" = ivacaftor).
+   - The CFTR labels get a `regimen marks lost` flag until the next extraction.
+
 ## Non-goals
 
 - No new extraction prompt. The extraction-side items wait for the next extraction plan: the CFTR asterisk marker,
