@@ -344,3 +344,28 @@ def test_widen_joins_a_hyphenated_line_without_a_space():
         'In patients with cHL, the incidence of pneumonitis (all Grades) was 5.2% for immune-mediated cases.',
         False,
     )
+
+
+KEYTRUDA_COLITIS = (
+    'Immune-mediated colitis Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), '
+    '82 (1.1%) and 6 (0.1%) patients, respectively, receiving pembrolizumab. The median time to onset of colitis was '
+    '4.3 months (range: 2 days to 24.3 months). In patients with CRC treated with pembrolizumab as monotherapy '
+    '(n=153), the incidence of colitis was 6.5% (all Grades) with 2.0% Grade 3 and 1.3% Grade 4.'
+)
+
+
+def test_widen_needs_the_quote_as_one_run_of_words():
+    """Keytruda p22: every word of the quote is in the first colitis sentence, but not in that order."""
+    crc = (
+        'In patients with CRC treated with pembrolizumab as monotherapy (n=153), the incidence of colitis was 6.5% '
+        '(all Grades) with 2.0% Grade 3 and 1.3% Grade 4.'
+    )
+    assert widen_quote('Colitis', '2.0% Grade 3 and 1.3% Grade 4', KEYTRUDA_COLITIS) == (crc, False)
+
+
+def test_widen_keytruda_respectively_counts_only_to_their_sentence():
+    """Keytruda p22: "10 (0.3%), respectively" widens to the NSCLC sentence that holds it, never the cHL one."""
+    found = widen_quote('Pneumonitis', '10 (0.3%), respectively', KEYTRUDA_PNEUMONITIS)
+    assert found is not None
+    assert found[0].startswith('In patients with NSCLC, pneumonitis occurred in 230 (6.1%)')
+    assert 'cHL' not in found[0]

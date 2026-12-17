@@ -161,11 +161,11 @@ def _sentences(text: str) -> list[str]:
 
 
 def _holds(quote: str, candidate: str) -> bool:
-    """Whether the candidate contains the quote, as one run of text or word for word."""
-    norm_quote, norm_candidate = normalise(quote), normalise(candidate)
-    return _squash(norm_quote) in _squash(norm_candidate) or set(re.findall(r'\w+', norm_quote)) <= set(
-        re.findall(r'\w+', norm_candidate)
-    )
+    """Whether the candidate contains the quote's normalised words as one contiguous run, in order."""
+    quote_words = re.findall(r'\w+', normalise(quote))
+    words = re.findall(r'\w+', normalise(candidate))
+    size = len(quote_words)
+    return bool(quote_words) and any(words[i : i + size] == quote_words for i in range(len(words) - size + 1))
 
 
 def _candidates(text: str) -> list[str]:
