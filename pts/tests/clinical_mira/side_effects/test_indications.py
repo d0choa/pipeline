@@ -8,9 +8,10 @@ from tests.clinical_mira.side_effects.test_regimens import FakeBatches, _client,
 MYOCET = 'EMEA/H/C/000297'
 KEYTRUDA = 'EMEA/H/C/003820'
 THALIDOMIDE = 'EMEA/H/C/000823'
+THIOTEPA_RIEMSER = 'EMEA/H/C/005434'
 PRODUCTS = pl.DataFrame({
-    'emaProductNumber': [MYOCET, KEYTRUDA, THALIDOMIDE],
-    'inn': ['doxorubicin hydrochloride', 'pembrolizumab', 'thalidomide'],
+    'emaProductNumber': [MYOCET, KEYTRUDA, THALIDOMIDE, THIOTEPA_RIEMSER],
+    'inn': ['doxorubicin hydrochloride', 'pembrolizumab', 'thalidomide', 'thiotepa'],
 })
 MYOCET_TEXT = (
     '4.1 Therapeutic indications Myocet liposomal, in combination with cyclophosphamide, is indicated for the first '
@@ -132,11 +133,28 @@ def test_combination_only_keeps_the_regimen_read(tmp_path: Path) -> None:
     assert merged['hasDrugAloneData'] is False
 
 
-def test_drug_alone_data_stays_true(tmp_path: Path) -> None:
+def test_drug_alone_data_takes_nothing_from_the_indication(tmp_path: Path) -> None:
     indications, _ = _read({MYOCET: MYOCET_TEXT}, tmp_path, _cyclophosphamide)
     alone = {**KEYTRUDA_READ, 'emaProductNumber': MYOCET}
-    merged = merge_indications(_regimens([alone]), indications).to_dicts()[0]
-    assert merged['hasDrugAloneData'] is True
+    merged = merge_indications(_regimens([alone]), indications).select(*REGIMEN_SCHEMA).to_dicts()
+    assert merged == [alone]
+
+
+def test_thiotepa_riemser_keeps_its_regimen_read(tmp_path: Path) -> None:
+    # Part B's read: combination only "with other chemotherapy medicinal products", beside drug-alone data
+    read = {**KEYTRUDA_READ, 'emaProductNumber': THIOTEPA_RIEMSER}
+    indications, _ = _read(
+        {THIOTEPA_RIEMSER: '4.1 Therapeutic indications In combination with other chemotherapy medicinal products'},
+        tmp_path,
+        lambda _text: {
+            'combination_only': True,
+            'regimen': 'with other chemotherapy medicinal products',
+            'partners': [],
+        },
+    )
+    merged = merge_indications(_regimens([read]), indications)
+    assert merged.select(*REGIMEN_SCHEMA).to_dicts() == [read]
+    assert merged['indicationCombinationOnly'].to_list() == [True]
 
 
 def test_indication_partners_are_canonical(tmp_path: Path) -> None:

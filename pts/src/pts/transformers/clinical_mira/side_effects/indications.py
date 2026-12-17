@@ -121,11 +121,14 @@ def read_indications(
 def merge_indications(regimens: pl.DataFrame, indications: pl.DataFrame) -> pl.DataFrame:
     """The main-regimen reads joined outer with the 4.1 reads on the product.
 
-    Only a ``combination_only`` read changes a product: ``studiedWith`` falls back to its regimen,
-    ``studiedWithPartners`` takes the sorted union with its partners and a null ``hasDrugAloneData`` becomes false.
-    A product also indicated alone has drug-alone data, so its read adds nothing. Every other value is kept.
+    Only a ``combination_only`` read of a product without drug-alone data changes it: ``studiedWith`` falls back to
+    its regimen, ``studiedWithPartners`` takes the sorted union with its partners and a null ``hasDrugAloneData``
+    becomes false. A product with drug-alone data keeps its main-regimen read whatever 4.1 says (Thiotepa Riemser
+    "with other chemotherapy medicinal products"). Every other value is kept.
     """
-    combination = pl.col('indicationCombinationOnly').fill_null(value=False)
+    combination = pl.col('indicationCombinationOnly').fill_null(value=False) & ~pl.col('hasDrugAloneData').fill_null(
+        value=False
+    )
     union = (
         pl
         .concat_list(pl.col('studiedWithPartners').fill_null([]), pl.col('indicationPartners').fill_null([]))
