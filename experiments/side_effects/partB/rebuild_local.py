@@ -46,6 +46,8 @@ from partA.rebuild_local import SNAPSHOT, STORE_URI
 INPUT_URI = 'gs://side_effects_staging/ema/2026-12-10/input/ema'
 MAX_PRODUCTS = 20
 """The most products ``--products`` reads."""
+PART_B_LABELLED = ['eventKey', 'study', 'variantKey', 'isShadowed']
+"""Labels a Part B snapshot's contexts also store; dropped so a stored ``variantKey`` never stands in for a new one."""
 
 
 def stored_typing(stored: pl.DataFrame) -> pl.DataFrame:
@@ -64,7 +66,10 @@ def relabel(
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The contexts labelled by the code on the path, stored labels dropped, and their summary."""
     labelled = label_contexts(
-        contexts.drop(LABELLED, strict=False), products.select('emaProductNumber', 'inn'), reads, typed
+        contexts.drop(*LABELLED, *PART_B_LABELLED, strict=False),
+        products.select('emaProductNumber', 'inn'),
+        reads,
+        typed,
     )
     return labelled, summary_frame(labelled, reads)
 
