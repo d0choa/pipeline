@@ -2,18 +2,22 @@
 
 Each downloaded product's PDF is cut into page units, and every unit is extracted ``runs`` times through the record
 store, so a rerun computes only what the store lacks. The extractions become grounded contexts, dropped contexts and
-a per-product summary; of its ``product`` and ``combination`` rows, those the runs disagree on and a sample of the
-rest are judged. The snapshot is five write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``,
-``contexts``, ``rejected`` (the summary rows the judge answered ``no`` to) and, last, ``summary``, so a published
-summary means a complete snapshot.
+a per-product summary, labelled with each product's main regimen, read from its 4.8 and, for a medicine indicated
+only in combination, from its 4.1; of its ``product`` and ``combination`` rows, those the runs disagree on and a
+sample of the rest are judged. The snapshot is five write-once tables beneath ``<destination>/<tag>/``:
+``products``, ``dropped``, ``contexts``, ``rejected`` (the summary rows the judge answered ``no`` to) and, last,
+``summary``, so a published summary means a complete snapshot.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
@@ -31,12 +35,13 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     needs_retry,
     record_text,
 )
+from pts.transformers.clinical_mira.side_effects.indications import merge_indications, read_indications
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
-from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units
+from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units, pdf_indication
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
@@ -50,6 +55,23 @@ DEFAULT_FILTER = 'attribution = product'
 JUDGED_ATTRIBUTIONS = ('product', 'combination')
 """The attributions the judge's question fits; rows of the others keep a null verdict and stay in the summary."""
 JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
+PDF_SCHEMA = {'emaProductNumber': pl.String, 'pdfSha256': pl.String, 'downloadedAt': pl.Datetime('us', 'UTC')}
+"""The version of the PDF a product was read from: ``pdfSha256``, the hex SHA-256 of its bytes, and ``downloadedAt``,
+    the storage's modification time (for GCS, otter's ``stat().mtime`` is the blob's ``updated``, its creation time
+    for a PDF pis writes once; a later metadata patch moves it), null when the storage gives none."""
+
+
+@dataclass
+class ProductRead:
+    """What the step reads from one product's PDF: its page units, its section 4.1 and the version of its bytes."""
+
+    units: list[Unit]
+    indication: str | None
+    """The text of its section 4.1 (:py:func:`.units.pdf_indication`), None when there is none."""
+    pdf_sha256: str
+    """The hex SHA-256 of the bytes read."""
+    downloaded_at: datetime | None
+    """The storage's modification time, in UTC (see ``PDF_SCHEMA``), None when it gives none."""
 
 
 class SideEffectsEmaSettings(BaseModel):
@@ -122,28 +144,39 @@ def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     )
 
 
-def _read_product(number: str, uri: str, config: Config) -> list[Unit] | str:
-    """The page units of one product's PDF, or the error that kept it from being read or cut."""
+def _read_product(number: str, uri: str, config: Config) -> ProductRead | str:
+    """What the step reads from one product's PDF, or the error that kept it from being read or cut."""
     try:
-        content, _ = StorageHandle(uri, config=config).read()
-        return build_units(content, number)
+        handle = StorageHandle(uri, config=config)
+        content, _ = handle.read()
+        mtime = handle.stat().mtime
+        return ProductRead(
+            units=build_units(content, number),
+            indication=pdf_indication(content),
+            pdf_sha256=hashlib.sha256(content).hexdigest(),
+            downloaded_at=None if mtime is None else datetime.fromtimestamp(mtime, tz=UTC),
+        )
     except Exception as e:
         logger.error(f'{number}: could not cut {uri} into units: {e}')
         return f'{type(e).__name__}: {e}'
 
 
-def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tuple[list[Unit], dict[str, str]]:
-    """The page units of every product, and the error of each product whose PDF could not be read or cut.
+def _product_units(
+    manifest: pl.DataFrame, pdf_dir: str, config: Config
+) -> tuple[list[Unit], dict[str, str], dict[str, ProductRead]]:
+    """The page units of every product, the error of each unreadable PDF and the read of every other one.
 
-    One product a task over a process pool of the machine's cores; results are gathered in manifest order.
+    The errors and reads are keyed by product. One product a task over a process pool of the machine's cores; results
+    are gathered in manifest order.
     """
     rows = manifest.select('emaProductNumber', 'pdfPath').rows()
     if not rows:
-        return [], {}
+        return [], {}, {}
     numbers = [number for number, _ in rows]
     uris = [f'{pdf_dir.rstrip("/")}/{pdf_path.rpartition("/")[2]}' for _, pdf_path in rows]
     units: list[Unit] = []
     errors: dict[str, str] = {}
+    reads: dict[str, ProductRead] = {}
     # spawn, not fork: polars' thread pool does not survive a fork
     with ProcessPoolExecutor(
         max_workers=min(os.cpu_count() or 1, len(rows)), mp_context=multiprocessing.get_context('spawn')
@@ -153,8 +186,27 @@ def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tupl
                 logger.error(f'{number}: {result}')
                 errors[number] = result
             else:
-                units += result
-    return units, errors
+                units += result.units
+                reads[number] = result
+    return units, errors, reads
+
+
+def _pdf_versions(reads: dict[str, ProductRead]) -> pl.DataFrame:
+    """Per product read, the version of its PDF (``PDF_SCHEMA``)."""
+    return pl.DataFrame(
+        [(number, read.pdf_sha256, read.downloaded_at) for number, read in reads.items()],
+        schema=PDF_SCHEMA,
+        orient='row',
+    )
+
+
+def _with_pdf_versions(summary: pl.DataFrame, versions: pl.DataFrame) -> pl.DataFrame:
+    """The summary with its product's ``pdfSha256`` and ``downloadedAt`` after ``documentDate``."""
+    columns = summary.columns
+    at = columns.index('documentDate') + 1
+    return summary.join(versions, on='emaProductNumber', how='left', maintain_order='left').select(
+        *columns[:at], 'pdfSha256', 'downloadedAt', *columns[at:]
+    )
 
 
 def _missing(texts: set[str], store_uri: str, revision: str, config: Config) -> int:
@@ -318,9 +370,15 @@ def _retry_capped(
 
 
 def _products(
-    manifest: pl.DataFrame, units: list[Unit], extractions: pl.DataFrame, pdf_errors: dict[str, str]
+    manifest: pl.DataFrame,
+    units: list[Unit],
+    extractions: pl.DataFrame,
+    pdf_errors: dict[str, str],
+    versions: pl.DataFrame,
 ) -> pl.DataFrame:
-    """The manifest rows with their number of units, ``status``, the error of a failed product and its substances.
+    """The manifest rows with their units, ``status``, error, substances and PDF version.
+
+    The error is a failed product's; the PDF version (``PDF_SCHEMA``) is null when the PDF was not read.
 
     ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
     has no output in some run; ``no_section``: no 4.8 was found.
@@ -369,6 +427,7 @@ def _products(
             )
         )
         .with_columns(combinationProduct=pl.col('activeSubstances').list.len() > 1)
+        .join(versions, on='emaProductNumber', how='left', maintain_order='left')
     )
 
 
@@ -412,7 +471,8 @@ def stage_side_effects(
     if settings.max_products is not None:
         downloaded = downloaded.head(settings.max_products)
         manifest = downloaded
-    units, pdf_errors = _product_units(downloaded, source['pdf_dir'], config)
+    units, pdf_errors, reads = _product_units(downloaded, source['pdf_dir'], config)
+    versions = _pdf_versions(reads)
     logger.info(
         f'{manifest.height} products, {downloaded.height} downloaded, {len(units)} units, '
         f'{len(pdf_errors)} PDFs unreadable'
@@ -455,13 +515,22 @@ def stage_side_effects(
         config=config,
         client=client,
     )
+    indications = read_indications(
+        {number: read.indication for number, read in reads.items()},
+        manifest,
+        store_uri=settings.store_uri,
+        snapshot=settings.snapshot,
+        config=config,
+        client=client,
+    )
+    product_regimens = merge_indications(regimens, indications)
     typed = type_regimens(
         contexts, manifest, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=client
     )
-    contexts = label_contexts(contexts, manifest, regimens, typed)
+    contexts = label_contexts(contexts, manifest, product_regimens, typed)
     summary = summary_frame(
         contexts,
-        manifest.join(regimens, on='emaProductNumber', how='left', maintain_order='left'),
+        manifest.join(product_regimens, on='emaProductNumber', how='left', maintain_order='left'),
         settings.confidence_model,
     )
 
@@ -503,10 +572,11 @@ def stage_side_effects(
         how='left',
         maintain_order='left',
     ).drop('eventKey')
+    summary = _with_pdf_versions(summary, versions)
     rejected = summary.filter(pl.col('judgeVerdict') == 'no')
     summary = summary.filter(pl.col('judgeVerdict').is_null() | (pl.col('judgeVerdict') != 'no'))
-    products = _products(manifest, units, extractions, pdf_errors).join(
-        regimens, on='emaProductNumber', how='left', maintain_order='left'
+    products = _products(manifest, units, extractions, pdf_errors, versions).join(
+        product_regimens, on='emaProductNumber', how='left', maintain_order='left'
     )
 
     statuses = products['status'].value_counts()
@@ -524,6 +594,10 @@ def stage_side_effects(
         'halved': halved,
         'regimen_reads': regimens.height,
         'regimen_types': typed.height,
+        'indication_reads': indications.height,
+        'widened': int(contexts['quoteWidened'].fill_null(value=False).sum()),
+        'widened_rows': int(summary['quoteWidened'].fill_null(value=False).sum()),
+        'variant_merges': int((contexts['variantKey'] != contexts['eventKey']).fill_null(value=False).sum()),
         'by_attribution': {a: int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()},
     }
     judge_counts = {
