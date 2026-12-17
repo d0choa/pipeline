@@ -53,6 +53,8 @@ the same summary code, so these fixes carry over.
 
 - Anything the extraction loses: these are Part C.
 - No new extraction prompt.
+- Ines's headline rule (only combination excluded) waits for Part C. Without the treatment carried to every row,
+  a combination table's unstated rows would vote, and looser rules leaked 4 in 40 in Part A.
 - No MedDRA in outputs.
 
 ## How it runs

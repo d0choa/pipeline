@@ -37,6 +37,26 @@ image, so plan C asks the model for it.
 3. **Prompt v8** with rules for these fields, and with the v7 rules kept. Two v7 rules change:
    - "A table continued from the previous page" now also takes the caption and the table number.
    - The joined-term rule keeps the split and records `term_as_written` (D44).
+
+   From Ines's review (2026-12-17), checked on the Part A snapshot:
+   - **`treatment_description` records the drug alone too.** Of the table contexts, 83% (161,072) carry no
+     treatment, and only 5,473 say "alone". Capecitabine Accord has 331 unstated contexts and 7 "capecitabine
+     monotherapy", although its Table 5 caption says monotherapy.
+     - The cause: the v7 field description and examples name only placebo or comparator, combination and pooled.
+     - The fix: v8 says the field also records the drug given alone. It is taken from the table caption, the column
+       header, the section heading or the sentence that introduces the table or list. It applies to every row of
+       that table on every page, including continued pages.
+     - Examples, from the labels: "capecitabine monotherapy" (Capecitabine Accord Table 5), "SPRYCEL used as
+       single-agent therapy" (Sprycel, the sentence introducing Table 5), "lenalidomide maintenance therapy"
+       (Revlimid Table 1), "Atezolizumab monotherapy" (Tecentriq Table 3 column header), "Nivolumab monotherapy"
+       (Opdivo Table 18).
+     - Akynzeo's "palonosetron alone" is one component of a fixed combination, not the product alone. It stays a
+       `component` example (typed so correctly today), never a drug-alone one.
+   - **`source` is carried over the same way.** 53% of table contexts (103,590) have `unspecified`. A caption, heading
+     or introducing sentence that says post-marketing or clinical trial applies to every row of that table on every
+     page.
+   - `table_caption` covers the caption, or else the sentence or heading that introduces the table. Code carries both
+     the treatment and the source along `table_number`, for pages where the model did not.
    - **Conditions written into the term** move to the fields that exist for them; there is no new field.
      - A patient group goes in `patient_population`: Wegovy "Hypoglycaemia in patients with type 2 diabetes".
      - A co-medication goes in `treatment_description`: Rybelsus "Hypoglycaemia when used with insulin or
@@ -51,7 +71,14 @@ image, so plan C asks the model for it.
      - Sentences about adverse events that are not adverse reactions give no row (Rybelsus retinopathy AEs 4.2%).
      - Members of a "Grade ≥ 3 of" list keep the grade as their severity (Keytruda severe skin reactions).
 4. **Summary, using the new fields.**
-   - The D46 block becomes `(smpcId, table_number)`. A context outside any table stays in its page block.
+   - **The headline counts every context that is not combination (Ines, 2026-12-17).**
+     - Unstated, alone and main-regimen contexts vote; combination, sequence, comparator and component contexts do
+       not.
+     - This replaces D46's block rule, and is safe only once treatment and source are carried to every row: today a
+       combination table's rows are mostly `unstated` at row level, which is why looser rules leaked 4 in 40 in Part A.
+     - As a safety net, an unstated context in a table whose typed rows are all combination follows the table, and
+       the block is `(smpcId, table_number)`.
+     - It is gated by the leak sample.
    - The caption, the column header and each resolved footnote text are typed with the existing regimen typing
      (`regimens.type_regimen`, with Haiku where the rules are undecided). Precedence: footnote, then column, then
      caption, then the context's own `treatment_description`.
@@ -91,7 +118,11 @@ Run on a sample of about 130 products, with the same pipeline, seeds and checks 
 reading.
 
 **Sample gates** (against the Part A snapshot on the same products):
-- The fill rates: `table_number` on at least 95% of table contexts, and a caption on at least 90% of numbered tables.
+- The fill rates:
+  - `table_number` on at least 95% of table contexts, and a caption or introducing sentence on at least 90% of
+    numbered tables;
+  - table contexts with an unstated treatment fall from 83%, and with an unspecified source from 53%;
+  - the six example labels read right by a reader.
 - At least 90% of footnote marks resolve.
 - On the 1,700-row set, restricted to sample products, the headline is recovered on at least 80%, with a leak
   sample of at most 2 in 40.
