@@ -142,8 +142,30 @@ def _segments(text: str) -> list[str]:
 
 
 def _sentences(text: str) -> list[str]:
-    """The sentences of the text with its line breaks joined by a space."""
-    return [part.strip() for part in re.split(SENTENCE_END, ' '.join(text.splitlines())) if part.strip()]
+    """The sentences of the text, each within a run of lines that continue one another.
+
+    A line continues into the next when it ends in a lowercase letter or ``,`` (joined by a space) or ``-`` (joined
+    as is) and is at least half as long as the text's longest line. So table rows, which end in a cell, and headings
+    and term cells, which are short, are never part of a sentence of other lines.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    width = max(map(len, lines), default=0)
+    runs, run = [], ''
+    for line in lines:
+        run = f'{run}{line}' if run.endswith('-') or not run else f'{run} {line}'
+        if not (re.search(r'[a-z,-]$', line) and 2 * len(line) >= width):
+            runs.append(run)
+            run = ''
+    runs.append(run)
+    return [part.strip() for r in runs for part in re.split(SENTENCE_END, r) if part.strip()]
+
+
+def _holds(quote: str, candidate: str) -> bool:
+    """Whether the candidate contains the quote, as one run of text or word for word."""
+    norm_quote, norm_candidate = normalise(quote), normalise(candidate)
+    return _squash(norm_quote) in _squash(norm_candidate) or set(re.findall(r'\w+', norm_quote)) <= set(
+        re.findall(r'\w+', norm_candidate)
+    )
 
 
 def _candidates(text: str) -> list[str]:
@@ -235,9 +257,10 @@ def widen_quote(
     """Widen a quote that does not name its event to the table row or sentence around it that does.
 
     Searches ``page_text``, then ``alt_text``, then ``context_text``, each only when the quote is on it. On each, the
-    candidates holding the quote are its lines cut at sentence ends (a table row stays whole), then its sentences
-    (see :py:func:`_sentences`). The first candidate of at most ``MAX_PAGE_QUOTE`` characters that :py:func:`ground`
-    accepts wins; two lines or two sentences are never joined.
+    candidates are its lines cut at sentence ends (a table row stays whole), then its sentences (see
+    :py:func:`_sentences`), each only when it holds the quote (see :py:func:`_holds`). The first candidate of at most
+    ``MAX_PAGE_QUOTE`` characters that :py:func:`ground` accepts wins; two table rows or two sentences are never
+    joined. A line part that does not end a sentence gives way to its sentence, when that ends in ``.`` or ``;``.
 
     Returns:
         The widened passage and whether it came from ``context_text``, or None when no candidate names the event.
@@ -246,8 +269,20 @@ def widen_quote(
     for text in (page_text, alt_text, context_text):
         if not text or not _on_page(norm_quote, normalise(text)):
             continue
-        holding = (c for c in (*_segments(text), *_sentences(text)) if _on_page(norm_quote, normalise(c)))
+        sentences = _sentences(text)
+        holding = (c for c in (*_segments(text), *sentences) if _holds(quote, c))
         found = next(_grounded_candidates(event, holding, page_text, alt_text, context_text, term_canonical), None)
         if found:
-            return found
+            return _bounded_sentence(found, sentences) or found
+    return None
+
+
+def _bounded_sentence(found: tuple[str, bool], sentences: list[str]) -> tuple[str, bool] | None:
+    """The sentence ending in ``.`` or ``;`` around a found line part that does not end one, within the length cap."""
+    passage, context_only = found
+    if re.search(r'[.;]$', passage):
+        return None
+    sentence = next((s for s in sentences if _holds(passage, s)), None)
+    if sentence and sentence != passage and re.search(r'[.;]$', sentence) and len(sentence) <= MAX_PAGE_QUOTE:
+        return sentence, context_only
     return None

@@ -313,3 +313,34 @@ def test_widen_respects_max_length():
     page = f'Pneumonitis occurred in 324 (4.2%) patients, including Grade 2, 3, 4 or 5 cases in {cases}, respectively.'
     assert '\n' not in page and len(page) > 600
     assert widen_quote('Pneumonitis', '19 (0.2%) and 9 (0.1%) patients', page) is None
+
+
+def test_widen_refuses_a_row_without_the_quote():
+    assert widen_quote('Fatigue', '1 (0.1)', IBRANCE_TABLE) is None
+
+
+def test_widen_never_joins_table_rows():
+    assert widen_quote('Fatigue', '14 (1.6)', IBRANCE_TABLE) is None
+    assert widen_quote('Pyrexia', '118 (13.5)', IBRANCE_TABLE) is None
+
+
+def test_widen_prefers_the_sentence_to_a_line_cut_mid_sentence():
+    page = (
+        'Immune-mediated colitis\n'
+        'Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), 82 (1.1%) and\n'
+        '6 (0.1%) patients, respectively, receiving pembrolizumab. The median time to onset of colitis was\n'
+        '4.3 months (range: 2 days to 24.3 months).'
+    )
+    sentence = (
+        'Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), 82 (1.1%) and '
+        '6 (0.1%) patients, respectively, receiving pembrolizumab.'
+    )
+    assert widen_quote('Colitis', 'including Grade 2, 3 or 4 cases in 49 (0.6%)', page) == (sentence, False)
+
+
+def test_widen_joins_a_hyphenated_line_without_a_space():
+    page = 'In patients with cHL, the incidence of pneumonitis (all Grades) was 5.2% for immune-\nmediated cases.'
+    assert widen_quote('Pneumonitis', 'was 5.2% for immune-mediated cases', page) == (
+        'In patients with cHL, the incidence of pneumonitis (all Grades) was 5.2% for immune-mediated cases.',
+        False,
+    )
