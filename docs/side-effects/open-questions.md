@@ -17,8 +17,17 @@ Move a question to `decision-log.md` once it is answered.
 ## From the research phase (see the report)
 
 - Ines: timing for the ~30 gold labels (D13), and whether she checks some of the 20 sample products (to discuss week of 2026-12-14).
-- FDA scope: NDA/BLA original packagers only, or also ANDA where no NDA/BLA label exists?
-- FDA frequencies as per-arm numbers, or reduced to EU categories?
+- FDA scope: NDA/BLA original packagers only, or also ANDA where no NDA/BLA label exists? (FDA design, questions 2
+  and 7.)
+- FDA frequencies as per-arm numbers, or reduced to EU categories? (FDA design, question 5.)
 - Billing path: `AnthropicGoogleCloud` (Anthropic list prices) assumed, not Vertex batch prediction.
+
+## FDA extraction (design draft, 2026-12-17)
+
+- `design/2026-12-17-fda-extraction-design.md` (draft, not approved; evidence in
+  `research/2026-12-17-fda-scoping.md`) ends with twelve questions for David, most important first: DailyMed SPL XML
+  instead of openFDA as the text source (amends D7, D28), which labels (one per application vs every label), Adverse
+  Reactions only in phase 1, order relative to Part C, frequencies, CBER products, ANDA scope, exclusions,
+  discontinued products, evaluation, budget, and one FDA label intake shared with the indications work.
 
 Answered: MedDRA in evaluation (D11), gold (D13), HP via EFO (D27), FDA boxed warning (D28), SIDEKICK (D29).
