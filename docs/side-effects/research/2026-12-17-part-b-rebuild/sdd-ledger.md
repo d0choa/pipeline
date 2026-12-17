@@ -487,3 +487,56 @@ The recovered count does not move: Ibrance's drops were already all recovered.
   - The store holds 50 capped first attempts at revision `efc671f…`. This is the only one without both halves `ok`.
   - In Part A, run 1 was not replaced. Tecvayli's 241 page-18 contexts come from runs 2 and 3 (agreement 2/3), and
     its `products` row reads `failed` / `max_tokens`.
+
+## Task 11: full rebuild (after the capped-half fix)
+
+**The fix, `a5c37736`:** `_pending` counts a capped unit-run as done when both its halves are stored, each `ok` or
+itself stopped at `max_tokens`. `_retry_capped`'s half count does the same. `run_records` never sends a `max_tokens`
+record again (`final_errors`), so Tecvayli p18 run 1 keeps its error, as in Part A.
+
+**Image:** `pts@v27.3.0rc10.dev16.se-plan-b.2557664`.
+- The version and the relock are one commit, `25576644`. Tag workflow run 50122948996 succeeded.
+- Both DAG configs are pinned in `4d9fb25c`.
+
+**Run:**
+- `side_effects_staging` with pts tasks only, run id `manual__2026-12-17T18:20:29.757805+00:00`, 18:20 to 19:37 UTC
+  (76 min). Every task succeeded.
+- VM `up-pts-side-effects-ema-f6222` ran on dev16…2557664 and was deleted. The config showed max_compute 0 and
+  max_judge 550.
+
+**Snapshot:** `efc671f659fa-pffc5462b`, published at `gs://side_effects_staging/ema/2026-12-10/side_effects/`.
+
+**Counts** (run log `side effects staged`):
+
+| What | Count |
+|---|---|
+| Products: extracted / failed | 1536 / 7 (5 download failed, 1 skipped URL, Tecvayli `max_tokens`) |
+| Units | 7407, `to_compute` 0, no extraction; 41 capped unit-runs replaced by their halves |
+| Indication reads | 1523, 1424 new (the sample's 99 stored). 3 end in `max_tokens` after retries, and 128 read as combination only |
+| Main-regimen reads | 1025 (17 new) |
+| Regimen types | 7789 distinct, 177 new |
+| Widened contexts | 7225, giving 164 rows with `quoteWidened` |
+| Variant merges | 2186 |
+| Contexts / dropped / rejected | 309,506 / 15,869 / 240 |
+| Judge | 550 new requests (the cap). 4646 selected rows judged, 14,500 left unjudged by max_judge; 4406 summary rows carry a verdict |
+
+**Summary: 114,047 rows.**
+
+| Attribution | Rows |
+|---|---|
+| product | 109,505 |
+| combination | 2,924 |
+| other_product | 784 |
+| class | 553 |
+| component | 281 |
+
+**Columns:**
+- `pdfSha256` and `downloadedAt` are null only on the 6 products not downloaded.
+- Entries: 146,895, with `study` set on 463 and `outvoted` true on 1,105.
+
+**Cost:** **$3.535**. Sonnet: 550 requests, $3.487. Haiku: 1,637 requests, $0.048.
+- In the window, `msgbatch_01Gufu76A4JSNArCWGm7vonr` (15 Haiku, openFDA ids, $0.094) is not this run's and is left
+  out.
+- **Plan B total: $3.808** ($0.273 + $3.535), under $6.
+
+**Local copy:** `/tmp/claude-1017/s/793619994082/scratchpad/partB-snap/`.
