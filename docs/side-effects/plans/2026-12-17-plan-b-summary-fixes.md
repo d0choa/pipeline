@@ -2,11 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Rebuild the side-effects summary from the stored extractions with four fixes:
+**Goal:** Rebuild the side-effects summary from the stored extractions with these fixes:
 - quotes widened to their sentence or table row;
 - the Part A readers' voting rules;
 - an indication read of section 4.1;
-- version fields for each PDF.
+- version fields for each PDF;
+- rate entries merged across wording variants of population and treatment, and marked when outvoted;
+- term variants within a label folded into one row.
 
 Then rescore against Part A and re-read 5 labels.
 
@@ -18,6 +20,10 @@ Then rescore against Part A and re-read 5 labels.
 - **The 4.1 read** follows the main-regimen read: one Haiku batch per product, cached in the record store. A new
   module, `side_effects/indications.py`, holds it, and its answers add to the product's `studiedWith`.
 - **Version fields:** pts computes `pdfSha256` and `downloadedAt` while it reads each PDF.
+- **Entries** merge on keys normalised in `terms.py` (`population_key`, `treatment_key`), and each entry carries the
+  study its quote names and an `outvoted` flag.
+- **Term variants** fold within one product in a new module, `side_effects/variants.py`. It gives each context a
+  `variantKey`, and the summary keys its rows on that.
 - **The rebuild** is one staging DAG run with `logic_version` 8 → 9 and no extraction computed.
 
 **Tech Stack:** as plan A (Python 3.13, polars, pdfplumber, pypdfium2, Otter, Airflow 3, `anthropic[google-cloud]`).
@@ -37,16 +43,17 @@ tags and the gates.
   - No MedDRA in any output.
   - Bucket `gs://side_effects_staging`.
   - `--frozen` on every uv command.
-- **Budget for the whole plan: $5 of Claude.**
+- **Budget for the whole plan: $6 of Claude.**
   - The 4.1 read is Haiku, about 1,550 requests, under $1.
-  - The rest is the judge, at about $0.0075 a row: `max_judge` 40 on the sample run and 400 on the full run.
-  - Stop and ask David before anything that would pass $5.
+  - The rest is the judge, at about $0.0075 a row: `max_judge` 40 on the sample run and 550 on the full run. Merged
+    entries and folded terms change the record text of more rows, so more rows lack a stored verdict.
+  - Stop and ask David before anything that would pass $6.
   - Readers run as Claude Code subagents in herdr and are not part of this budget.
 - **No extraction is computed.** `EXTRACT_PROMPT` (`extract_v7`), `EXTRACT_MAX_TOKENS`, `EXTRACT_EFFORT` and
   `UNIT_RENDER_VERSION` do not change. Units do not change.
   - Both DAG runs set `max_compute: 0` for `side_effects_ema`, so any extraction aborts the run.
   - Restore the standing `max_compute` 38000 and `max_judge` 2000 in the final task.
-- **Snapshots are write-once.** A compute change bumps `logic_version` 8 → 9, once, in Task 6. That means
+- **Snapshots are write-once.** A compute change bumps `logic_version` 8 → 9, once, in Task 8. That means
   `staged_outputs.SIDE_EFFECTS_EMA.logic_version`, its pinned test in `pts/tests/clinical_mira/test_staged_outputs.py`
   and `test_logic_version_is_8` in `test_side_effects_ema.py`.
 - **Prompt digests are pinned by `test_regimen_and_judge_prompts_are_pinned`.**
@@ -57,7 +64,9 @@ tags and the gates.
   (D40) stay as they are. The headline never comes from a severity-restricted rate (D41).
 - **Never infer from other labels.** A rule reads only the label's own text, as in plan A.
 - **Test data:** terms and wordings from the run's own labels (Keytruda, Ibrance, Kalydeco, Kaftrio, Rybelsus,
-  Afstyla, Myocet). No invented medical terms.
+  Afstyla, Myocet, Thalidomide BMS). No invented medical terms.
+- **Term variants fold within one product only.** Cross-label synonyms stay in plan 3. A fold never joins two
+  different tests or a count with a diagnosis (plan A's rule for `event_key`).
 - **Compute:**
   - The devbox does orchestration and light analysis of the local snapshot only. It may run the summary rebuild from
     stored contexts, and it may read the PDFs of the named products.
@@ -85,8 +94,9 @@ tags and the gates.
    substance is ivacaftor stays a partner (Task 3: `test_abbreviation_only_of_own_substances`).
 4. **A PDF with no 4.1, or a 4.1 heading the text only cites** ("see section 4.1"). No request is sent and the columns
    stay null (Task 5: `test_indication_heading_only_at_line_start`, `test_no_indication_sends_nothing`).
-5. **A storage backend with no object time.** `downloadedAt` is null and nothing raises (Task 6:
-   `test_downloaded_at_null_without_mtime`).
+5. **A generic laboratory form on a label with both specific tests.** "Aminotransferase increased" on Kalydeco,
+   which also has ALT and AST rows, must not fold into either of them (Task 7:
+   `test_generic_form_with_two_specific_tests_stays_apart`).
 
 ---
 
@@ -201,6 +211,7 @@ tags and the gates.
     `regimens.py`. It returns sorted, unique names:
     - A token of 2–4 letters that abbreviates one of `substances` becomes that substance. An abbreviation starts with
       the substance's first letter and has its letters in order in the name: IVA is ivacaftor, ELX is elexacaftor.
+    - `abbreviates(token: str, substance: str) -> bool` makes this test, and Task 6 uses it too.
     - A class word of `PARTNER_CLASSES` becomes the members it shares with `main`, or stays as it is when it shares
       none.
     - Any other partner is unchanged.
@@ -337,7 +348,116 @@ tags and the gates.
 - [ ] **Step 3: Write `indication.txt`** and implement.
 - [ ] **Step 4: Run the tests; they pass. Commit** `pts: side effects read section 4.1 for the indicated regimen`.
 
-### Task 6: Wire into the step, version fields, logic_version 9
+### Task 6: Normalise rate entries and mark outvoted ones
+
+**Files:**
+- Modify: `pts/src/pts/transformers/clinical_mira/side_effects/terms.py`, `side_effects/labels.py`
+  (`label_contexts`), `side_effects/layers.py` (`_POPULATION_ENTRY`, `_population_entries`)
+- Test: `test_terms.py`, `test_layers.py`
+
+**Interfaces:**
+- Consumes: `abbreviates` (Task 3), `_population_entries` as Task 4 left it.
+- Produces:
+  - In `terms.py`:
+    - `population_key(text: str | None) -> str`: `label_key` after `(n=…)` is removed (pattern
+      `\(\s*n\s*=\s*[\d.,\s]+\)`, any case).
+    - `treatment_key(text: str | None, substances: list[str]) -> str`: the same, and it also drops every word that
+      is one of `substances` or `abbreviates` one. `label_key` already folds "X-treated patients" into "X". So
+      "pembrolizumab in combination with axitinib or lenvatinib" and "In combination with axitinib or lenvatinib"
+      share a key.
+    - `study_of(quote: str | None) -> str | None`: the study id the quote names, from
+      `(?i)\b(?:study|trial)\s+([A-Z]{0,8}-?\d[\w-]*)`, upper-cased, else None.
+  - `label_contexts` sets `populationKey` and `treatmentKey` with these two functions, and adds a `study` column.
+  - `_POPULATION_ENTRY` gains `study: String` and `outvoted: Boolean`. `outvoted` is true for the entries of
+    contexts that lost their page vote (`~won`). The entry key gains `study`.
+  - An `unstated` entry folds into an `alone` entry that has the same:
+    - product and event;
+    - `populationKey` and `study`;
+    - `severityScope`, `attribution`, `isSubset`, `outvoted` and dose;
+    - `frequencyPercent` and band.
+
+    The `alone` entry keeps the larger agreement. Other `unstated` entries stay.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_population_key_strips_n`: Thalidomide "MPT (n = 124)" and "MPT" share a key, and so do Keytruda
+    "(n=909)" variants.
+  - `test_treatment_key_drops_own_drug_name`: the Keytruda pair above shares a key; "with axitinib" and
+    "with lenvatinib" do not.
+  - `test_treatment_key_drops_own_abbreviations`: Kaftrio "IVA/TEZ/ELX-treated patients" and "IVA/TEZ/ELX" share a
+    key.
+  - `test_study_of`: "in study 445-102" gives `445-102`, and a quote without a study gives None.
+  - `test_kalydeco_males_two_studies_stay_apart`: rash "males" 32.4% quoting study 445-111 and "males" 5.8%
+    quoting study 445-102 give two entries, each with its study.
+  - `test_unstated_entry_folds_into_alone_same_rate`: Kaftrio rash females 16.3% `alone` and `unstated` give one
+    entry.
+  - `test_unstated_entry_with_other_rate_kept`.
+  - `test_outvoted_entry_flagged`: an entry from a context that lost its page vote has `outvoted` true, and the
+    others have false.
+  - `test_merging_loses_no_rate`: on a Kalydeco rash fixture of 8 contexts, the set of
+    `(frequencyPercent, frequencyCategory, severityScope)` over the row's entries is the same before and after, and
+    there are fewer entries.
+- [ ] **Step 2: Run them; they fail.**
+- [ ] **Step 3: Implement.** Update the `_population_entries` and `label_contexts` docstrings.
+- [ ] **Step 4: Run the side-effects suite; it passes. Commit**
+  `pts: side effects merge rate entries across population and treatment wordings, keep the study, flag outvoted entries`.
+
+### Task 7: Fold term variants within a label
+
+**Files:**
+- Create: `pts/src/pts/transformers/clinical_mira/side_effects/variants.py`
+- Modify: `side_effects/labels.py` (`label_contexts` calls it), `side_effects/layers.py` (`_voted_pages` keys on
+  `variantKey`; `summary_frame` picks the display term)
+- Test: `pts/tests/clinical_mira/side_effects/test_variants.py`, `test_layers.py`
+
+**Interfaces:**
+- Consumes: `event_key`.
+- Produces, in `variants.py`:
+  - `GENERIC_LAB_FORMS: frozenset[str]`: event keys of the generic transaminase forms ("Aminotransferase
+    increased", "Transaminase elevations", "Hepatic enzyme increased", as `event_key` gives them).
+  - `SPECIFIC_LAB_FORMS: frozenset[str]`: the event keys of "ALT increased" and "AST increased".
+  - `PREFIXES = ('immune-mediated', 'immune mediated', 'severe', 'serious')`.
+  - `variant_keys(contexts: pl.DataFrame) -> pl.DataFrame`. It adds `variantKey` to each context, computed within its
+    product only, from the event keys of that product's contexts. The rules, in order:
+    1. A generic lab form takes the product's one specific form when it has exactly one of them, else the commonest
+       generic key of the product. Generic forms always fold with each other.
+    2. A term starting with a prefix loses prefixes one at a time. It takes the first remainder whose event key is
+       a row key of the product, without a prefix. When a `severe` or `serious` prefix was stripped on the way, its
+       contexts with `severityScope` `all` take that word as their scope. An `immune-mediated` strip leaves the scope
+       as it is.
+    3. Any other term keeps its event key.
+  - `label_contexts` calls `variant_keys` after setting `severityScope`. `_voted_pages` uses `variantKey` as the
+    `eventKey` when the column is present.
+  - The row's `adverseEvent` is chosen first from contexts whose own event key equals the `variantKey`, so the folded
+    row shows its base term.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_alt_word_order_variants_one_row`: "ALT increased" and "Increased ALT" (a regression check on `event_key`).
+  - `test_aminotransferase_folds_into_the_only_specific_test`: a product with "ALT increased" and "Aminotransferase
+    increased" gives one row, "ALT increased".
+  - `test_generic_form_with_two_specific_tests_stays_apart` (Review Focus 5): Kalydeco has ALT increased, AST
+    increased, "Aminotransferase increased" and "Transaminase elevations". That gives three rows, and the two generic
+    forms are one row.
+  - `test_keytruda_immune_mediated_severe_skin_reactions_folds`: it folds into the "severe skin reactions" row with
+    scope unchanged.
+  - `test_keytruda_severe_infusion_reaction_is_a_scoped_entry`: "severe infusion-related reactions" folds into
+    "infusion-related reaction". Its entry has `severityScope` `severe`, and the headline comes from the all-grades
+    contexts only.
+  - `test_prefix_kept_without_base_row`: Thalidomide "Severe cutaneous reactions", with no "cutaneous reactions" row,
+    stays its own row.
+  - `test_folds_stay_within_product`: a second product's "Aminotransferase increased" does not fold into the first
+    product's ALT row.
+  - `test_bilirubin_variants_one_row`: Keytruda "bilirubin increased" and "blood bilirubin increased". If
+    `event_key` does not already join them, add the form to `_LAB_VARIANTS`.
+- [ ] **Step 2: Run them; they fail.**
+- [ ] **Step 3: Implement `variants.py`** and the two call sites.
+- [ ] **Step 4: Check on the stored run.** A short script, not committed, folds the stored contexts of
+  `rerun-snap`. It reports the number of merges by rule and lists the 30 largest products by merges, with their
+  pairs. Every merge must be the same concept, or a scoped form of it. Drop a form or prefix that joins anything
+  else.
+- [ ] **Step 5: Run the side-effects suite; it passes. Commit**
+  `pts: side effects fold term variants within a label (lab forms, severe and immune-mediated prefixes)`.
+
+### Task 8: Wire into the step, version fields, logic_version 9
 
 **Files:**
 - Modify: `pts/src/pts/transformers/clinical_mira/side_effects_ema.py` (`_read_product`, `_product_units`,
@@ -345,7 +465,7 @@ tags and the gates.
 - Test: `test_side_effects_ema.py`, `pts/tests/clinical_mira/test_staged_outputs.py`
 
 **Interfaces:**
-- Consumes: `pdf_indication`, `read_indications` and `merge_indications` (Task 5); the Task 1–4 frames.
+- Consumes: `pdf_indication`, `read_indications` and `merge_indications` (Task 5); the Task 1–4, 6 and 7 frames.
 - Produces:
   - `_read_product` returns a `ProductRead` dataclass, or the error string. The dataclass has `units: list[Unit]`,
     `indication: str | None`, `pdf_sha256: str` (hex of the bytes read) and `downloaded_at: datetime | None`
@@ -355,12 +475,15 @@ tags and the gates.
     and `downloadedAt`, joined by product beside `documentUrl` and `documentDate`.
   - The order is `read_main_regimens` → `read_indications` → `merge_indications` → `type_regimens` →
     `label_contexts` → `summary_frame` → judge.
-  - Metadata `counts` gains `indication_reads`, `widened` (contexts) and `widened_rows` (summary).
+  - `contexts` gains `study`, `variantKey` and `isShadowed`. `frequencyByPopulation` entries gain `study` and
+    `outvoted`.
+  - Metadata `counts` gains `indication_reads`, `widened` (contexts), `widened_rows` (summary) and `variant_merges`
+    (contexts whose `variantKey` differs from their event key).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_products_and_summary_carry_pdf_sha256_and_downloaded_at`: the Ultibro fixture. The sha256 of the fixture
     bytes and the file's mtime are on both tables.
-  - `test_downloaded_at_null_without_mtime` (Review Focus 5): `stat` monkeypatched to `mtime=None`.
+  - `test_downloaded_at_null_without_mtime`: `stat` monkeypatched to `mtime=None`; the column is null and nothing raises.
   - `test_indication_read_runs_after_regimen_read`: the order of batch names with the fake client.
   - `test_rerun_pays_nothing`: extend the existing test to the indication batch.
   - `test_logic_version_is_9` (renamed from `_is_8`). In `test_staged_outputs.py`, assert 9 and loop over
@@ -369,21 +492,28 @@ tags and the gates.
 - [ ] **Step 2: Run them; they fail.**
 - [ ] **Step 3: Implement.** Bump `logic_version` to 9.
 - [ ] **Step 4: Run the pts tests and `make lint-pts`; they pass. Commit**
-  `pts: side effects stage the 4.1 read, quote widening and PDF version fields (logic_version 9)`.
+  `pts: side effects stage the 4.1 read, quote widening, entry and term merges, PDF version fields (logic_version 9)`.
 
-### Task 7: Check the rules on the stored run
+### Task 9: Check the rules on the stored run
 
 **Files:**
 - Create: `experiments/side_effects/partB/rebuild_local.py` and `experiments/side_effects/partB/checks.py`. Reuse
   `experiments/side_effects/partA/rebuild_local.py`, importing from it rather than copying.
 
 **Interfaces:**
-- Consumes: `label_contexts`, `summary_frame` and `widen_quote`; the stored snapshot (read-only).
+- Consumes: `label_contexts` (with Tasks 3, 6 and 7), `summary_frame` and `widen_quote`; the stored snapshot
+  (read-only).
 
 - [ ] **Step 1: Rules on the whole stored run.** `rebuild_local.py SNAP OUT --rules-only` relabels the stored
-  contexts (canonical partners, `isShadowed`) and rebuilds the summary; no PDF is read. `checks.py` then prints:
-  - **Rows:** rows by attribution against Part A. Every Part A row must still be a row under some attribution,
-    except rows moved by a rule. List those moves and their counts by rule.
+  contexts (canonical partners, `isShadowed`, entry keys, `variantKey`) and rebuilds the summary; no PDF is read.
+  `checks.py` then prints:
+  - **Rows:** rows by attribution against Part A. Every Part A row must still be a row under some attribution, unless
+    a reader rule moved it or a variant merge folded it into another row of the same product. List the moves by rule,
+    and every merge (product, folded term, target row).
+  - **Entries:** entries per row on the 10 Part A reader labels (Keytruda, Thalidomide BMS, Kyinsu, Onbrez, Afstyla,
+    Ibrance, Kaftrio, Ultibro, Kalydeco, Rybelsus), before and after. Then the no-rate-lost check: every
+    `(frequencyPercent, frequencyCategory, severityScope)` of a Part A entry is in some entry of the row its event
+    maps to. Band changes made by Task 4's scoped-entry rule are listed apart.
   - **Headlines:** gained and lost against Part A, by rule (block split, stated table band, shadowed,
     entries-only). Lost headlines must each have a reason.
   - **The 16 rows** of Part A's headline table, "no eligible own context" (13) and "not primary" (3): each listed
@@ -403,12 +533,12 @@ tags and the gates.
 - [ ] **Step 4: Commit** `chore: side effects Part B local rebuild and checks`. Record the output in the ledger
   `docs/side-effects/research/2026-12-17-part-b-rebuild/sdd-ledger.md`.
 
-### Task 8: Dev image and sample run
+### Task 10: Dev image and sample run
 
 Use the `staging-dag-run` skill, with `dag.partial_subset` for the pts tasks only (memory: `dag.test` skipping).
 
 - [ ] **Step 1: Set the run settings.** For `side_effects_ema_sample` in `pts/config.yaml`: `max_compute: 0`,
-  `max_judge: 40`. For `side_effects_ema`: `max_compute: 0`, `max_judge: 400`.
+  `max_judge: 40`. For `side_effects_ema`: `max_compute: 0`, `max_judge: 550`.
 - [ ] **Step 2: Build the image.** Build a pts dev image: `uv --directory pts version <base>.dev<N>` and `make build`
   in `pts/`. Pin its tag in `orchestration/src/orchestration/dags/config/side_effects_sample.yaml` and
   `side_effects_staging.yaml`. **Commit** `orchestration: side effects pin the Part B dev image`. Push the branch.
@@ -419,20 +549,20 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` for the pts tasks onl
   - at most 40 judge requests.
 - [ ] **Step 4: Check the cost** against the batch report (`batch_cost.py` in the plan A scratchpad). **Stop and ask
   David if the sample cost more than $0.75.** Check that `products` has `pdfSha256`, `downloadedAt` and the
-  indication columns, and that the summary has `quoteWidened`.
+  indication columns, that the summary has `quoteWidened`, and that the entries have `study` and `outvoted`.
 - [ ] **Step 5: Record** the tag, counts and cost in the ledger.
 
-### Task 9: Full rebuild
+### Task 11: Full rebuild
 
 - [ ] **Step 1: Start the run.** Run `side_effects_staging` over the full manifest, pts only, on the image of
-  Task 8. Expect:
+  Task 10. Expect:
   - about 1 h 15 min (Part A's rerun took 1 h 12 min);
   - about 1,450 new indication reads, the sample's 100 being stored;
-  - judge requests capped at 400.
+  - judge requests capped at 550.
 - [ ] **Step 2: Copy the snapshot.** Copy the new snapshot to the scratchpad (`partB-snap/`).
-- [ ] **Step 3: Record** the tag, counts and cost in the ledger. The plan total must stay under $5.
+- [ ] **Step 3: Record** the tag, counts and cost in the ledger. The plan total must stay under $6.
 
-### Task 10: Gates, readers, write-up
+### Task 12: Gates, readers, write-up
 
 **Files:**
 - Create: `docs/side-effects/research/2026-12-17-part-b-rebuild.md` and its folder `2026-12-17-part-b-rebuild/`
@@ -441,7 +571,10 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` for the pts tasks onl
 
 - [ ] **Step 1: Run the gates** against `efc671f659fa-p922902c3`, with `checks.py`, `fullrun/score_onsides.py`,
   `fullrun/score_gold.py` and `sample/evaluate.py`:
-  - **Rows:** no Part A row is lost unless a reader rule moved it, and each move is explained.
+  - **Rows:** no Part A row is lost unless a reader rule moved it or a variant merge folded it into another row of
+    the same product. Each one is explained, and the merges are listed.
+  - **Entries:** entries per row on the 10 reader labels fall, and no rate is lost: every rate of a merged entry is
+    still in one entry.
   - **OnSIDES and gold:** precision no worse than −0.005 and recall no lower, every arm. The baselines are in
     `2026-12-16-part-a-rebuild/scores_*.json`.
   - **Judge:** weighted precision no worse than Part A's 0.979. Report the `widened` stratum on its own.
@@ -456,6 +589,10 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` for the pts tasks onl
   - Kalydeco: dizziness is very common, and the 14 marked rows are `combination`.
   - Rybelsus: the six p9 headlines are back.
   - Afstyla: anaphylaxis is `class`.
+  - Goals 5–7, on the same labels: Kalydeco's rash and transaminase entries merged, with no rate lost and each study
+    apart; Keytruda's "immune-mediated severe skin reactions" and "severe infusion-related reactions" folded as
+    scoped entries; Kalydeco's transaminase wordings as one generic row beside ALT and AST; outvoted entries
+    flagged.
 
   Kalydeco's 15 bandless monotherapy rows and Kyinsu's anaphylactic reaction stay for Part C: they need the
   captions and footnote marks that the extraction loses.
@@ -473,7 +610,8 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` for the pts tasks onl
   Then update the docs:
   - Move the done items out of the backlog, and add what Part B leaves to Part C.
   - Add decisions D49 onward: the widening rule; table and prose blocks apart; stated table band over derived;
-    shadowed unstated contexts; 4.1 adds to `studiedWith`.
+    shadowed unstated contexts; 4.1 adds to `studiedWith`; entry keys, the study and `outvoted`; term variants
+    within a label (the generic lab form rule and the prefixes).
   - Update `progress.md`.
 
   **Commit** `docs: side effects Part B rebuild, scores and readings`.
