@@ -5,6 +5,8 @@ from pts.transformers.clinical_mira.side_effects.schemas import (
     JudgeVerdict,
     SideEffect,
     SideEffectExtraction,
+    SideEffectExtractionV8,
+    extraction_schema,
     load_prompt,
 )
 
@@ -23,7 +25,7 @@ def _objects(node: object) -> list[dict]:
 
 
 def test_schema_is_structured_output_ready():
-    for model in (SideEffectExtraction, JudgeVerdict):
+    for model in (SideEffectExtraction, SideEffectExtractionV8, JudgeVerdict):
         objects = _objects(patch_schema(model.model_json_schema()))
         assert objects
         for obj in objects:
@@ -87,3 +89,46 @@ def test_extract_v4_prompt_tags_roles():
     for phrase in ('"grouping"', '"manifestation"', 'parent_event', '"reaction"', 'system organ class'):
         assert phrase in prompt
     assert 'Do not extract signs or symptoms' not in prompt
+
+
+# Kalydeco (EMEA/H/C/002494) Table 4, as a v7 output gives it
+KALYDECO_V7 = {
+    'adverse_events': [
+        {
+            'adverse_event': 'Influenza',
+            'term_canonical': None,
+            'assertion': 'observed',
+            'role': 'reaction',
+            'parent_event': None,
+            'contexts': [
+                {
+                    'frequency_word': 'common',
+                    'table_location': 'Table 4: Adverse reactions',
+                    'evidence_quote': 'Influenza† common',
+                    'source': 'clinical_trial',
+                }
+            ],
+        }
+    ]
+}
+
+
+def test_v8_parses_v7_shaped_output():
+    parsed = SideEffectExtractionV8.model_validate(KALYDECO_V7)
+
+    assert parsed.footnotes == []
+    assert parsed.scope_statements == []
+    context = parsed.adverse_events[0].contexts[0]
+    assert context.row_marks == []
+    assert (context.table_number, context.table_caption, context.column_header, context.term_as_written) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_extraction_schema_follows_the_prompt():
+    assert extraction_schema('extract_v8') is SideEffectExtractionV8
+    for prompt in ('extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7'):
+        assert extraction_schema(prompt) is SideEffectExtraction

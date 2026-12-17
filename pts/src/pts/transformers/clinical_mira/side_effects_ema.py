@@ -31,7 +31,7 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_MODEL,
     EXTRACT_PROMPT,
     extract_units,
-    merge_halves,
+    merge_parts,
     needs_retry,
     record_text,
 )
@@ -40,7 +40,7 @@ from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge
 from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
-from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, extraction_schema
 from pts.transformers.clinical_mira.side_effects.units import (
     Unit,
     build_units,
@@ -395,7 +395,7 @@ def _retry_capped(
         for unit in capped_units:
             first, second = (outputs[(half.unit_key, run)] for half in half_units(unit))
             if first is not None and second is not None:
-                merged[(unit.unit_key, run)] = merge_halves(first, second)
+                merged[(unit.unit_key, run)] = merge_parts([first, second], extraction_schema(settings.extract_prompt))
     logger.info(f'{len(merged)} of {total} unit runs that stopped at max_tokens replaced by their halves')
     output = [
         merged.get((key, run), old) for key, run, old in extractions.select('unit_key', 'run', 'output').iter_rows()

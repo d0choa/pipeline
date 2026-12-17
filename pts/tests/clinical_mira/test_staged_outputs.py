@@ -646,6 +646,21 @@ def test_side_effects_revision_uses_the_v7_extraction_prompt() -> None:
     assert SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5')[SIDE_EFFECTS_EMA.model] == expected
 
 
+def test_staged_revision_follows_prompt_schema() -> None:
+    from pts.transformers.clinical_mira.side_effects import extract, schemas, units
+
+    expected = extract.side_effects_revision(
+        SIDE_EFFECTS_EMA.model,
+        schemas.load_prompt('extract_v8'),
+        units.UNIT_RENDER_VERSION,
+        extract.EXTRACT_EFFORT,
+        extract.EXTRACT_MAX_TOKENS,
+        schema=schemas.SideEffectExtractionV8,
+    )
+
+    assert SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5', prompt='extract_v8')[SIDE_EFFECTS_EMA.model] == expected
+
+
 def test_side_effects_revisions_and_tag_follow_the_extraction_effort() -> None:
     low = SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5', 'low')[SIDE_EFFECTS_EMA.model]
 

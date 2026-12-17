@@ -18,7 +18,12 @@ from otter.config.model import Config
 
 from pts.transformers.clinical_mira.moa.claude import CONTENT_ERRORS, run_batch_cached
 from pts.transformers.clinical_mira.record_store import ComputeAborted, map_texts, new_run_id
-from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, SideEffectExtraction, load_prompt
+from pts.transformers.clinical_mira.side_effects.schemas import (
+    ExtractPrompt,
+    SideEffectExtraction,
+    extraction_schema,
+    load_prompt,
+)
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
 from pts.transformers.clinical_mira.staged_outputs import schema_digest
 
@@ -40,15 +45,22 @@ PDF_TASK = (
 )
 
 
-def side_effects_revision(model: str, system_prompt: str, render_version: int, effort: str, max_tokens: int) -> str:
+def side_effects_revision(
+    model: str,
+    system_prompt: str,
+    render_version: int,
+    effort: str,
+    max_tokens: int,
+    schema: type[BaseModel] = SideEffectExtraction,
+) -> str:
     """The sha256 hex of what shapes a side-effect extraction.
 
-    The response schema digest, ``system_prompt``, ``model``, ``render_version``, ``effort``, ``max_tokens`` and the
-    PDF task text.
+    The digest of the response ``schema``, ``system_prompt``, ``model``, ``render_version``, ``effort``,
+    ``max_tokens`` and the PDF task text.
     """
     document = json.dumps(
         {
-            'schema': schema_digest(SideEffectExtraction),
+            'schema': schema_digest(schema),
             'prompt': system_prompt,
             'task': PDF_TASK,
             'model': model,
@@ -67,11 +79,25 @@ def record_text(unit: Unit, run: int, attempt: int = 1) -> str:
     return text if attempt == 1 else f'{text}|attempt={attempt}'
 
 
-def merge_halves(first: str, second: str) -> str:
-    """One extraction JSON holding the adverse events of ``first`` followed by those of ``second``."""
-    events = [*SideEffectExtraction.model_validate_json(first).adverse_events]
-    events += SideEffectExtraction.model_validate_json(second).adverse_events
-    return SideEffectExtraction(adverse_events=events).model_dump_json()
+def merge_parts(outputs: list[str], schema: type[BaseModel]) -> str:
+    """One extraction JSON of ``schema`` holding the lists of ``outputs``, in part order.
+
+    The adverse events are concatenated. A footnote repeated with the same marker, text and table number, and a
+    scope statement repeated with the same text and ``applies_to``, as on the page two parts overlap, are kept once.
+    """
+    parts = [schema.model_validate_json(output).model_dump() for output in outputs]
+    merged = {'adverse_events': [event for part in parts for event in part['adverse_events']]}
+    keys = {'footnotes': ('marker', 'text', 'table_number'), 'scope_statements': ('text', 'applies_to')}
+    for field, key in keys.items():
+        if field not in schema.model_fields:
+            continue
+        seen = set()
+        merged[field] = []
+        for item in (item for part in parts for item in part[field]):
+            if (identity := tuple(item[name] for name in key)) not in seen:
+                seen.add(identity)
+                merged[field].append(item)
+    return schema.model_validate(merged).model_dump_json()
 
 
 def needs_retry(output: str | None, *, min_contexts: int = 4, max_unquoted: float = 0.5) -> bool:
@@ -218,19 +244,20 @@ def extract_units(
         prompt: The packaged extraction prompt, part of the records' revision.
 
     Returns:
-        pl.DataFrame: ``unit_key``, ``run``, ``output`` (the JSON of a :py:class:`SideEffectExtraction`, or null)
+        pl.DataFrame: ``unit_key``, ``run``, ``output`` (the JSON of the prompt's :py:func:`extraction_schema`, or null)
         and ``error`` (or null), one row per unit.
 
     Raises:
         ComputeAborted: If there is something to extract, no client is given and the workspace id variable is unset.
     """
     system_prompt = load_prompt(prompt)
-    revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, effort, EXTRACT_MAX_TOKENS)
+    schema = extraction_schema(prompt)
+    revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, effort, EXTRACT_MAX_TOKENS, schema)
     by_text = {record_text(unit, run, attempt): unit for unit in units}
     suffix = {1: '', 2: '-retry'}.get(attempt, '-half')
     outputs, errors = run_records(
         {text: _content(unit) for text, unit in by_text.items()},
-        response_model=SideEffectExtraction,
+        response_model=schema,
         system_prompt=system_prompt,
         revision=revision,
         model=model,

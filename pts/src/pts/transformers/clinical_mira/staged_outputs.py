@@ -487,12 +487,14 @@ class SideEffectsEmaOutput:
         # imported here: the side_effects modules import this one, and units pulls in the PDF libraries
         from pts.transformers.clinical_mira.side_effects import extract, judge, schemas, units
 
+        prompt = prompt or extract.EXTRACT_PROMPT
         extraction = extract.side_effects_revision(
             self.model,
-            schemas.load_prompt(prompt or extract.EXTRACT_PROMPT),
+            schemas.load_prompt(prompt),
             units.UNIT_RENDER_VERSION,
             effort or extract.EXTRACT_EFFORT,
             extract.EXTRACT_MAX_TOKENS,
+            schemas.extraction_schema(prompt),
         )
         return {self.model: extraction, judge_model: judge.judge_revision(judge_model, schemas.load_prompt('judge'))}
 
