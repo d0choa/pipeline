@@ -1,7 +1,11 @@
+import array
+import ctypes
+import io
 import re
 from pathlib import Path
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 import pytest
 from pdfplumber.utils.exceptions import PdfminerException
 
@@ -20,6 +24,7 @@ from pts.transformers.clinical_mira.side_effects.units import (
     near_duplicate,
     normalise,
     pages_to_read,
+    pdf_indication,
 )
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -415,3 +420,67 @@ def test_find_sections_reads_every_page_when_the_chosen_ones_locate_none(monkeyp
     sections = find_sections(read('vaxchora_4_8.pdf'))
     assert sections == expected
     assert not sections[0].pdfium_text
+
+
+def _drawn_pdf(pages: list[list[str]]) -> bytes:
+    """A PDF with each page's lines drawn top-down in Helvetica, as fixtures/build_fixtures.py draws no_4_9.pdf."""
+    doc = pdfium.PdfDocument.new()
+    for lines in pages:
+        page = doc.new_page(595, 842)
+        for n, text in enumerate(lines):
+            obj = pdfium_c.FPDFPageObj_NewTextObj(doc, b'Helvetica', 11)
+            chars = array.array('H', (text + '\0').encode('utf-16-le'))
+            pdfium_c.FPDFText_SetText(obj, ctypes.cast(chars.buffer_info()[0], ctypes.POINTER(pdfium_c.FPDF_WCHAR)))
+            pdfium_c.FPDFPageObj_Transform(obj, 1, 0, 0, 1, 72, 760 - 20 * n)
+            pdfium_c.FPDFPage_InsertObject(page, obj)
+        page.gen_content()
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    return buffer.getvalue()
+
+
+MYOCET_PAGES = [
+    [
+        '1. NAME OF THE MEDICINAL PRODUCT',
+        'Myocet liposomal 50 mg powder, dispersion and solvent for concentrate for dispersion for infusion',
+        '4. CLINICAL PARTICULARS',
+        '4.1 Therapeutic indications',
+        'Myocet liposomal, in combination with cyclophosphamide, is indicated for the first line',
+    ],
+    [
+        'treatment of metastatic breast cancer in adult women.',
+        '4.2 Posology and method of administration',
+        'The use of Myocet liposomal should be confined to units specialised in the administration of',
+    ],
+]
+
+
+def test_pdf_indication_reads_until_posology():
+    text = pdf_indication(_drawn_pdf(MYOCET_PAGES))
+    assert text == (
+        '4.1 Therapeutic indications Myocet liposomal, in combination with cyclophosphamide, is indicated for the '
+        'first line treatment of metastatic breast cancer in adult women.'
+    )
+
+
+def test_indication_heading_only_at_line_start():
+    pdf = _drawn_pdf([
+        [
+            '1. NAME OF THE MEDICINAL PRODUCT',
+            'Myocet liposomal 50 mg powder, dispersion and solvent for concentrate for dispersion for infusion',
+            'For the indicated use, see section 4.1 Therapeutic indications.',
+        ]
+    ])
+    assert pdf_indication(pdf) is None
+
+
+def test_indication_text_is_capped():
+    pages = [MYOCET_PAGES[0], *([['treatment of metastatic breast cancer in adult women.'] * 30] * 6)]
+    text = pdf_indication(_drawn_pdf(pages))
+    assert text is not None
+    assert len(text) == units.MAX_INDICATION_CHARS
+
+
+def test_indication_past_the_page_limit_is_not_read():
+    pages = [['4. CLINICAL PARTICULARS']] * units.MAX_INDICATION_PAGES + MYOCET_PAGES
+    assert pdf_indication(_drawn_pdf(pages)) is None

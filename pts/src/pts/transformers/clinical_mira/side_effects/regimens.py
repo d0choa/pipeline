@@ -226,7 +226,14 @@ def _substances(inn: str | None) -> list[str]:
     return [s.strip().lower() for s in INN_SPLIT.split(inn or '') if s.strip()]
 
 
-def regimen_revision(model: str, system_prompt: str, response_model: type[BaseModel]) -> str:
+def regimen_revision(
+    model: str,
+    system_prompt: str,
+    response_model: type[BaseModel],
+    *,
+    effort: str = REGIMEN_EFFORT,
+    max_tokens: int = REGIMEN_MAX_TOKENS,
+) -> str:
     """The sha256 hex of what shapes an answer: the schema digest, prompt, model, effort and token cap."""
     document = json.dumps(
         {
@@ -234,8 +241,8 @@ def regimen_revision(model: str, system_prompt: str, response_model: type[BaseMo
             'prompt': system_prompt,
             'model': model,
             'render_version': UNIT_RENDER_VERSION,
-            'effort': REGIMEN_EFFORT,
-            'max_tokens': REGIMEN_MAX_TOKENS,
+            'effort': effort,
+            'max_tokens': max_tokens,
         },
         sort_keys=True,
     )

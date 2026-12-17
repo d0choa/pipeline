@@ -789,12 +789,13 @@ def test_regimen_and_judge_prompts_are_pinned() -> None:
     prompts = Path(module.__file__).parent / 'side_effects' / 'prompts'
     digests = {
         name: hashlib.sha256((prompts / name).read_bytes()).hexdigest()
-        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt')
+        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt', 'indication.txt')
     }
     assert digests == {
         'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
         'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
         'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
+        'indication.txt': '8114e18847000db48cd710e002a08d258ab4a100f677b98e0171f7788d9fe6a3',
     }, 'a prompt edit needs a logic_version bump (and new digests here)'
 
 
