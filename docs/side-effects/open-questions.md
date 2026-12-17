@@ -22,9 +22,10 @@ Move a question to `decision-log.md` once it is answered.
 - FDA frequencies as per-arm numbers, or reduced to EU categories? (FDA design, question 5.)
 - Billing path: `AnthropicGoogleCloud` (Anthropic list prices) assumed, not Vertex batch prediction.
 
-## FDA extraction (design draft, 2026-12-17)
+## FDA extraction (design answered, 2026-12-17)
 
-- `design/2026-12-17-fda-extraction-design.md` (draft, not approved; evidence in
+- Answered by David on 2026-12-17 (see the design's "David's answers"; discontinued products deferred).
+- `design/2026-12-17-fda-extraction-design.md` ( evidence in
   `research/2026-12-17-fda-scoping.md`) ends with twelve questions for David, most important first: DailyMed SPL XML
   instead of openFDA as the text source (amends D7, D28), which labels (one per application vs every label), Adverse
   Reactions only in phase 1, order relative to Part C, frequencies, CBER products, ANDA scope, exclusions,

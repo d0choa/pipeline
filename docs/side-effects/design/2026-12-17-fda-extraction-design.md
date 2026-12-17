@@ -1,6 +1,6 @@
-# FDA side effects: extraction from US prescribing information (design draft)
+# FDA side effects: extraction from US prescribing information (design)
 
-Status: **draft, not approved**, 2026-12-17. For David's review. Evidence: `../research/2026-12-17-fda-scoping.md` (the
+Status: **approved by David, 2026-12-17**, with the answers in "David's answers" below (question 9 deferred). Evidence: `../research/2026-12-17-fda-scoping.md` (the
 "research" below; section numbers point into it). Follows the EMA design (`2026-12-10-side-effects-mvp-design.md`), Part
 A (D40–D48) and the Part C draft (`2026-12-17-part-c-table-structure-extraction-design.md`, on `se/plan-b`).
 
@@ -267,7 +267,29 @@ run is mostly batch time: a few hours.
 - Whether EMA's PDF units keep asking the model for `table_number` and `footnotes` while SPL units get them from code.
 - The member-similarity measure.
 
-## Open questions for David (most important first)
+## David's answers (2026-12-17)
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Text source | Yes: DailyMed SPL XML ("might be the better option"); openFDA as cross-check. |
+| 2 | Which labels | The selection. "No need to process very similar/overlapping labels." |
+| 3 | Sections | Yes: Adverse Reactions only in phase 1; BW and W&P later with EMA 4.4/4.6. |
+| 4 | Order | Yes: FDA on v8 after Part C's sample passes; the no-LLM intake can start now. |
+| 5 | Frequencies | Yes: per-arm numbers kept, band derived from the product's own arm, no placebo subtraction. |
+| 6 | CBER products | Yes, keep them. "We are particularly interested in cell therapies." |
+| 7 | ANDA scope | Agreed: the ANDA-only fallback, not every ANDA. |
+| 8 | Exclusions | Yes: OTC Drug Facts, homeopathic, unapproved drugs and medical gases out. |
+| 9 | Discontinued products | Later. |
+| 10 | Evaluation | Yes: TAC via archived SPL, small FDA gold checked by Ines, OnSIDES and SIDEKICK as agreement. |
+| 11 | Budget | Yes. The sample needs no further approval; the full run needs David's approval. |
+| 12 | One label intake | Yes, at a later phase: check how the current indications pipeline looks to understand the fit. No focus on indications now unless side effects need it. |
+
+Consequences for the builder:
+- Cell therapies (CAR-T and other CBER cellular products) are a named stratum of the sample and of the gold, so their
+  labels' layouts (CRS and neurotoxicity tables, REMS) are checked early.
+- The intake is designed for side effects alone; the shared-intake question returns when the indications work is looked at.
+
+## Open questions for David (as asked, most important first)
 
 1. **Text source.** DailyMed SPL XML instead of openFDA JSON? It changes D7's and D28's assumption. *Recommend yes*: it
    adds vaccines and the brands openFDA leaves without the `openfda` block (360 of 3,107 marketed NDA/BLA applications
