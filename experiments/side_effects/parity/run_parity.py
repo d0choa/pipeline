@@ -23,6 +23,7 @@ from google.auth import impersonated_credentials
 from otter.config.model import Config
 from pts.transformers.clinical_mira.moa.claude import read_usage
 from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_PROMPT, extract_units
+from pts.transformers.clinical_mira.side_effects.labels import label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import (
     _grounded,
     contexts_frame,
@@ -40,7 +41,9 @@ from pts.transformers.clinical_mira.side_effects_ema import (
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bakeoff'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'partA'))
 import split_score
+from rebuild_local import READ_SCHEMA, rule_typed
 from score import PRICES, load_scorer
 
 SERVICE_ACCOUNT = 'clinical-staging-llm@open-targets-eu-dev.iam.gserviceaccount.com'
@@ -75,6 +78,15 @@ def write_manifest(pdf_dir: Path, out: Path) -> dict[str, str]:
         })
     (out / 'manifest.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
     return ids
+
+
+def labelled_summary(contexts: pl.DataFrame, products: pl.DataFrame) -> pl.DataFrame:
+    """The summary of ``contexts`` labelled with no Claude call: empty main-regimen reads, regimens typed by rules."""
+    if 'inn' not in products.columns:
+        products = products.with_columns(inn=pl.lit(None, pl.String))
+    reads = pl.DataFrame(schema=READ_SCHEMA)
+    labelled = label_contexts(contexts, products, reads, rule_typed(contexts, products))
+    return summary_frame(labelled, products.select('emaProductNumber').join(reads, on='emaProductNumber', how='left'))
 
 
 def predictions(
@@ -179,7 +191,7 @@ def per_run_arm(args: argparse.Namespace, config: Config, out: Path, ids: dict[s
         )
         contexts = contexts_frame(extractions, frame, manifest, runs=1)
         target = out / f'predictions_run{run}'
-        predictions(summary_frame(contexts), contexts, ids, target, category='contexts')
+        predictions(labelled_summary(contexts, manifest), contexts, ids, target, category='contexts')
         scores.append(pooled(per_document(args.safety2_src, args.csv_dir, target)))
         rows = _grounded(extractions, frame, manifest).filter(pl.col('smpcId').str.ends_with(GOLD_SMPC))
         raw_target = out / f'predictions_raw_run{run}'
@@ -218,11 +230,12 @@ def unjudged_tables(args: argparse.Namespace, config: Config, out: Path, setting
     ])
     frame = units_frame(units)
     contexts, dropped = grounded_frames(extractions, frame, manifest, runs=settings.runs)
+    products = _products(manifest, units, extractions, errors)
     return {
-        'products': _products(manifest, units, extractions, errors),
+        'products': products,
         'dropped': dropped,
         'contexts': contexts,
-        'summary': summary_frame(contexts),
+        'summary': labelled_summary(contexts, products),
     }
 
 

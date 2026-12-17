@@ -57,3 +57,16 @@ Notes: `research/prior-art-and-benchmarks.md`, `research/label-sources.md`,
 - All 1,543 EMA products on pts dev8: 1,530 extracted, 112,451 summary rows, judge precision 0.982, recall 0.962
   (0.98 without Tecentriq). Claude spend $55.19 plus $1.49 recall. Two failed attempts first (pis re-download, a 401
   on an expiring metadata token, fixed in `6406872b`). `research/2026-12-14-full-ema-run.md`.
+
+## 2026-12-16 — Part A rebuilt and scored
+
+- Part A (attribution, regimens, scoped rates, `confidence`) rebuilt the full run from the stored extractions: sample
+  run $4.67, first full run $12.84, rerun after the headline fix (D46) and the faster reading $0.44, about $18.2 in
+  all. Rerun snapshot `efc671f659fa-p922902c3`: 114,322 summary rows (product 110,585, combination 2,417,
+  other_product 776, class 546, component 213, with 215 rejected); 1 h 12 min against 7 h 46 min on 2026-12-14.
+- OnSIDES full table at or above the baseline on every arm (two of three, concept 0.846 / 0.872). Two gates fail
+  narrowly and wait for David: judge precision 0.970 against 0.982 (the sample group shrank to 103 rows with no new
+  judge requests, D47) and gold reactions-only precision 0.8455 against 0.8505 (class and other-product rows D40
+  keeps). Default view: OnSIDES recall −0.027, all of it held by non-product rows. 4,102 headlines lost against the
+  baseline, each with a reason. `research/2026-12-16-part-a-rebuild.md`.
+- Readers for 10 labels prepared; their reports are pending.

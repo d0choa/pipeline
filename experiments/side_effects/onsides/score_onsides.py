@@ -131,16 +131,22 @@ def _canonical(text: object) -> frozenset[str]:
 
 
 _GENERIC = frozenset(_canonical(t) for t in GENERIC_TERMS)
-RULES = ('not_whole_word', 'part_of_longer_name', 'generic_or_heading')
+RULES = ('not_in_text', 'not_whole_word', 'part_of_longer_name', 'generic_or_heading')
 SHIFTED = 'shifted_mention'
 # After a mention: nothing, a plural or verb ending, or one letter (a footnote marker as in "lymphoedemag").
 _WORD_END = re.compile(r'(?:es|ed|[^\W\d_])?(?![^\W\d_])')
 _WORD_EDGES = re.compile(r'^\w(?:.*\w)?$', re.DOTALL)
 
 
-def _rule(annotation: list, section_text: str | None) -> str | None:
+def _letters(text: str) -> str:
+    return re.sub(r'\W+', '', text.lower())
+
+
+def _rule(annotation: list, section_text: str | None, label_text: str | None = None) -> str | None:
     """The first cleaning rule that drops ``annotation``, if any."""
     mention, llt_name, _llt_id, pt_name, *_ = annotation
+    if label_text is not None and _letters(str(mention)) not in label_text:
+        return 'not_in_text'
     offset, length = annotation[5], annotation[6]
     if section_text is not None:
         start, end = int(offset), int(offset) + int(length)
@@ -176,17 +182,24 @@ def _unshift(annotation: list, section_text: str | None) -> list:
     return [name or mention, *annotation[1:]]
 
 
-def clean_annotations(adverse_events: list[list], section_text: str | None = None) -> tuple[list[list], Counter]:
+def clean_annotations(
+    adverse_events: list[list], section_text: str | None = None, label_text: str | None = None
+) -> tuple[list[list], Counter]:
     """The annotations that survive the cleaning rules, and how many each rule dropped.
+
+    ``label_text`` is the label's 4.8 text from our own PDF: a mention that does not occur in it (spaces, case and
+    punctuation aside, as line breaks and hyphens differ) is glued PDF text or a footnote letter
+    ("disordersdiarrhoea") and is dropped. OnSIDES' own text keeps the glue, so it cannot tell.
 
     A mention that does not start and end on a word character ("oteinuria (") is a slice OnSIDES stored shifted: it is
     kept, read as its MedDRA name (``_unshift``), checked by the name rules only, and counted as ``shifted_mention``.
     """
     kept, counts = [], Counter()
+    label_text = None if label_text is None else _letters(label_text)
     for annotation in adverse_events:
         mention = annotation[0] if isinstance(annotation[0], str) else ''
         if _WORD_EDGES.match(mention):
-            rule = _rule(annotation, section_text)
+            rule = _rule(annotation, section_text, label_text)
         else:
             annotation = _unshift(annotation, section_text)
             rule = _rule(annotation, None)

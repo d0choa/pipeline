@@ -1,6 +1,6 @@
 import pytest
 
-from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key, label_key
+from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key, label_key, severity_scope
 
 
 @pytest.mark.parametrize(
@@ -117,3 +117,36 @@ def test_label_key_keeps_distinct_labels(a, b):
 
 def test_label_key_of_none_is_empty():
     assert label_key(None) == ''
+
+
+def test_event_key_folds_apostrophes():
+    assert event_key("Sjogren's syndrome") == event_key('Sjogren\u2019s syndrome')
+
+
+def test_event_key_folds_lab_word_order_variants():
+    assert event_key('ALT increased') == event_key('Increased ALT') == event_key('Alanine aminotransferase increased')
+
+
+def test_variant_table_never_joins_two_tests():
+    assert event_key('ALT increased') != event_key('AST increased')
+    assert event_key('Neutropenia') != event_key('Neutrophil count decreased')
+
+
+@pytest.mark.parametrize(
+    ('raw', 'scope'),
+    [
+        (None, 'all'),
+        ('all grades', 'all'),
+        ('any grade', 'all'),
+        ('G3/4', 'grade 3-4'),
+        ('Grade 3-4', 'grade 3-4'),
+        ('grade ≥ 3', 'grade ≥3'),
+        ('Grade 3', 'grade 3'),
+        ('serious', 'serious'),
+        ('severe', 'severe'),
+        ('fatal', 'fatal'),
+        ('mild to moderate', 'other'),
+    ],
+)
+def test_severity_scope(raw, scope):
+    assert severity_scope(raw) == scope

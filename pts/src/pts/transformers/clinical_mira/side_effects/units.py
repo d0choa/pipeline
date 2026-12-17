@@ -2,6 +2,8 @@
 
 Each SmPC in the PDF that has a 4.8 yields one `Section`; each page of it becomes a `Unit`:
 the cropped page as a PDF, preceded by the previous page of the section as context.
+
+pdfium reads every page's text cheaply; it picks the pages pdfplumber reads to locate the sections.
 """
 
 import hashlib
@@ -9,7 +11,7 @@ import io
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import pdfplumber
 import pypdfium2 as pdfium
@@ -27,6 +29,11 @@ HALF_OVERLAP = 18.0  # points each half of a page reaches past the cut, so a lin
 SMPC_START = re.compile(r'^1\.\s+NAME OF THE MEDICINAL PRODUCT', re.IGNORECASE)
 SECTION_START = re.compile(r'^4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
 SECTION_END = re.compile(r'^(4\.9\.?\s+Overdos|5\.?\s+PHARMACOLOGICAL\s+PROPERTIES)', re.IGNORECASE)
+# tried only for an SmPC where SECTION_START finds no 4.8: the heading closing a line after a sentence (Waylivra)
+SECTION_START_AFTER_SENTENCE = re.compile(r'^(?:.*[.!?]\s+)?4\.8\.?\s+Undesirable\s+effects', re.IGNORECASE)
+# loose matches on pdfium text, to choose the pages pdfplumber reads: an extra page costs only time
+SMPC_START_ANYWHERE = re.compile(r'1\.\s*NAME\s+OF\s+THE\s+MEDICINAL\s+PRODUCT', re.IGNORECASE)
+SECTION_START_ANYWHERE = re.compile(r'4\.8\.?\s*Undesirable', re.IGNORECASE)
 
 type Line = tuple[int, float, str]  # page index, top in points from the page top, text
 type Box = tuple[float, float, float, float]  # left, bottom, right, top in PDF points
@@ -40,6 +47,7 @@ class Located:
     smpc_name: str
     pages: list[tuple[int, float | None, float | None]]
     truncated: bool = False
+    end_page: int | None = field(default=None, compare=False)  # page of the line that closed it; None: document end
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,7 @@ class Section:
     pages: list[tuple[int, Box]]  # page index, crop box
     text: str  # normalised 4.8 text
     truncated: bool = False  # cut at MAX_SECTION_PAGES, its end was not found
+    pdfium_text: bool = False  # located on pdfium's text: pdfplumber reads (almost) none of the PDF
 
 
 @dataclass(frozen=True)
@@ -69,7 +78,7 @@ def normalise(text: str) -> str:
     return ' '.join(unicodedata.normalize('NFKC', text).replace('­', '').split())
 
 
-def locate_sections(lines: Sequence[Line]) -> list[Located]:
+def locate_sections(lines: Sequence[Line], start: re.Pattern[str] = SECTION_START) -> list[Located]:
     """Find each SmPC's 4.8 in text lines ordered by page and top.
 
     A heading's number and title can be separate lines, so each line is also tried joined to
@@ -89,6 +98,7 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
     def close(page: int, bottom: float | None) -> None:
         nonlocal current
         assert current is not None
+        current = replace(current, end_page=None if bottom is None else page)
         if bottom is not None:
             if current.pages[-1][0] == page:
                 _, top, _ = current.pages[-1]
@@ -101,7 +111,7 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
             )
             kept = current.pages[:MAX_SECTION_PAGES]
             kept[-1] = (kept[-1][0], kept[-1][1], None)
-            current = Located(current.smpc_index, current.smpc_name, kept, truncated=True)
+            current = replace(current, pages=kept, truncated=True)
         found.append(current)
         current = None
 
@@ -123,12 +133,94 @@ def locate_sections(lines: Sequence[Line]) -> list[Located]:
         elif current:
             if current.pages[-1][0] != page:
                 current.pages.append((page, None, None))
-        elif smpc_index not in seen and heading(SECTION_START, i):
+        elif smpc_index not in seen and heading(start, i):
             seen.add(smpc_index)
             current = Located(smpc_index, smpc_name, [(page, top, None)])
     if current:
         close(current.pages[-1][0], None)
     return found
+
+
+def locate(lines: Sequence[Line]) -> list[Located]:
+    """``locate_sections``, then, for each SmPC where it finds no 4.8, a heading after a sentence end."""
+    found = locate_sections(lines)
+    indices = {located.smpc_index for located in found}
+    extra = [s for s in locate_sections(lines, SECTION_START_AFTER_SENTENCE) if s.smpc_index not in indices]
+    return sorted(found + extra, key=lambda located: located.smpc_index)
+
+
+def _pdfium_lines(source: pdfium.PdfDocument, index: int, *, tops: bool = False) -> list[Line]:
+    """The page's pdfium text lines.
+
+    With ``tops``, each line's top in points from the top of the crop box, and the lines ordered by it; else each
+    line's position in pdfium's text order.
+    """
+    page = source[index]
+    textpage = page.get_textpage()
+    try:
+        raw = textpage.get_text_range().split('\r\n')  # pdfium's char indices count the line breaks it inserts
+        if not tops:
+            texts = (line.replace('\ufffe', '').strip() for line in raw)
+            return [(index, float(n), text) for n, text in enumerate(texts) if text]
+        edge = page.get_cropbox()[3]
+        lines, offset = [], 0
+        for line in raw:
+            boxes = [textpage.get_charbox(k) for k in range(offset, offset + len(line))]
+            char_tops = [box[3] for box in boxes if box[3] > box[1]]
+            text = line.replace('\ufffe', '').strip()
+            if text and char_tops:
+                lines.append((index, edge - max(char_tops), text))
+            offset += len(line) + 2
+        return sorted(lines, key=lambda line: line[1])
+    finally:
+        textpage.close()
+
+
+def pages_to_read(lines: Sequence[Line], page_count: int) -> set[int] | None:
+    """The pages pdfplumber must read to locate every 4.8 that ``lines`` (pdfium's, in text order) suggests.
+
+    For each 4.8 heading, its page through the first page holding a section end or an SmPC start after it, or the
+    document's last page; every page before the last of those with an SmPC start and, when the start is its page's last
+    line, the pages up to the next one with text (its name). None, to read every page, when pdfium finds no 4.8 or a
+    heading's end lies more than ``MAX_SECTION_PAGES`` pages on.
+    """
+    with_text = sorted({page for page, _, _ in lines})
+    joined = [
+        f'{text} {lines[i + 1][2]}' if i + 1 < len(lines) and lines[i + 1][0] == page else text
+        for i, (page, _, text) in enumerate(lines)
+    ]
+    headings = [i for i, text in enumerate(joined) if SECTION_START_ANYWHERE.search(text)]
+    if not headings:
+        return None
+    chosen: set[int] = set()
+    for i in headings:
+        first = lines[i][0]
+        last = next(
+            (
+                lines[j][0]
+                for j in range(i + 1, len(lines))
+                if SECTION_END.match(joined[j]) or SMPC_START.match(lines[j][2])
+            ),
+            page_count - 1,
+        )
+        if last - first > MAX_SECTION_PAGES:
+            return None
+        chosen.update(range(first, last + 1))
+    # an SmPC start past the last section (the labelling's "1. NAME" boxes) changes no section
+    for i, text in enumerate(joined):
+        page = lines[i][0]
+        if page < max(chosen) and SMPC_START_ANYWHERE.search(text):
+            last_on_page = i + 1 == len(lines) or lines[i + 1][0] != page
+            name = next((p for p in with_text if p > page), page) if last_on_page else page
+            chosen.update(range(page, name + 1))
+    return chosen
+
+
+def _read_whole(located: Located, chosen: set[int], page_count: int) -> bool:
+    """Whether every page from the section's heading to the line that closed it was read."""
+    first = located.pages[0][0]
+    last = page_count - 1 if located.end_page is None else located.end_page
+    return all(page in chosen for page in range(first, last + 1))
 
 
 def clamp_vertical(top: float | None, bottom: float | None, y0: float, y1: float) -> tuple[float, float]:
@@ -145,24 +237,70 @@ def clamp_vertical(top: float | None, bottom: float | None, y0: float, y1: float
     return top, bottom
 
 
+def _plumber_lines(doc: pdfplumber.PDF, indices: Sequence[int]) -> list[Line]:
+    return [
+        (index, float(line['top']), line['text'].strip())
+        for index in indices
+        for line in doc.pages[index].extract_text_lines()
+    ]
+
+
 def find_sections(pdf: bytes) -> list[Section]:
+    source = pdfium.PdfDocument(pdf)
+    try:
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            return _find_sections(doc, source)
+    finally:
+        source.close()
+
+
+def _find_sections(doc: pdfplumber.PDF, source: pdfium.PdfDocument) -> list[Section]:
+    """The SmPCs' 4.8 sections, located on pdfplumber's lines of the pages pdfium's text points to.
+
+    Every page is read when pdfium finds no 4.8, when the chosen pages locate none or fewer sections than pdfium's text
+    does, or when a section runs past them. When pdfplumber locates none, pdfium's own lines locate them.
+    """
+    page_count = len(source)
+    loose = [line for index in range(page_count) for line in _pdfium_lines(source, index)]
+    chosen = pages_to_read(loose, page_count)
+    located = None
+    if chosen is not None:
+        located = locate(_plumber_lines(doc, sorted(chosen)))
+        if not located or len(located) < len(locate(loose)) or not all(
+            _read_whole(section, chosen, page_count) for section in located
+        ):
+            logger.debug(f'{len(chosen)} pages located {len(located)} sections short or open; reading all')
+            located = None
+    if located is None:
+        located = locate(_plumber_lines(doc, range(page_count)))
+    from_pdfium = False
+    if not located:
+        located = locate([line for index in range(page_count) for line in _pdfium_lines(source, index, tops=True)])
+        from_pdfium = bool(located)
     sections = []
-    with pdfplumber.open(io.BytesIO(pdf)) as doc:
-        lines = [
-            (index, float(line['top']), line['text'].strip())
-            for index, page in enumerate(doc.pages)
-            for line in page.extract_text_lines()
-        ]
-        for located in locate_sections(lines):
-            pages, texts = [], []
-            for index, top, bottom in located.pages:
-                page = doc.pages[index]
-                x0, y0, x1, y1 = page.bbox  # y0 is the top of the page
-                top, bottom = clamp_vertical(top, bottom, y0, y1)
+    for section in located:
+        pages, texts = [], []
+        for index, top, bottom in section.pages:
+            page = doc.pages[index]
+            x0, y0, x1, y1 = page.bbox  # y0 is the top of the page
+            top, bottom = clamp_vertical(top, bottom, y0, y1)
+            _, _, _, edge = page.cropbox
+            box = (round(x0, 2), round(edge - bottom, 2), round(x1, 2), round(edge - top, 2))
+            if from_pdfium:
+                texts.append(normalise(_alt_text(source, index, box)))
+            else:
                 texts.append(normalise(page.within_bbox((x0, top, x1, bottom)).extract_text() or ''))
-                _, _, _, edge = page.cropbox
-                pages.append((index, (round(x0, 2), round(edge - bottom, 2), round(x1, 2), round(edge - top, 2))))
-            sections.append(Section(located.smpc_index, located.smpc_name, pages, ' '.join(texts), located.truncated))
+            pages.append((index, box))
+        sections.append(
+            Section(
+                section.smpc_index,
+                section.smpc_name,
+                pages,
+                ' '.join(texts),
+                section.truncated,
+                pdfium_text=from_pdfium,
+            )
+        )
     return sections
 
 
@@ -197,16 +335,15 @@ def _cropped_pdf(source: pdfium.PdfDocument, pages: list[tuple[int, Box]]) -> by
     return buffer.getvalue()
 
 
-def _page_texts(pdf: bytes, section: Section) -> list[str]:
+def _page_texts(doc: pdfplumber.PDF, section: Section) -> list[str]:
     """Normalised text of each page of the section, cropped to it."""
     texts = []
-    with pdfplumber.open(io.BytesIO(pdf)) as doc:
-        for index, (left, bottom, right, top) in section.pages:
-            page = doc.pages[index]
-            edge = page.cropbox[3]
-            x0, y0, x1, y1 = page.bbox
-            box = (max(left, x0), max(edge - top, y0), min(right, x1), min(edge - bottom, y1))
-            texts.append(normalise(page.within_bbox(box).extract_text() or ''))
+    for index, (left, bottom, right, top) in section.pages:
+        page = doc.pages[index]
+        edge = page.cropbox[3]
+        x0, y0, x1, y1 = page.bbox
+        box = (max(left, x0), max(edge - top, y0), min(right, x1), min(edge - bottom, y1))
+        texts.append(normalise(page.within_bbox(box).extract_text() or ''))
     return texts
 
 
@@ -235,27 +372,30 @@ def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
     units = []
     source = pdfium.PdfDocument(pdf)
     try:
-        pdf = _readable(pdf, source)
-        for section in distinct_sections(find_sections(pdf)):
-            texts = _page_texts(pdf, section)
-            for n, (index, box) in enumerate(section.pages):
-                context = section.pages[n - 1] if n else None
-                context_text = texts[n - 1] if n else ''
-                key = f'{UNIT_RENDER_VERSION}|{texts[n]}|{box}|{context_text}'
-                units.append(
-                    Unit(
-                        unit_key=hashlib.sha256(key.encode()).hexdigest(),
-                        ema_product_number=ema_product_number,
-                        smpc_id=f'{ema_product_number}#{section.smpc_index}',
-                        page=index + 1,
-                        pdf=_cropped_pdf(source, [context, (index, box)] if context else [(index, box)]),
-                        page_text=texts[n],
-                        has_context=context is not None,
-                        page_text_alt=_alt_text(source, index, box),
-                        context_text=context_text,
-                        context_page=context[0] + 1 if context else None,
+        with pdfplumber.open(io.BytesIO(_readable(pdf, source))) as doc:
+            for section in distinct_sections(_find_sections(doc, source)):
+                if section.pdfium_text:
+                    texts = [normalise(_alt_text(source, index, box)) for index, box in section.pages]
+                else:
+                    texts = _page_texts(doc, section)
+                for n, (index, box) in enumerate(section.pages):
+                    context = section.pages[n - 1] if n else None
+                    context_text = texts[n - 1] if n else ''
+                    key = f'{UNIT_RENDER_VERSION}|{texts[n]}|{box}|{context_text}'
+                    units.append(
+                        Unit(
+                            unit_key=hashlib.sha256(key.encode()).hexdigest(),
+                            ema_product_number=ema_product_number,
+                            smpc_id=f'{ema_product_number}#{section.smpc_index}',
+                            page=index + 1,
+                            pdf=_cropped_pdf(source, [context, (index, box)] if context else [(index, box)]),
+                            page_text=texts[n],
+                            has_context=context is not None,
+                            page_text_alt=_alt_text(source, index, box),
+                            context_text=context_text,
+                            context_page=context[0] + 1 if context else None,
+                        )
                     )
-                )
     finally:
         source.close()
     return units

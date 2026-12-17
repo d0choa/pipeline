@@ -1,0 +1,436 @@
+"""Type the free-text treatment of a context into a regimen type and canonical partners, by rules."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import TYPE_CHECKING, Any, Literal
+
+import polars as pl
+from pydantic import BaseModel
+
+from pts.transformers.clinical_mira.side_effects.extract import run_records
+from pts.transformers.clinical_mira.side_effects.schemas import MainRegimen, RegimenType, load_prompt
+from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
+from pts.transformers.clinical_mira.staged_outputs import schema_digest
+
+if TYPE_CHECKING:
+    from otter.config.model import Config
+
+RegimenPrompt = Literal['main_regimen', 'regimen_type']
+COMPARATOR = re.compile(r'^(comparator|placebo|control|active comparator)\b')
+SEQUENCE = re.compile(r'\bfollowed by\b|\b(before|after|following|prior to)\b.*\b(hsct|transplant\w*)\b')
+ALONE = re.compile(r'monotherap|\balone\b|single[- ]agent')
+POOLED = re.compile(
+    r'regardless of the combination|overall clinical programme|\bpooled\b|across (all )?(indications|studies|regimens)'
+)
+RECEIVING = re.compile(r'\bpatients receiving\b')
+# the drug alone and with others as alternatives, to the end of the clause
+ALTERNATIVES = re.compile(
+    r'(?:\b(?:alone|monotherapy|single[- ]agent)\s+(?:or|and)\s+(?:in\s+)?(?:combination|with)\b|\bwith or without\b)'
+    r'[^);,]*'
+)
+FILLER = re.compile(r'\b(?:as|a)\b|[(),]')
+PATIENTS = re.compile(
+    r'^(?:(?:adult|paediatric|pediatric) )?patients (?:receiving|treated with|who received)\s+', re.IGNORECASE
+)
+COMBINATION = re.compile(
+    r'\bcombination(?: therapy| treatment)?(?: with)?\b|\bcombined with\b|\bco-?administered with\b|\badded to\b'
+    r'|\bplus\b|\s\+\s?|\bwith\b',
+    re.IGNORECASE,
+)
+NOT_A_CUE = re.compile(
+    r'\b(patients?|subjects?|children|adults|disease|cancer|leukaemia|infection|treated|treatment)\s+with\b',
+    re.IGNORECASE,
+)
+CLASS_WORDS = re.compile(
+    r'chemo|radio|\brt\b|\bcrt\b|endocrine|therapy|therapies|agents?\b|other|background|standard|inhibitors?|'
+    r'dmards?|platinum|su?lphonylurea|sulfonylurea|combination|control|placebo|treatment|medicin'
+)
+DOSE = re.compile(
+    r'\b\d[\d.,/-]*\s*(mg|µg|mcg|micrograms?|g|ml|iu|units?|mg/kg|mg/m²|mg/m2)(/[a-z0-9²]+)?\b'
+    r'|\b(once|twice|three times)( a)? (daily|weekly)\b|\bevery \d+ (weeks?|days?|months?)\b'
+    r'|\b(daily|weekly|orally|intravenous(ly)?|subcutaneous(ly)?)\b'
+)
+TRAILING = re.compile(r'\s+(arms?|groups?|regimens?|therapy|treatment|studys?|population|cohort)$')
+CUT = re.compile(r';|:|\s(versus|vs\.?|compared|followed|during|for|in)\s', re.IGNORECASE)
+NON_DRUG = frozenset({
+    'food',
+    'meal',
+    'meals',
+    'water',
+    'alcohol',
+    'breakfast',
+    'juice',
+    'milk',
+    'low',
+    'high',
+    'higher',
+    'conventional',
+    'routine',
+    'primary',
+    'first',
+    'second',
+    'third',
+    'severe',
+    'oral',
+    'seasonal',
+    'latent',
+    'combined',
+    'adult',
+    'advanced',
+    'anti',
+    'any',
+    'basal',
+    'induction',
+    'concomitant',
+    'concomitantly',
+    'different',
+    'cytotoxic',
+    'chemotherapeutic',
+    'taxane',
+    'statin',
+    'immunosuppressants',
+    'calcineurin',
+    'aromatase',
+    'dose',
+    'doses',
+    'intravenous',
+    'booster',
+    'vaccine',
+    'vaccines',
+})
+NAME = re.compile(
+    r'^[a-z][a-z0-9-]{2,}( (vedotin|deruxtecan|tesirine|mafodotin|ozogamicin|tiuxetan|pegol|alfa|beta))?$'
+)
+SPLIT = re.compile(r',|/|\band\b|\bor\b|\bplus\b|\+')
+
+
+def canonical_partner(name: str) -> str:
+    """Lower-case a drug name, dropping parentheticals, doses and arm wording."""
+    text = re.sub(r'\([^)]*\)', ' ', name.lower())
+    text = DOSE.sub(' ', text)
+    text = re.sub(r'\s+', ' ', text).strip(' .,')
+    while (stripped := TRAILING.sub('', text)) != text:
+        text = stripped
+    return text
+
+
+def _partners(treatment: str, substances: list[str]) -> list[str] | None:
+    """Drug names after the first combination cue; None when any is not a plain drug name."""
+    text = NOT_A_CUE.sub(' ', treatment)
+    cue = COMBINATION.search(text)
+    if cue is None:
+        return None
+    tail = CUT.split(text[cue.end() :])[0]
+    names = []
+    for piece in SPLIT.split(tail):
+        original = re.sub(r'\([^)]*\)', ' ', piece).strip()
+        name = canonical_partner(piece)
+        if not name:
+            continue
+        if any(w.isupper() for w in original.split()) or CLASS_WORDS.search(name) or not NAME.match(name):
+            return None
+        if NON_DRUG & set(name.split()):
+            return None
+        names.append(name)
+    own = {canonical_partner(s) for s in substances}
+    partners = sorted({n for n in names if n not in own})
+    return partners or None
+
+
+def _alone_or_combination(text: str, own: set[str]) -> bool:
+    """True when the treatment joins the drug alone and with others as alternatives, and names no other drug.
+
+    Isentress "Raltegravir (alone or in combination with other ART)", "with or without dexamethasone". Outside the
+    alternative, only the product's own substances may be named: "Combination with ipilimumab (with or without
+    chemotherapy)" stays a combination.
+    """
+    if ALTERNATIVES.search(text) is None:
+        return False
+    rest = FILLER.sub(' ', PATIENTS.sub('', ALTERNATIVES.sub(' ', text)))
+    if COMBINATION.search(NOT_A_CUE.sub(' ', rest)):
+        return False
+    return all(piece in own for piece in (canonical_partner(p) for p in SPLIT.split(rest)) if piece)
+
+
+def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, list[str]] | None:
+    """(regimenType, sorted canonical partners) of a treatment, or None when the rules cannot decide."""
+    if treatment is None:
+        return 'unstated', []
+    text = treatment.lower().strip()
+    if COMPARATOR.search(text):
+        return 'comparator', []
+    if POOLED.search(text):
+        return 'pooled', []
+    if SEQUENCE.search(text):
+        return 'sequence', []
+    own = {canonical_partner(s) for s in substances} - {''}
+    if _alone_or_combination(text, own):
+        return 'pooled', []
+    has_cue = COMBINATION.search(NOT_A_CUE.sub(' ', text)) is not None
+    if ALONE.search(text):
+        return None if has_cue else ('alone', [])
+    pieces = [canonical_partner(piece) for piece in SPLIT.split(PATIENTS.sub('', text))]
+    if own and all(piece in own for piece in pieces):
+        return 'alone', []
+    if not has_cue:
+        return ('pooled', []) if RECEIVING.search(text) else None
+    partners = _partners(treatment, substances)
+    return None if partners is None else ('combination', partners)
+
+
+REGIMEN_MODEL = 'side_effects_regimen'
+TYPING_MODEL = 'side_effects_regtype'
+# names of the models in the record store
+REGIMEN_EFFORT = 'low'
+REGIMEN_MAX_TOKENS = 1000
+HAIKU = 'claude-haiku-5-5'
+MAX_TABLE_UNITS = 5
+INN_SPLIT = re.compile(r';| / ')
+
+
+def _substances(inn: str | None) -> list[str]:
+    return [s.strip().lower() for s in INN_SPLIT.split(inn or '') if s.strip()]
+
+
+def regimen_revision(model: str, system_prompt: str, response_model: type[BaseModel]) -> str:
+    """The sha256 hex of what shapes an answer: the schema digest, prompt, model, effort and token cap."""
+    document = json.dumps(
+        {
+            'schema': schema_digest(response_model),
+            'prompt': system_prompt,
+            'model': model,
+            'render_version': UNIT_RENDER_VERSION,
+            'effort': REGIMEN_EFFORT,
+            'max_tokens': REGIMEN_MAX_TOKENS,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(document.encode('utf-8')).hexdigest()
+
+
+def _main_regimen_inputs(units: list[Unit], contexts: pl.DataFrame) -> dict[str, list[Unit]]:
+    """Per product with a treatment context, its first unit and up to five table units, in page order."""
+    treated = set(contexts.filter(pl.col('treatmentDescription').is_not_null())['emaProductNumber'])
+    table_pages = {
+        (row['emaProductNumber'], row['smpcId'], row['page'])
+        for row in contexts
+        .filter(pl.col('tableLocation').is_not_null())
+        .select('emaProductNumber', 'smpcId', 'page')
+        .unique()
+        .to_dicts()
+    }
+    by_product: dict[str, list[Unit]] = {}
+    for unit in sorted(units, key=lambda u: (u.smpc_id, u.page)):
+        by_product.setdefault(unit.ema_product_number, []).append(unit)
+    inputs: dict[str, list[Unit]] = {}
+    for product, product_units in by_product.items():
+        if product not in treated:
+            continue
+        first = product_units[0]
+        tables = [u for u in product_units[1:] if (product, u.smpc_id, u.page) in table_pages][:MAX_TABLE_UNITS]
+        inputs[product] = [first, *tables]
+    return inputs
+
+
+def _main_regimen_content(substances: list[str], pages: list[Unit]) -> list[dict]:
+    parts = [f'Active substances: {"; ".join(substances) or "unknown"}']
+    parts.extend(f'--- Page {unit.page} ---\n{unit.page_text}' for unit in pages)
+    return [{'type': 'text', 'text': '\n\n'.join(parts)}]
+
+
+def _run(
+    contents: dict[str, list[dict]],
+    *,
+    response_model: type[BaseModel],
+    prompt: RegimenPrompt,
+    record_model: str,
+    batch_tag: str,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any,
+) -> tuple[dict[str, str], dict[str, str]]:
+    system_prompt = load_prompt(prompt)
+    revision = regimen_revision(HAIKU, system_prompt, response_model)
+    if not contents:
+        return {}, {}
+    return run_records(
+        contents,
+        response_model=response_model,
+        system_prompt=system_prompt,
+        revision=revision,
+        model=HAIKU,
+        effort=REGIMEN_EFFORT,
+        max_tokens=REGIMEN_MAX_TOKENS,
+        record_model=record_model,
+        batch_name=f'{batch_tag}-{snapshot}-{revision[:16]}',
+        run_tag=f'{snapshot}-{batch_tag.removeprefix("side_effects_")}',
+        store_uri=store_uri,
+        config=config,
+        client=client,
+    )
+
+
+def _revision_of(prompt: RegimenPrompt, response_model: type[BaseModel]) -> str:
+    return regimen_revision(HAIKU, load_prompt(prompt), response_model)
+
+
+def read_main_regimens(
+    units: list[Unit],
+    products: pl.DataFrame,
+    contexts: pl.DataFrame,
+    *,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any = None,
+) -> pl.DataFrame:
+    """Read, per product with a treatment context, what the rates of its section 4.8 are for.
+
+    Claude reads the product's first unit and up to five of its units with a table (``tableLocation`` on one of the
+    page's contexts), by ``page_text``.
+
+    Returns:
+        pl.DataFrame: One row per product read, with ``emaProductNumber``, ``hasDrugAloneData``, ``studiedWith``
+        (null when there are drug-alone data), ``studiedWithPartners``, ``regimenColumns`` and ``regimenReadError``
+        (null on success; the fields are null on error).
+
+    Raises:
+        ComputeAborted: If there is something to read, no client is given and the workspace id variable is unset.
+    """
+    inputs = _main_regimen_inputs(units, contexts)
+    inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
+    revision = _revision_of('main_regimen', MainRegimen)
+    contents: dict[str, list[dict]] = {}
+    texts: dict[str, str] = {}
+    for product, pages in inputs.items():
+        content = _main_regimen_content(_substances(inn.get(product)), pages)
+        where = ','.join(sorted(unit.unit_key for unit in pages))
+        digest = hashlib.sha256(content[0]['text'].encode('utf-8')).hexdigest()[:16]
+        texts[product] = f'{product}|{where}|{digest}|main_regimen={revision[:16]}'
+        contents[texts[product]] = content
+    outputs, errors = _run(
+        contents,
+        response_model=MainRegimen,
+        prompt='main_regimen',
+        record_model=REGIMEN_MODEL,
+        batch_tag='side_effects_regimen',
+        store_uri=store_uri,
+        snapshot=snapshot,
+        config=config,
+        client=client,
+    )
+    rows = []
+    for product in inputs:
+        text = texts[product]
+        read = MainRegimen.model_validate_json(outputs[text]) if text in outputs else None
+        rows.append({
+            'emaProductNumber': product,
+            'hasDrugAloneData': read.has_drug_alone_data if read else None,
+            'studiedWith': None if read is None or read.has_drug_alone_data else read.main_regimen,
+            'studiedWithPartners': [canonical_partner(p) for p in read.partners] if read else None,
+            'regimenColumns': read.regimen_columns if read else None,
+            'regimenReadError': None if read else errors.get(text, 'failed'),
+        })
+    return pl.DataFrame(
+        rows,
+        schema={
+            'emaProductNumber': pl.String,
+            'hasDrugAloneData': pl.Boolean,
+            'studiedWith': pl.String,
+            'studiedWithPartners': pl.List(pl.String),
+            'regimenColumns': pl.List(pl.String),
+            'regimenReadError': pl.String,
+        },
+    )
+
+
+def type_regimens(
+    contexts: pl.DataFrame,
+    products: pl.DataFrame,
+    *,
+    store_uri: str,
+    snapshot: str,
+    config: Config,
+    client: Any = None,
+) -> pl.DataFrame:
+    """Type each ``(product, treatmentDescription)``: by the rules where they decide, else by Claude.
+
+    Returns:
+        pl.DataFrame: One row per pair with a treatment, with ``regimenType`` and ``regimenPartners``; null
+        when the rules miss and the request failed, then ``regimenTypeError`` is the error.
+
+    Raises:
+        ComputeAborted: If there is something to type, no client is given and the workspace id variable is unset.
+    """
+    pairs = (
+        contexts
+        .filter(pl.col('treatmentDescription').is_not_null())
+        .select('emaProductNumber', 'treatmentDescription')
+        .unique(maintain_order=True)
+        .to_dicts()
+    )
+    inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
+    revision = _revision_of('regimen_type', RegimenType)
+    decided: dict[tuple[str, str], tuple[str, list[str]]] = {}
+    contents: dict[str, list[dict]] = {}
+    texts: dict[tuple[str, str], str] = {}
+    for pair in pairs:
+        product, treatment = pair['emaProductNumber'], pair['treatmentDescription']
+        substances = _substances(inn.get(product))
+        if (result := type_regimen(treatment, substances)) is not None:
+            decided[product, treatment] = result
+            continue
+        text = f'{product}|{"; ".join(substances)}|{treatment}|regtype={revision[:16]}'
+        texts[product, treatment] = text
+        contents[text] = [
+            {
+                'type': 'text',
+                'text': f'Active substances: {"; ".join(substances) or "unknown"}\nTreatment: {treatment}',
+            }
+        ]
+    outputs, errors = _run(
+        contents,
+        response_model=RegimenType,
+        prompt='regimen_type',
+        record_model=TYPING_MODEL,
+        batch_tag='side_effects_regtype',
+        store_uri=store_uri,
+        snapshot=snapshot,
+        config=config,
+        client=client,
+    )
+    rows = []
+    for pair in pairs:
+        key = (pair['emaProductNumber'], pair['treatmentDescription'])
+        error = None
+        if key in decided:
+            kind, partners = decided[key]
+        elif texts[key] in outputs:
+            answer = RegimenType.model_validate_json(outputs[texts[key]])
+            own = {canonical_partner(s) for s in _substances(inn.get(key[0]))}
+            kind = answer.regimen_type
+            partners = sorted({c for p in answer.partners if (c := canonical_partner(p)) and c not in own})
+        else:
+            kind, partners = None, None
+            error = errors.get(texts[key], 'failed')
+        rows.append({
+            'emaProductNumber': key[0],
+            'treatmentDescription': key[1],
+            'regimenType': kind,
+            'regimenPartners': partners,
+            'regimenTypeError': error,
+        })
+    return pl.DataFrame(
+        rows,
+        schema={
+            'emaProductNumber': pl.String,
+            'treatmentDescription': pl.String,
+            'regimenType': pl.String,
+            'regimenPartners': pl.List(pl.String),
+            'regimenTypeError': pl.String,
+        },
+    )

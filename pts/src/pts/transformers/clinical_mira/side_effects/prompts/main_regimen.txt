@@ -1,0 +1,9 @@
+You read the opening and the tables of section 4.8 (Undesirable effects) of one medicine's product information, to find out what its adverse reaction rates are for.
+
+You are given the medicine's active substances, the opening page of section 4.8, and up to five pages that hold tables. Answer from the text alone.
+
+- "has_drug_alone_data": true when the label gives rates for the medicine given alone (monotherapy, or no partner drug named).
+- If not, "main_regimen" is the regimen the rates are for, and "partners" lists the other drugs in it by name. Take it from the opening or the table caption. Never choose it by counting how often a regimen is mentioned. Write main_regimen in the short form "with" and the partners, joined by "and" or "or" as the label joins them: "with melphalan and prednisone", "with letrozole or fulvestrant". Leave out the medicine's own name and words such as "in combination".
+- "regimen_columns" lists the table column headings or captions that name a regimen. Leave it empty when there are none.
+
+When has_drug_alone_data is true, main_regimen is null and partners is empty. Name drugs, not drug classes.

@@ -2,15 +2,18 @@
 
 Each downloaded product's PDF is cut into page units, and every unit is extracted ``runs`` times through the record
 store, so a rerun computes only what the store lacks. The extractions become grounded contexts, dropped contexts and
-a per-product summary; the summary rows the runs disagree on, and a sample of the rest, are judged. The snapshot is
-five write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``, ``contexts``, ``rejected`` (the
-summary rows the judge answered ``no`` to) and, last, ``summary``, so a published summary means a complete snapshot.
+a per-product summary; of its ``product`` and ``combination`` rows, those the runs disagree on and a sample of the
+rest are judged. The snapshot is five write-once tables beneath ``<destination>/<tag>/``: ``products``, ``dropped``,
+``contexts``, ``rejected`` (the summary rows the judge answered ``no`` to) and, last, ``summary``, so a published
+summary means a complete snapshot.
 """
 
 from __future__ import annotations
 
 import io
+import multiprocessing
 import os
+from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
@@ -29,7 +32,9 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     record_text,
 )
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
+from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
+from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
 from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
@@ -40,6 +45,10 @@ if TYPE_CHECKING:
 
 JUDGE_SEED = 0
 """Seed of the sample of agreed summary rows sent to the judge."""
+DEFAULT_FILTER = 'attribution = product'
+"""The filter a reader of the summary applies unless they ask for other attributions."""
+JUDGED_ATTRIBUTIONS = ('product', 'combination')
+"""The attributions the judge's question fits; rows of the others keep a null verdict and stay in the summary."""
 JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
 
 
@@ -73,6 +82,9 @@ class SideEffectsEmaSettings(BaseModel):
     max_judge: int | None = None
     """The most judge requests the run may send, or None for no limit. Beyond it a seeded subset is judged,
         the reserved share of agreed rows first, then disagreements, and the other selected rows keep a null verdict."""
+    confidence_model: dict[str, float] | None = None
+    """Coefficients of the summary's ``confidence`` (``intercept`` and the features of ``layers.CONFIDENCE_FEATURES``),
+        or None to leave it null. Part of the snapshot tag when set."""
     workspace_id_env: str = 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'
     """Name of the environment variable holding the Claude workspace id."""
 
@@ -84,6 +96,7 @@ class SideEffectsEmaSettings(BaseModel):
             'judge_sample_share': self.judge_sample_share,
             'judge_prose_share': self.judge_prose_share,
             'judge_sample_reserve': self.judge_sample_reserve,
+            **({} if self.confidence_model is None else {'confidence_model': self.confidence_model}),
         }
 
 
@@ -104,18 +117,38 @@ def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     )
 
 
+def _read_product(number: str, uri: str, config: Config) -> list[Unit] | str:
+    """The page units of one product's PDF, or the error that kept it from being read or cut."""
+    try:
+        content, _ = StorageHandle(uri, config=config).read()
+        return build_units(content, number)
+    except Exception as e:
+        logger.error(f'{number}: could not cut {uri} into units: {e}')
+        return f'{type(e).__name__}: {e}'
+
+
 def _product_units(manifest: pl.DataFrame, pdf_dir: str, config: Config) -> tuple[list[Unit], dict[str, str]]:
-    """The page units of every product, and the error of each product whose PDF could not be read or cut."""
+    """The page units of every product, and the error of each product whose PDF could not be read or cut.
+
+    One product a task over a process pool of the machine's cores; results are gathered in manifest order.
+    """
+    rows = manifest.select('emaProductNumber', 'pdfPath').rows()
+    if not rows:
+        return [], {}
+    numbers = [number for number, _ in rows]
+    uris = [f'{pdf_dir.rstrip("/")}/{pdf_path.rpartition("/")[2]}' for _, pdf_path in rows]
     units: list[Unit] = []
     errors: dict[str, str] = {}
-    for number, pdf_path in manifest.select('emaProductNumber', 'pdfPath').iter_rows():
-        uri = f'{pdf_dir.rstrip("/")}/{pdf_path.rpartition("/")[2]}'
-        try:
-            content, _ = StorageHandle(uri, config=config).read()
-            units += build_units(content, number)
-        except Exception as e:
-            logger.error(f'{number}: could not cut {uri} into units: {e}')
-            errors[number] = f'{type(e).__name__}: {e}'
+    # spawn, not fork: polars' thread pool does not survive a fork
+    with ProcessPoolExecutor(
+        max_workers=min(os.cpu_count() or 1, len(rows)), mp_context=multiprocessing.get_context('spawn')
+    ) as pool:
+        for number, result in zip(numbers, pool.map(_read_product, numbers, uris, [config] * len(rows)), strict=True):
+            if isinstance(result, str):
+                logger.error(f'{number}: {result}')
+                errors[number] = result
+            else:
+                units += result
     return units, errors
 
 
@@ -282,7 +315,7 @@ def _retry_capped(
 def _products(
     manifest: pl.DataFrame, units: list[Unit], extractions: pl.DataFrame, pdf_errors: dict[str, str]
 ) -> pl.DataFrame:
-    """The manifest rows with their number of units, ``status`` and the error of a failed product.
+    """The manifest rows with their number of units, ``status``, the error of a failed product and its substances.
 
     ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
     has no output in some run; ``no_section``: no 4.8 was found.
@@ -325,6 +358,12 @@ def _products(
             .otherwise(pl.lit('extracted'))
         )
         .drop('pdfError', 'extractionError')
+        .with_columns(
+            activeSubstances=pl.col('inn').map_elements(
+                active_substances, return_dtype=pl.List(pl.String), skip_nulls=False
+            )
+        )
+        .with_columns(combinationProduct=pl.col('activeSubstances').list.len() > 1)
     )
 
 
@@ -402,10 +441,30 @@ def stage_side_effects(
     extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending + retries, config, client)
     unit_rows = units_frame(units)
     contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
-    summary = summary_frame(contexts)
+    regimens = read_main_regimens(
+        units,
+        manifest,
+        contexts,
+        store_uri=settings.store_uri,
+        snapshot=settings.snapshot,
+        config=config,
+        client=client,
+    )
+    typed = type_regimens(
+        contexts, manifest, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=client
+    )
+    contexts = label_contexts(contexts, manifest, regimens, typed)
+    summary = summary_frame(
+        contexts,
+        manifest.join(regimens, on='emaProductNumber', how='left', maintain_order='left'),
+        settings.confidence_model,
+    )
 
     selected = select_for_judging(
-        summary, settings.judge_sample_share, seed=JUDGE_SEED, prose_share=settings.judge_prose_share
+        summary.filter(pl.col('attribution').is_in(JUDGED_ATTRIBUTIONS)),
+        settings.judge_sample_share,
+        seed=JUDGE_SEED,
+        prose_share=settings.judge_prose_share,
     )
     selected_count = selected.height
     selected = cap_judging(
@@ -440,7 +499,9 @@ def stage_side_effects(
     ).drop('eventKey')
     rejected = summary.filter(pl.col('judgeVerdict') == 'no')
     summary = summary.filter(pl.col('judgeVerdict').is_null() | (pl.col('judgeVerdict') != 'no'))
-    products = _products(manifest, units, extractions, pdf_errors)
+    products = _products(manifest, units, extractions, pdf_errors).join(
+        regimens, on='emaProductNumber', how='left', maintain_order='left'
+    )
 
     statuses = products['status'].value_counts()
     counts = {
@@ -455,6 +516,9 @@ def stage_side_effects(
         'judged': judged.height,
         'retried': retried,
         'halved': halved,
+        'regimen_reads': regimens.height,
+        'regimen_types': typed.height,
+        'by_attribution': {a: int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()},
     }
     judge_counts = {
         'max_judge': settings.max_judge,
@@ -462,7 +526,7 @@ def stage_side_effects(
         'judged': judged.height,
         'dropped_by_cap': selected_count - judged.height,
     }
-    metadata = {**metadata, 'counts': counts, 'judge': judge_counts}
+    metadata = {**metadata, 'counts': counts, 'judge': judge_counts, 'default_filter': DEFAULT_FILTER}
     uri = f'{destination.rstrip("/")}/{tag}'
     published = False
     for table, frame in (

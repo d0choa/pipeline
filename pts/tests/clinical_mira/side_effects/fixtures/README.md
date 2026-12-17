@@ -11,6 +11,8 @@ PDF slices of EMA product-information documents, built by `build_fixtures.py`
 - `near_duplicate_smpcs.pdf`: the `1. NAME` page and 4.8 to section 5 of the 5 mg and 10 mg SmPCs in the
   Olanzapine Glenmark product information (EMEA/H/C/001086); their 4.8 texts differ in page numbers only
   (word 5-gram Jaccard 0.90).
+- `pdfplumber_blind.pdf`: the tablets SmPC's `1. NAME` page and its 4.8 to 4.9 pages in the Norvir product
+  information (EMEA/H/C/000127), from which pdfplumber reads no characters and pdfium reads them all.
 
 Source: European Medicines Agency (EMA), https://www.ema.europa.eu. EMA documents are reused
 with acknowledgement of the source.

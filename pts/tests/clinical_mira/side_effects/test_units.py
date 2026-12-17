@@ -15,9 +15,11 @@ from pts.transformers.clinical_mira.side_effects.units import (
     distinct_sections,
     find_sections,
     half_units,
+    locate,
     locate_sections,
     near_duplicate,
     normalise,
+    pages_to_read,
 )
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -291,3 +293,125 @@ def test_half_units_keys():
     assert second.unit_key == f'{unit.unit_key}|half=2'
     assert first.page_text == second.page_text == unit.page_text
     assert (first.page, first.smpc_id, first.has_context) == (unit.page, unit.smpc_id, unit.has_context)
+
+
+def _loose(*pages: list[str]) -> list[tuple[int, float, str]]:
+    """pdfium-style lines: each page's lines in text order."""
+    return [(page, float(n), text) for page, lines in enumerate(pages) for n, text in enumerate(lines)]
+
+
+def test_pages_to_read_heading_to_end_and_smpc_starts():
+    lines = _loose(
+        ['1', '1. NAME OF THE MEDICINAL PRODUCT', 'Drug A 10 mg'],  # 0: SmPC start, name below it
+        ['4.4 Special warnings'],
+        ['4.7 Effects on ability to drive', '4.8 Undesirable effects'],  # 2: heading
+        ['Common: rash'],
+        ['4.9 Overdose'],  # 4: end
+        ['5.1 Pharmacodynamic properties'],
+        ['1. NAME OF THE MEDICINAL PRODUCT'],  # 6: SmPC start, last line: its name is on the next page with text
+        [],
+        ['Drug A 20 mg'],  # 8
+        ['4.8', 'Undesirable effects'],  # 9: heading split over two lines
+        ['Very common: headache'],
+        ['1. NAME OF THE MEDICINAL PRODUCT'],  # 11: the next SmPC ends the section without a 4.9
+        ['ANNEX III'],
+        ['1. NAME OF THE MEDICINAL PRODUCT'],  # 13: labelling, past the last section
+    )
+    assert pages_to_read(lines, 14) == {0, 2, 3, 4, 6, 7, 8, 9, 10, 11}
+
+
+def test_pages_to_read_section_runs_to_the_document_end():
+    lines = _loose(['1. NAME OF THE MEDICINAL PRODUCT', 'Drug A'], ['4.8 Undesirable effects'], ['rash'], ['pruritus'])
+    assert pages_to_read(lines, 4) == {0, 1, 2, 3}
+
+
+def test_pages_to_read_falls_back_to_every_page():
+    assert pages_to_read(_loose(['1. NAME OF THE MEDICINAL PRODUCT', 'Drug A'], ['4.9 Overdose']), 2) is None
+    far = _loose(['4.8 Undesirable effects'], *[['rash']] * MAX_SECTION_PAGES, ['4.9 Overdose'])
+    assert pages_to_read(far, len(far)) is None
+
+
+@pytest.mark.parametrize(
+    'chosen',
+    [
+        {4},  # the section runs past the pages read: every page is read
+        {0, 1},  # no 4.8 among the pages read, against pdfium's one: every page is read
+    ],
+)
+def test_find_sections_reads_every_page_when_the_chosen_ones_fall_short(monkeypatch, chosen):
+    expected = find_sections(read('vaxchora_4_8.pdf'))
+    monkeypatch.setattr(units, 'pages_to_read', lambda lines, page_count: chosen)
+    assert find_sections(read('vaxchora_4_8.pdf')) == expected
+
+
+def test_find_sections_reads_only_the_chosen_pages(monkeypatch):
+    read_pages = []
+    plumber_lines = units._plumber_lines
+    monkeypatch.setattr(
+        units, '_plumber_lines', lambda doc, indices: read_pages.append(list(indices)) or plumber_lines(doc, indices)
+    )
+    [section] = find_sections(read('vaxchora_4_8.pdf'))
+    assert read_pages == [[1, 4, 5]]  # the SmPC start, the 4.8 page and the 4.9 page; not the title or 4.4 pages
+    assert [page for page, _ in section.pages] == [4, 5]
+
+
+def test_heading_after_a_sentence_end():
+    # Waylivra: "... drive and use machines. 4.8 Undesirable" / "effects"
+    sentence = 'Volanesorsen has no or negligible influence on the ability to drive and use machines.'
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Waylivra 285 mg solution for injection in pre-filled syringe'),
+        (5, 400.0, f'{sentence} 4.8 Undesirable'),
+        (5, 412.0, 'effects'),
+        (6, 100.0, 'thrombocytopenia'),
+        (7, 200.0, '4.9 Overdose'),
+    ]
+    assert locate_sections(lines) == []
+    assert locate(lines) == [
+        Located(
+            1,
+            'Waylivra 285 mg solution for injection in pre-filled syringe',
+            [(5, 400.0, None), (6, None, None), (7, None, 200.0)],
+        )
+    ]
+
+
+def test_heading_after_a_sentence_end_only_where_no_heading_starts_a_line():
+    lines = [
+        (0, 50.0, '1. NAME OF THE MEDICINAL PRODUCT'),
+        (0, 60.0, 'Drug A'),
+        (0, 300.0, 'Reported in trials. 4.8 Undesirable effects are listed below.'),
+        (1, 100.0, '4.8 Undesirable effects'),
+        (1, 200.0, '4.9 Overdose'),
+    ]
+    assert locate(lines) == [Located(1, 'Drug A', [(1, 100.0, 200.0)])]
+
+
+def test_section_located_on_pdfium_text_when_pdfplumber_reads_none():
+    # Norvir: pdfplumber reads no characters from these pages, pdfium reads them all
+    [section] = find_sections(read('pdfplumber_blind.pdf'))
+    assert section.pdfium_text
+    assert section.smpc_name.startswith('Norvir')
+    assert section.text.startswith('24 4.8 Undesirable effects')  # pdfium reads the page number first
+    assert 'Overdose' not in section.text
+    assert [page for page, _ in section.pages] == [1, 2, 3, 4]
+    built = build_units(read('pdfplumber_blind.pdf'), 'EMEA/H/C/000127')
+    assert [u.page for u in built] == [2, 3, 4, 5]
+    assert built[0].page_text == normalise(built[0].page_text_alt)
+    assert built[1].context_text == built[0].page_text
+
+
+def test_find_sections_reads_every_page_when_the_chosen_ones_locate_none(monkeypatch):
+    # pdfium's text has "4.8Undesirable effects": its loose search finds a candidate, its strict locate counts none
+    expected = find_sections(read('vaxchora_4_8.pdf'))
+    pdfium_lines = units._pdfium_lines
+
+    def squeezed(source, index, *, tops=False):
+        lines = pdfium_lines(source, index, tops=tops)
+        return lines if tops else [(p, t, text.replace('4.8 Undesirable', '4.8Undesirable')) for p, t, text in lines]
+
+    monkeypatch.setattr(units, '_pdfium_lines', squeezed)
+    monkeypatch.setattr(units, 'pages_to_read', lambda lines, page_count: {0, 1})
+    sections = find_sections(read('vaxchora_4_8.pdf'))
+    assert sections == expected
+    assert not sections[0].pdfium_text

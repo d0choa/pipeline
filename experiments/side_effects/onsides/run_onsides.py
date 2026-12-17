@@ -24,6 +24,7 @@ from otter.config.model import Config
 from pts.transformers.clinical_mira.side_effects.extract import EXTRACT_PROMPT, extract_units
 from pts.transformers.clinical_mira.side_effects.layers import contexts_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
+from pts.transformers.clinical_mira.side_effects.units import build_units
 from pts.transformers.clinical_mira.side_effects_ema import (
     SideEffectsEmaSettings,
     _product_units,
@@ -105,11 +106,31 @@ def roles_by_product(contexts: pl.DataFrame) -> dict[str, dict[str, set[str]]]:
     return result
 
 
+def with_label_text(rows: list[dict], pdf_dir: Path) -> list[dict]:
+    """The rows with ``label_text``, our PDF's 4.8 text, which ``clean_annotations`` checks phrases against."""
+    result = []
+    for row in rows:
+        pdf = pdf_dir / (row['emaProductNumber'].replace('/', '_') + '.pdf')
+        units = build_units(pdf.read_bytes(), row['emaProductNumber']) if pdf.exists() else []
+        result.append({
+            **row,
+            'label_text': ' '.join(' '.join((u.page_text, u.page_text_alt, u.context_text)) for u in units)
+            if units
+            else None,
+        })
+    return result
+
+
+def majority_events(contexts: pl.DataFrame, *, runs: int = 3) -> dict[str, set[str]]:
+    """The events at least two of three runs state: ``eventAgreement`` (``agreement`` is per context)."""
+    return events_by_product(contexts.filter(pl.col('eventAgreement') >= 2 / runs - 1e-9))
+
+
 def clean_rows(rows: list[dict]) -> tuple[list[dict], Counter]:
     """The rows with cleaned annotations, and how many annotations each rule dropped (or read shifted) over all rows."""
     cleaned, dropped = [], Counter()
     for row in rows:
-        kept, counts = clean_annotations(row['adverse_events'], row.get('section_text'))
+        kept, counts = clean_annotations(row['adverse_events'], row.get('section_text'), row.get('label_text'))
         dropped.update(counts)
         cleaned.append({**row, 'adverse_events': kept})
     return cleaned, dropped
@@ -249,14 +270,13 @@ def main() -> None:
     full = events_by_product(contexts)
     roles = roles_by_product(contexts)
     forms = forms_by_product(contexts)
-    majority = 2 / settings.runs - 1e-9
     arms = {
         'union': full,
         'union_reactions': events_by_product(contexts, reactions_only=True),
-        'majority': events_by_product(contexts.filter(pl.col('agreement') >= majority)),
+        'majority': majority_events(contexts, runs=settings.runs),
     }
     report = {'stats': stats, 'cost': cost(config.work_path), 'prompt': args.prompt, 'effort': args.effort, 'arms': {}}
-    cleaned, dropped = clean_rows(rows)
+    cleaned, dropped = clean_rows(with_label_text(rows, args.pdf_dir))
     report['annotations'] = {
         'raw': sum(len(r['adverse_events']) for r in rows),
         'clean': sum(len(r['adverse_events']) for r in cleaned),

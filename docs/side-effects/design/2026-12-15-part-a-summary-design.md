@@ -118,8 +118,8 @@ footnoted as seen with a component is `component` only when the context carries 
 | `regimenColumns` | the regimens the label reports rates for, structured, for display |
 
 **Main-regimen read.** One small model call per product that has any context with a treatment (1,005 products). Input:
-the text of section 4.8's first page and of any page with a table, read from the PDF with pypdfium2 (seconds per
-PDF; the stored contexts hold no captions, and units are rebuilt from PDFs, not stored). Output: whether the label has
+the text of the product's first section-4.8 unit and of its units with a table (`Unit.page_text`), which the DAG
+run builds anyway. Output: whether the label has
 drug-alone data, and the main regimen with canonical partners. The reason it is read and not counted: Thalidomide's
 dexamethasone contexts (30) outnumber its MPT ones (25), and MPT is named only in a caption.
 
@@ -241,12 +241,14 @@ Afstyla, Kalydeco and Rybelsus.
 - Function and module layout of the labelling step (a new module beside `layers.py` is the obvious place).
 - The regimen-typing rules and the prompt of the two small calls; the model (Haiku 5.5 unless it cannot do it).
 - How far the term-variant table goes.
-## Rebuild route (my call)
+## Rebuild route (my call, revised in the plan)
 
-A full DAG rerun pays nothing for extraction but re-reads every PDF (4.7 hours of the last run). Part A adds a
-rebuild mode to the step: it reads a previous snapshot's `products` and `contexts`, runs labelling, summary and judge,
-and writes a new staging tag. The normal path runs the same labelling, so both give one result. The snapshot's tables
-gain columns and struct fields under a new tag; nothing downstream reads them yet (only the staging DAG configs name
+The rebuild is a normal staging DAG run over the full manifest with `logic_version` bumped, so it writes a new tag. It
+pays nothing for extraction (every unit record is in the store) but re-reads the PDFs, about 4.5 hours on the DAG's VM.
+A rebuild-from-snapshot mode was considered and dropped: the judge and the main-regimen read need the page units, so
+it would read the PDFs anyway. During development the rules run on the stored full-run `contexts` locally, through an
+experiments script, with the main-regimen reads fetched from the record store once they exist. The snapshot's tables
+gain columns and struct fields under the new tag; nothing downstream reads them yet (only the staging DAG configs name
 the dataset), so no reader changes.
 
 ## Budget (my call)

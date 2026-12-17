@@ -366,3 +366,61 @@ fallback) and each must be tested alone.
 2026-12-15 · David · As in the backlog's "Regimens" item: structure the treatment; with drug-alone data the headline
 comes from it; without, the label's main regimen (read from the label, not counted) is the drug's rate; any other
 regimen keeps its band scoped by `frequencyCategoryRegimen`; a product-level `studiedWith` holds the main regimen.
+
+## D44 — Joined terms stay split; the label's wording and a shared-rate flag travel with them
+
+2026-12-16 · David · From Ines's review ("nausea/vomiting (73%)" gives nausea 73% and vomiting 73%). In the full
+run 478 products have a joined pair, 324 distinct pairs (nausea/vomiting 45 products, asthenia/fatigue 25,
+SJS/TEN 24). MedDRA lists the halves as separate preferred terms, and OnSIDES's EU and UK annotators split them
+(nausea/vomiting → Nausea + Vomiting in 8 of 8 clean EU cases), as does the gold. So the rows stay split. Each
+context keeps the term as the label wrote it, and a flag says its rate is shared by the joined terms; the summary
+entry carries the flag, so the rate is not read as the rate of one term alone. No row for the joint term. Synonym
+pairs (weight decreased/weight loss) collapse in mapping. Grouped terms (ILD/pneumonitis, SJS/TEN) follow the same
+rule for now. Replaces the backlog's "whole term as a grouping" proposal for compound table terms.
+
+## D45 — Formerly authorised EMA medicines are in scope
+
+2026-12-16 · David · From Ines's review: for safety, a withdrawn medicine's label matters most, and the intake kept
+only `medicine_status == 'Authorised'`. On 2026-12-10, 412 non-authorised human medicines still list a
+product-information PDF (409 in English). In scope from the next extraction: the 384 that were once authorised
+(withdrawn 330, lapsed 26, expired 17, revoked 10, suspended 1). Left out: the 28 never authorised (application
+withdrawn 24, refused 4), whose document is not an approved label *(controller's call)*. Each product keeps
+`medicineStatus`, its authorisation date and its end date, through to the summary. Three gold labels come back
+(Olanzapine Apotex and Sustiva, withdrawn; Docetaxel Mylan 002317, lapsed). EMA gives no withdrawal reason (210 of
+the 412 share an active substance with an authorised product; many withdrawals are commercial); telling safety
+withdrawals apart needs another source and is not part of this decision. Cost, about 1,850 units at plan 1's rate:
+roughly $13 extraction plus the judge, so the run needs approval under D21.
+
+## D46 — The unstated headline vote is decided per table block
+
+2026-12-16 · controller, on David's "fix this next" · The first full Part A run lost 5,355 headlines against the
+run before it: on drug-alone labels a context with no stated regimen could not vote when the event had a combination
+context anywhere in the label (Isentress 9 → 199 product rows without a headline). The vote is now decided per
+block: the "Table N" `tableLocation` names, on its SmPC, else the page. An unstated context votes unless its block
+holds a won combination context of the product and no drug-alone context. "X alone or in combination with …" is
+typed `pooled`. Lost headlines fell to 4,173 (4,102 after the rerun's re-typing), Isentress to 8. Two looser rules
+(a count majority, 2,495 lost; the majority on pages only, 2,777) each leaked a combination band as the drug's own
+in 4 of 40 sampled rows (10%, twice the 1-in-20 bar), all from combination tables `tableLocation` does not name. A
+wrong headline is worse than a missing one, and the band stays an entry, so the stricter rule stays; about 1,700 rows
+(about 85% right by the sample) wait for table captions read from the page text (backlog).
+`research/2026-12-16-part-a-rebuild.md`.
+
+## D47 — The Part A rerun sends no new judge requests
+
+2026-12-16 · controller · The rerun after D46 set `max_judge` 0 (and `max_compute` 400) for `side_effects_ema`, for that one run only; the
+standing values (`max_compute` 38000, `max_judge` 2000) are restored at merge (D48). Stored verdicts are reused,
+no new row is judged. The sample run ($4.67) and the first full run ($12.84) had taken the plan to about $17.7 of
+David's $20. The rerun cost $0.44. Cost: rows whose judge text changed go unjudged, and the judge's sample group
+shrank from 349 to 103 judged rows, so the weighted judge precision (0.970 against 0.982) rests on a small sample;
+settling it takes about $2.7 more (David's decision, `research/2026-12-16-part-a-rebuild.md`).
+
+## D48 — Part A accepted with both gates narrowly failing
+
+2026-12-17 · David · Part A is accepted although two gates missed by a hair:
+
+- Gold reactions-only precision 0.8455 against 0.8505 (D40 class/other_product rows; recall +0.033; without them
+  0.8497).
+- Weighted judge precision 0.979 (95% 0.971–0.986) on a fresh 350-row sample against 0.982 (difference −0.003, 95%
+  −0.013 to +0.007; fresh rows alone 0.994).
+
+`research/2026-12-16-part-a-rebuild.md`.

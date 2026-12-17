@@ -1,0 +1,35 @@
+new (first Part A run) all rows {"precision": 0.9866, "unclear_share": 0.0033, "sample_weight": 0.8268, "sample_n_judged": 413, "sample_precision": 1.0, "sample_unclear": 0.0, "prose_only_weight": 0.0784, "prose_only_n_judged": 614, "prose_only_precision": 0.9186, "prose_only_unclear": 0.0163, "disagreement_weight": 0.0948, "disagreement_n_judged": 3590, "disagreement_precision": 0.9265, "disagreement_unclear": 0.0214}
+shape: (4, 3)
+┌───────┬───────┬──────┐
+│ inOld ┆ inV7  ┆ len  │
+│ ---   ┆ ---   ┆ ---  │
+│ bool  ┆ bool  ┆ u32  │
+╞═══════╪═══════╪══════╡
+│ false ┆ true  ┆ 1623 │
+│ false ┆ false ┆ 124  │
+│ true  ┆ true  ┆ 2346 │
+│ true  ┆ false ┆ 119  │
+└───────┴───────┴──────┘
+rerun sample-stratum verdicts shape: (2, 2)
+┌──────────────┬───────┐
+│ judgeVerdict ┆ count │
+│ ---          ┆ ---   │
+│ str          ┆ u32   │
+╞══════════════╪═══════╡
+│ yes          ┆ 101   │
+│ no           ┆ 2     │
+└──────────────┴───────┘
+shape: (2, 8)
+┌──────────────────┬─────────────────┬─────────────┬──────────────┬─────────────────┬──────────────────┬────────────────┬─────────────────┐
+│ emaProductNumber ┆ adverseEvent    ┆ judgeReason ┆ judgeVerdict ┆ judgeReason_old ┆ judgeVerdict_old ┆ judgeReason_v7 ┆ judgeVerdict_v7 │
+│ ---              ┆ ---             ┆ ---         ┆ ---          ┆ ---             ┆ ---              ┆ ---            ┆ ---             │
+│ str              ┆ str             ┆ str         ┆ str          ┆ str             ┆ str              ┆ str            ┆ str             │
+╞══════════════════╪═════════════════╪═════════════╪══════════════╪═════════════════╪══════════════════╪════════════════╪═════════════════╡
+│ EMEA/H/C/004143  ┆ cystitis        ┆ sample      ┆ no           ┆ null            ┆ null             ┆ null           ┆ null            │
+│ EMEA/H/C/005178  ┆ Cardiac failure ┆ sample      ┆ no           ┆ null            ┆ null             ┆ null           ┆ null            │
+└──────────────────┴─────────────────┴─────────────┴──────────────┴─────────────────┴──────────────────┴────────────────┴─────────────────┘
+old sample-judged rows in rerun: verdict kept 17 of 349
+rows judged in old and rerun 2420 same verdict 2420
+rerun weights x old stratum precisions: 0.9815
+old weights x rerun stratum precisions: 0.9707
+rerun sample stratum 101 / 103 wilson 0.932 0.995

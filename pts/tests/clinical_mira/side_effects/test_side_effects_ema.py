@@ -1,5 +1,7 @@
+import hashlib
 import itertools
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -641,3 +643,207 @@ def test_judged_no_rows_rejected(tmp_path: Path) -> None:
     counts = json.loads((root / 'rejected' / 'metadata.json').read_text())['counts']
     assert counts['rejected'] == 1
     assert counts['summary'] == summary.height
+
+
+def test_only_product_and_combination_rows_are_judged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_summary_frame = module.summary_frame
+
+    def with_a_class_row(*args: Any, **kwargs: Any) -> pl.DataFrame:
+        summary = real_summary_frame(*args, **kwargs)
+        first = pl.int_range(pl.len()) == 0
+        return summary.with_columns(
+            attribution=pl.when(first).then(pl.lit('class')).otherwise('attribution'),
+            agreement=pl.when(first).then(0.5).otherwise('agreement'),
+        )
+
+    monkeypatch.setattr(module, 'summary_frame', with_a_class_row)
+    batches = FakeBatches(judge_no=100)
+
+    stats = _stage(tmp_path, batches)
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    rejected = pl.read_parquet(root / 'rejected' / 'data.parquet')
+    judge_requests = [r for batch in batches.created for r in batch if 'Does this page' in str(r)]
+    assert len(judge_requests) == rejected.height
+    assert rejected['attribution'].unique().to_list() == ['product']
+    assert summary['attribution'].to_list() == ['class']
+    assert summary['agreement'].to_list() == [0.5]
+    assert summary['judgeVerdict'].to_list() == [None]
+    assert summary['judgeReason'].to_list() == [None]
+
+
+TREATED = {
+    'adverse_events': [
+        {
+            **EXTRACTION['adverse_events'][0],
+            'contexts': [
+                {**EXTRACTION['adverse_events'][0]['contexts'][0], 'treatment_description': 'the 52 week cohort'}
+            ],
+        }
+    ]
+}
+
+
+class RegimenBatches(FakeBatches):
+    """FakeBatches that also answers the main-regimen read and the typing pass, and names each batch's kind."""
+
+    def kinds(self) -> list[str]:
+        names = []
+        for batch in self.created:
+            text = batch[0]['params']['messages'][0]['content'][-1]['text']
+            if text.startswith('Does this page'):
+                names.append('judge')
+            elif text.startswith('Active substances:') and 'Treatment:' in text:
+                names.append('regtype')
+            elif text.startswith('Active substances:'):
+                names.append('regimen')
+            else:
+                names.append('extract')
+        return names
+
+    def results(self, batch_id: str):
+        number = int(batch_id.split('_')[1])
+        kind = self.kinds()[number - 1]
+        if kind not in ('regimen', 'regtype'):
+            yield from super().results(batch_id)
+            return
+        answer = (
+            {'has_drug_alone_data': True, 'main_regimen': None, 'partners': [], 'regimen_columns': []}
+            if kind == 'regimen'
+            else {'regimen_type': 'pooled', 'partners': []}
+        )
+        for request in self.created[number - 1]:
+            message = SimpleNamespace(
+                stop_reason='end_turn',
+                content=[SimpleNamespace(type='text', text=json.dumps(answer))],
+                usage=SimpleNamespace(
+                    input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
+                ),
+            )
+            yield SimpleNamespace(
+                custom_id=request['custom_id'], result=SimpleNamespace(type='succeeded', message=message)
+            )
+
+
+def _stage_ultibro(tmp_path: Path, batches: RegimenBatches | None) -> dict[str, Any]:
+    rows = [{**ROWS[1], 'inn': 'indacaterol; glycopyrronium'}]
+    return stage_side_effects(
+        _source(tmp_path, rows),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path, judge_prose_share=1.0),
+        _config(tmp_path),
+        client=_client(batches) if batches else None,
+    )
+
+
+def test_snapshot_products_have_substances_and_combination_flag(tmp_path: Path) -> None:
+    stats = _stage_ultibro(tmp_path, RegimenBatches(TREATED))
+
+    products = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'products' / 'data.parquet')
+    assert products['activeSubstances'].to_list() == [['indacaterol', 'glycopyrronium']]
+    assert products['combinationProduct'].to_list() == [True]
+    assert products['hasDrugAloneData'].to_list() == [True]
+    for column in ('studiedWith', 'studiedWithPartners', 'regimenColumns', 'regimenReadError'):
+        assert column in products.columns
+
+
+def test_regimen_calls_run_after_contexts_before_summary(tmp_path: Path) -> None:
+    batches = RegimenBatches(TREATED)
+
+    stats = _stage_ultibro(tmp_path, batches)
+
+    kinds = batches.kinds()
+    assert kinds.index('regimen') > max(i for i, k in enumerate(kinds) if k == 'extract')
+    assert kinds.index('regimen') < kinds.index('regtype') < kinds.index('judge')
+    root = tmp_path / 'side_effects' / stats['tag']
+    metadata = json.loads((root / 'summary' / 'metadata.json').read_text())
+    assert metadata['default_filter'] == 'attribution = product'
+    assert metadata['counts']['regimen_reads'] == 1
+    assert 'regimen_types' in metadata['counts']
+    assert set(metadata['counts']['by_attribution']) <= {
+        'product',
+        'combination',
+        'component',
+        'other_product',
+        'class',
+    }
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    assert {'attribution', 'frequencyCategoryRegimen'} <= set(summary.columns)
+
+
+def test_rerun_pays_nothing(tmp_path: Path) -> None:
+    _stage_ultibro(tmp_path, RegimenBatches(TREATED))
+    batches = RegimenBatches(TREATED)
+
+    _stage_ultibro(tmp_path, batches)
+
+    assert batches.created == []
+
+
+def test_logic_version_is_8() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 8
+
+
+def test_regimen_and_judge_prompts_are_pinned() -> None:
+    prompts = Path(module.__file__).parent / 'side_effects' / 'prompts'
+    digests = {
+        name: hashlib.sha256((prompts / name).read_bytes()).hexdigest()
+        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt')
+    }
+    assert digests == {
+        'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
+        'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
+        'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
+    }, 'a prompt edit needs a logic_version bump (and new digests here)'
+
+
+def test_unset_workspace_aborts_when_regimen_records_are_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID', raising=False)
+    _stage_ultibro(tmp_path, RegimenBatches(TREATED))
+    shutil.rmtree(tmp_path / 'store' / 'side_effects_regimen')
+    shutil.rmtree(tmp_path / 'work')
+
+    with pytest.raises(ComputeAborted, match='cannot be sent to Claude'):
+        _stage_ultibro(tmp_path, None)
+
+
+def test_confidence_model_changes_the_snapshot_tag():
+    plain = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s')
+    fitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.0})
+    refitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.5})
+    assert plain.params() == SIDE_EFFECTS_EMA.params | {'runs': plain.runs} | {
+        k: getattr(plain, k) for k in ('judge_sample_share', 'judge_prose_share', 'judge_sample_reserve')
+    }
+    tags = {SIDE_EFFECTS_EMA.tag(s.params(), None) for s in (plain, fitted, refitted)}
+    assert len(tags) == 3
+
+
+def test_product_units_pool_keeps_manifest_order_and_errors(tmp_path, monkeypatch):
+    pools = []
+
+    class Pool(module.ProcessPoolExecutor):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pools.append(kwargs.get('max_workers', args[0] if args else None))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(module, 'ProcessPoolExecutor', Pool)
+    rows = [
+        _manifest_row('EMEA/H/C/000003', 'vaxchora_4_8.pdf'),
+        _manifest_row('EMEA/H/C/000001', 'missing.pdf'),
+        _manifest_row('EMEA/H/C/000002', 'two_smpcs.pdf'),
+        _manifest_row('EMEA/H/C/000004', 'no_section.pdf'),
+    ]
+    manifest = pl.DataFrame(rows).select('emaProductNumber', 'pdfPath')
+    units, errors = module._product_units(manifest, str(FIXTURES), _config(tmp_path))
+    expected = [
+        *build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000003'),
+        *build_units((FIXTURES / 'two_smpcs.pdf').read_bytes(), 'EMEA/H/C/000002'),
+    ]
+    assert [(u.ema_product_number, u.unit_key, u.page) for u in units] == [
+        (u.ema_product_number, u.unit_key, u.page) for u in expected
+    ]
+    assert list(errors) == ['EMEA/H/C/000001']
+    assert len(pools) == 1  # one pool over the products, read in worker processes
