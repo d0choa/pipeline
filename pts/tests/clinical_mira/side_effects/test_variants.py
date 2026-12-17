@@ -148,3 +148,13 @@ def test_product_variant_keeps_its_band_beside_a_combination_base():
         ('severe late onset neutropenia', 'product'),
     ]
     assert _entries(frame.row(1, named=True)) == {('rare', None, 'all')}
+
+
+def test_folded_row_without_a_base_canonical_takes_none_from_the_variant():
+    """Iscover: "Neutropenia" has no canonical term; the folded "Severe neutropenia" does not lend it its own."""
+    rows = [
+        ctx('11', 'Neutropenia', frequencyWord='rare'),
+        ctx('12', 'Severe neutropenia', termCanonical='Severe neutropenia', frequencyWord='rare', agreement=0.6),
+    ]
+    frame = summary(rows)
+    assert frame.select('adverseEvent', 'termCanonical').rows() == [('Neutropenia', None)]

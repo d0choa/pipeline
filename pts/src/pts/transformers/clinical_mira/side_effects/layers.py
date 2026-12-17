@@ -845,8 +845,10 @@ def summary_frame(
     with its percentage, else the fallback's, else the highest-``agreement``
     context. ``eventRole`` is the role with the largest single-context ``agreement``, ties to the more specific role;
     ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is ``manifestation``.
-    ``quoteWidened`` is true when every context in the row has a widened quote (false for contexts without the
-    column). ``eventKey`` is the merge key, unique per product.
+    ``adverseEvent`` and ``termCanonical`` come from the contexts stating the row key itself, when any is in the row,
+    so a folded variant never lends its name (Iscover "Neutropenia" keeps no canonical term rather than "Severe
+    neutropenia"). ``quoteWidened`` is true when every context in the row has a widened quote (false for contexts
+    without the column). ``eventKey`` is the merge key, unique per product.
     ``confidence`` is null, or with a ``confidence_model`` its :py:func:`apply_confidence`.
     """
     reads = products.select('emaProductNumber', 'hasDrugAloneData').unique('emaProductNumber')
@@ -906,10 +908,7 @@ def summary_frame(
             .mode()
             .sort()
             .first(),
-            pl.coalesce(
-                pl.col('termCanonical').filter(own_term).drop_nulls().first(),
-                pl.col('termCanonical').drop_nulls().first(),
-            ),
+            pl.col('termCanonical').filter(own_term).drop_nulls().first(),
             pl.col('rowAttribution').first().alias('attribution'),
             stated.alias('statedRank'),
             pl.when(postmarketing).then(pl.lit(_NOT_KNOWN)).alias('postmarketingRank'),
