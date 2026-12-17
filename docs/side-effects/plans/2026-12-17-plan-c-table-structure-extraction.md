@@ -6,13 +6,37 @@
 plan B** (`plans/2026-12-17-plan-b-summary-fixes.md`) is merged. It builds on B's code and interfaces:
 - `widen_quote` and `quoteWidened` (B Task 1);
 - `canonical_partners`, `abbreviates` and `isShadowed` (B Task 3);
-- B's table and prose blocks and the `statedTable` band (B Task 4). Task 8 here replaces the vote in those blocks;
+- the headline block of D46 (the named table, else the page) and `_combination_block`. B Task 4's table and prose
+  block split and its `statedTable` band were dropped (D50); Task 8 here builds them on structured tables;
 - `read_indications` (B Task 5) and the `study` and `outvoted` entry fields (B Task 6);
 - `variant_keys` (B Task 7);
-- `ProductRead`, `pdfSha256`, `downloadedAt` and `logic_version` 9 (B Task 8);
+- `ProductRead`, `pdfSha256` and `downloadedAt` (B Task 8), and `logic_version` 10 (B Task 12b, D57);
 - B's local rebuild and checks scripts (B Task 9).
 
 Where a B name has changed by the time this plan runs, follow the code and note the change in the ledger.
+
+### Plan B outcome (amendments)
+
+Plan B ran after this plan was written (`research/2026-12-17-part-b-rebuild.md`, D49–D58). Where this section and a
+task below disagree, this section wins.
+
+- **logic_version is 10 on main** (D57: run 1's published v9 snapshot forced a tenth bump). Plan C's bump is
+  **10 → 11**, once, in Task 9: `logic_version=11`, `test_logic_version_is_11` replacing `test_logic_version_is_10`,
+  and `test_staged_outputs.py` asserting 11 and looping over `(6, 7, 8, 9, 10)`. Any plan C sample or full run that
+  changes the summary computes under 11, so it cannot collide with a v10 snapshot.
+- **`statedTable` and the block split do not exist (D50).** B's leak sample read 3 leaks in 40 against a bar of 2,
+  and the code of both rules was removed. The headline block is D46's (`_combination_block`: the named table, else
+  the page). Task 8 builds both on structured tables: the block split from `tableNumber`, its continuation pages and
+  caption, and the stated table band from the column header. Task 10's leak sample (seed 11) reruns the leak read over the rows they give a headline,
+  with B's bar (at most 2 of 40) and B's leak cases (Cabometyx Table 3 continuation, Libtayo) among the checks.
+- **Fix the Libtayo column-group tie** in Task 8: a column-group header types the combination group `combination`,
+  so Libtayo arthritis no longer takes the combination group's "common". Add it as a Task 8 test.
+- **Shadowing keeps D51's agreement rule.** An `unstated` context is shadowed only by a typed column context whose
+  agreement is at least its own (B 12a; `test_thiotepa_riemser_less_agreed_typed_cell_shadows_nothing`). Any plan C
+  change to typing or shadowing (Tasks 7–8) keeps that condition and that test.
+- **Start the preflight from `backlog.md` "Part B leaves to plan C"**, not from this header's B-era list. It holds the
+  readers' open findings, the comparator-context scorer items, and `_retry_flagged` counting an attempt-2
+  `max_tokens` record as pending (fix it before the first capped DAG run, Task 11).
 
 **Goal:** Have the extraction keep each table's structure. That is:
 - table number, caption, column header, row footnote marks and the term as written;
@@ -80,7 +104,7 @@ plan 2d Task 4 (a prompt bump) for the pattern.
   - `side_effects_ema`: `max_compute` 38000, `max_judge` 2000;
   - `side_effects_ema_sample`: `max_compute` 200, `max_judge` 600.
 - **Snapshots are write-once.**
-  - The compute change bumps `logic_version` 9 → 10 once, in Task 9: `staged_outputs.SIDE_EFFECTS_EMA`,
+  - The compute change bumps `logic_version` 10 → 11 once, in Task 9: `staged_outputs.SIDE_EFFECTS_EMA`,
     `test_staged_outputs.py` and `test_logic_version_is_*`.
   - `EXTRACT_PROMPT` becomes `extract_v8`. `test_regimen_and_judge_prompts_are_pinned` gains the digest of
     `extract_v8.txt` and the new digest of `indication.txt` (Task 6).
@@ -579,17 +603,23 @@ plan 2d Task 4 (a prompt bump) for the pattern.
 - Test: `test_layers.py`
 
 **Interfaces:**
-- Consumes: `regimenType`, `tableNumber` and attribution after Task 7, and plan B's blocks.
+- Consumes: `regimenType`, `tableNumber`, `tableCaption` and `columnHeader`, and attribution after Task 7, and D46's
+  block (`_combination_block`; B's block split was dropped, D50).
 - Produces:
-  - **The block** is `(emaProductNumber, smpcId, table_key(tableNumber))`. When `tableNumber` is null, it is plan
-    B's block: the "Table N" `tableLocation` names, else the page's table or prose contexts.
+  - **The block** is `(emaProductNumber, smpcId, table_key(tableNumber))`. When `tableNumber` is null, it is D46's
+    block: the "Table N" `tableLocation` names, else the page. A continuation page of a numbered table joins that
+    table's block (B's Cabometyx leak).
   - `_all_combination_table() -> pl.Expr` is true for a context in a block whose own typed contexts (`regimenType`
     other than `unstated`) are all `combination`, at least one of them.
   - **Primary on a drug-alone label (`hasDrugAloneData` true):** own, won, eligible contexts whose `regimenType` is
     `alone`, `pooled` or `unstated`, or that are the main regimen. An `unstated` one does not vote when
     `_all_combination_table()` holds. `combination`, `sequence`, `comparator` and `component` contexts never vote.
-  - Labels without drug-alone data, and unread labels, keep today's rule. Plan B's `statedTable` band and the
-    headline order stay.
+  - Labels without drug-alone data, and unread labels, keep today's rule. The headline order stays.
+  - **The stated table band** (rebuilt here, D50): a band stated in a numbered table's column, for the row's own
+    regimen, is preferred to one derived from a prose percentage (Kalydeco dizziness: very common).
+  - **Column groups:** a `columnHeader` that names a combination group types that group's cells `combination`
+    (Libtayo arthritis).
+  - Shadowing keeps D51's agreement condition.
   - Update `_headline_flags`'s docstring. D46 is replaced in the decision log in Task 12.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -602,14 +632,17 @@ plan 2d Task 4 (a prompt bump) for the pattern.
   - `test_kalydeco_ear_pain_gets_headline`: plan B's `test_kalydeco_monotherapy_row_without_primary_stays_null` is
     turned around. Ear pain in Table 4, captioned for ivacaftor alone, gets its band.
   - `test_no_drug_alone_rule_unchanged`: Ibrance's main regimen rule is as before.
+  - `test_stated_table_band_wins_over_prose_band`: Kalydeco dizziness is very common.
+  - `test_continuation_page_joins_its_table_block`: Cabometyx Table 3's continuation page is not its own block.
+  - `test_libtayo_column_group_is_combination`: arthritis does not take the combination group's "common".
 - [ ] **Step 2: Run them; they fail. Step 3: implement. Step 4: run the side-effects suite; it passes. Commit**
   `pts: side effects headline counts every non-combination context, with a per-table safety net (replaces D46)`.
 
-### Task 9: Wire into the step, intake columns, v8 by default, logic_version 10
+### Task 9: Wire into the step, intake columns, v8 by default, logic_version 11
 
 **Files:**
 - Modify: `side_effects_ema.py` (`_products`, `stage_side_effects`, `ProductRead.downloaded_at`), `side_effects/extract.py`
-  (`EXTRACT_PROMPT = 'extract_v8'`), `staged_outputs.py` (`logic_version=10`)
+  (`EXTRACT_PROMPT = 'extract_v8'`), `staged_outputs.py` (`logic_version=11`)
 - Test: `test_side_effects_ema.py`, `pts/tests/clinical_mira/test_staged_outputs.py`
 
 **Interfaces:**
@@ -643,10 +676,11 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     gave its band.
   - `test_structure_counts_in_metadata`.
   - `test_default_prompt_is_v8`.
-  - `test_logic_version_is_10`. In `test_staged_outputs.py`, assert 10 and loop over `(6, 7, 8, 9)`.
+  - `test_logic_version_is_11`, replacing plan B's `test_logic_version_is_10`. In `test_staged_outputs.py`, assert 11
+    and loop over `(6, 7, 8, 9, 10)`.
   - Add the `extract_v8.txt` digest and the new `indication.txt` digest to `test_regimen_and_judge_prompts_are_pinned`.
 - [ ] **Step 2: Run them; they fail. Step 3: implement. Step 4: run the pts tests and `make lint-pts`; they pass.
-  Commit** `pts: side effects stage the v8 structure, intake columns and counts (logic_version 10)`.
+  Commit** `pts: side effects stage the v8 structure, intake columns and counts (logic_version 11)`.
 
 ## Stage 4: sample
 
@@ -683,7 +717,8 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     - **Footnotes:** `marks_resolved / marks`, by product.
     - **The 1,700-row set:** `headline_wait_set(snap)` gives, from Part A, the `product` rows on drug-alone labels
       with a null headline whose own unstated contexts sit in a combination block. Report the share of those, on
-      sample products, that now have a headline, and draw 40 of them (seed 11) for the leak read.
+      sample products, that now have a headline, and draw 40 of them (seed 11) for the leak read. The draw includes
+      the rows Task 8's block split and stated table band give a headline (D50); the bar is B's, at most 2 of 40.
     - **Capped units:** capped unit-runs, halved, quartered, and failed products.
     - **Rybelsus:** hypoglycaemia's entries and bands.
     - **Rows:** rows gained and lost against Part A and B, by attribution.

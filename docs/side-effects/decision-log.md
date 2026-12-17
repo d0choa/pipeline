@@ -558,9 +558,19 @@ The standing values (`max_compute` 38000 and `max_judge` 2000; sample 200 / 600)
 (`efc671f659fa-p14e16e13`) every gate passes but one:
 - **OnSIDES** recall is at most 0.0009 below Part A, inside a −0.005 tolerance.
 - **The judge** is at 0.9827 like for like, with a 95% interval of 0.978–0.987 that holds 0.979.
-- **Gold percent-union precision is 0.9280 against 0.9350.** The cause is 2 more false positives among about 150
-  percents, both stated rates now kept as entries (one is a 0% entry, a defect for review). Recall on that arm is
-  +0.0078. One item is worth about 0.0067, so a −0.005 bar cannot separate this from noise.
+- **Gold percent-union precision is 0.9280 against 0.9350.** The cause is 2 more false positives among about 250
+  percents. Both are comparator-arm contexts that widening (D49) recovered, which the contexts-based gold scorer
+  counts: WC500034925 diabetes mellitus "0" is the placebo arm of a widened footnote, and WC500107728 bleeding 13.3%
+  is from "apixaban vs placebo". Neither is a summary entry, and D53 plays no part. Recall on that arm is +0.0078.
+  One false positive is worth about 0.004, so a −0.005 bar cannot separate two from noise.
+- **Rescored with `isComparator` contexts dropped from both runs** (Part A → Part B, recall / precision):
+  - percent, union (full and default): 0.7176 / 0.9531 → 0.7216 / 0.9534, ΔP +0.0002 (as scored −0.0070);
+  - percent, reactions only (full and default): 0.7098 / 0.9628 → 0.7137 / 0.9630, ΔP +0.0002 (as scored −0.0037);
+  - events and category, every arm: unchanged, and equal to Part A.
+
+  Recall falls by about 0.19 on both runs, because the gold annotates comparator-arm rates; so dropping comparators is
+  a reading, not the fix. OnSIDES, rescored without the rows whose every context is a comparator (90 and 92), keeps
+  every arm's Δ against Part A to the fourth decimal. The scorer and `contexts` decisions are in the backlog.
 
 The controller's own operationalisation of "widely off" was any precision drop beyond −0.005. This miss goes beyond it, so
 it is flagged for David.

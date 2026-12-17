@@ -65,8 +65,17 @@ B:
   - Afstyla hypersensitivity gained a `rare (unstated; product)` copy of the class sentence;
   - Ibrance creatinine shows 97.4% (the WBC row) from one run;
   - unmerged duplicate entries remain on about 40 Keytruda rows.
-- **A 0% rate forms an entry** (gold WC500034925, diabetes mellitus "0"). It should have no entry (D51). This is for
-  the final review of plan B.
+- **Scorers count comparator contexts.** The gold and OnSIDES context scorers count `isComparator` contexts: decide
+  whether to drop them. Both of Part B's new gold false positives are widened comparator contexts (WC500034925
+  diabetes mellitus "0" from the placebo arm; WC500107728 bleeding 13.3%). Dropping them from both runs puts gold
+  percent-union precision at Part A's (+0.0002), but costs about 0.19 recall, because the gold annotates
+  comparator-arm rates (D58).
+- **Widening recovers comparator-arm readings.** 2,871 of the 7,225 widened contexts (40%) are comparator arms, 139 of
+  them 0% placebo-type readings. Entries and headlines filter them out, but `contexts` keeps them: decide whether it
+  should.
+- **All-scope entries with a stated band and a 0% percent** (24 on v10, 110 in Part A; for example Libtayo 004844
+  "Insomnia: very common, 0.0%"): usually a mis-read column. Drop the percent (or the entry), or carry the column
+  header.
 - **Class statements with no context:** Rybelsus "Increased heart rate has been observed with GLP-1 receptor agonists"
   (p10) is not extracted.
 - **Smaller:**

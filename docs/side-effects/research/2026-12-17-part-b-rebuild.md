@@ -31,8 +31,11 @@ This note scores the rebuild against Part A and reports the readers.
 
 **Every gate passes except one, and that one was accepted by ruling.** Gold percent-union precision is 0.9280
 against Part A's 0.9350, a drop of 0.0070. The bar is −0.005.
-- The gap is 2 false positives among about 150 percents.
+- The gap is 2 false positives among about 250 percents. Both are widened comparator-arm contexts (D49), which the
+  contexts-based gold scorer counts (see "Gold").
 - Recall on the same arm rises by 0.0078.
+- **With `isComparator` contexts dropped from both runs,** percent-union precision is 0.9534 against Part A's 0.9531
+  (+0.0002), and recall +0.0039. Every gold arm is then at or above Part A.
 - The controller ruled to proceed under David's instruction "don't stop unless widely off" (D58; see "Gold" below). **David
   has not yet confirmed this.**
 
@@ -74,7 +77,7 @@ The bars are the plan's Task 12 bars, with the baselines from Part A.
 | Rows | no Part A row lost unless a rule moved it or a merge folded it | 114,537 | 114,311; 1 row unexplained by the checker, explained by hand | pass |
 | Entries | entries per row on the 10 reader labels fall; no rate lost | 1,168 / 708 = 1.650 | 1,136 / 699 = 1.625; LOST 0 | pass |
 | OnSIDES | precision ≥ A − 0.005 and recall ≥ A, every arm | below | precision passes everywhere; recall −0.0001 to −0.0009 | fails as written; passes at a −0.005 tolerance |
-| Gold | the same | below | percent-union precision −0.0070 | **fails; accepted by ruling** |
+| Gold | the same | below | percent-union precision −0.0070; +0.0002 with comparator contexts dropped from both | **fails as scored; accepted by ruling** |
 | Judge | weighted precision ≥ 0.979 | 0.979 (0.971–0.986) | 0.9827 (0.978–0.987), like for like | pass |
 | Widened quotes | at most 2 of 40 fail | – | 0 | pass |
 
@@ -168,18 +171,53 @@ Pooled recall / precision.
 | **percent, union (full and default)** | 0.9020 / **0.9350** | 0.9098 / 0.9280 | 0.9098 / **0.9280** |
 | percent, reactions only | 0.8902 / 0.9498 | 0.8941 / 0.9461 | 0.8941 / 0.9461 (−0.0037, inside the bar) |
 
-**The percent-union miss.** Against Part A, the arm gains 2 true positives and 2 false positives among about 150
-percents. One item moves precision by about 0.0067.
-- **WC500034925, diabetes mellitus:** a "0" percent entry beside the 0.05%. This is a false positive, and a defect: a
-  0% rate should not form an entry (D51's 0% rule). It goes to the final review.
-- **WC500107728, "adverse reactions related to bleeding":** new 9.6% and 13.3% entries, one true positive and one
-  false positive.
+**The percent-union miss.** Against Part A, the arm goes from 230 true and 16 false positives to 232 and 18, among
+about 250 predicted percents. One false positive moves precision by about 0.004.
+
+The gold scorer reads the **contexts** table, comparator arms included (`score_gold.py`, `category='contexts'`), not
+summary entries. Both new false positives are contexts that widening (D49) recovered:
+- **WC500034925, diabetes mellitus:** a "0" percent context, `treatmentDescription` "comparator: placebo",
+  `isComparator` true, `quoteWidened` true, agreement 0.33. Its widened quote is footnote d: "…0.05% in
+  INVEGA-treated subjects compared to a rate of0% in placebo group." Part A dropped it as `event_not_in_quote`. The
+  summary row has one entry, `uncommon`: no 0 or 0.05% entry exists.
+- **WC500107728, "adverse reactions related to bleeding":** new 9.6% and 13.3% contexts, one true positive and one
+  false positive. They are all `quoteWidened`, and mostly `isComparator` ("apixaban vs placebo study").
 - **Palbociclib Viatris:** one more true positive, 133 → 134.
 
-Both new false positives come from Part B keeping every stated rate in an entry (D53). Neither is a wrong attribution.
+Neither false positive is an entry, and neither is a wrong attribution. D53 (every stated rate in an entry) plays no
+part. Part B's 0% handling of entries in fact improved: all-scope 0% entries fell from 110 in Part A to 24.
+
+**Widened comparator contexts.** Of the 7,225 widened contexts, 2,871 (40%) are comparator arms, and 139 of those are
+0% placebo-type readings. They never reach entries or headlines (`_population_entries` and `_rated_attribution` filter
+`isComparator`), but they reach the contexts table and every contexts-based scorer. About 90 summary rows on each run
+have only comparator contexts.
+
+**Rescore with comparators dropped** (`isComparator` contexts removed from both snapshots, scorer unchanged; pooled
+recall / precision, Part A → Part B):
+
+| Arm | Measure | As scored, A | As scored, B | Δ R / Δ P | No comparators, A | No comparators, B | Δ R / Δ P |
+|---|---|---|---|---|---|---|---|
+| full and default, union | percent | 0.9020 / 0.9350 | 0.9098 / 0.9280 | +0.0078 / −0.0070 | 0.7176 / 0.9531 | 0.7216 / 0.9534 | +0.0039 / +0.0002 |
+| full and default, reactions only | percent | 0.8902 / 0.9498 | 0.8941 / 0.9461 | +0.0039 / −0.0037 | 0.7098 / 0.9628 | 0.7137 / 0.9630 | +0.0039 / +0.0002 |
+| every arm | events | Part A's | the same | 0 / 0 | Part A's | the same | 0 / 0 |
+| every arm | category | Part A's | the same | 0 / 0 | Part A's | the same | 0 / 0 |
+
+- Events and category do not change when comparators are dropped.
+- Percent-union counts with comparators dropped: Part A 183 true and 9 false positives, Part B 184 and 9. The two new
+  false positives go, and so does the precision gap.
+- Recall falls by about 0.19 on both runs: the gold annotates comparator-arm rates (47 of Part B's 232 true
+  positives). Dropping comparators is therefore not a free fix for gold. Whether the scorer should drop them, or
+  whether `contexts` should keep widened comparator readings, is in the backlog.
+
+**OnSIDES with comparators dropped.** The OnSIDES scorer reads summary rows, so the rescore drops the 90 (Part B) and
+92 (Part A) rows whose every context is a comparator. Every arm's ΔR and ΔP against Part A stay as scored to the
+fourth decimal (recall −0.0001 to −0.0009, precision −0.0001 to +0.0008), and each run's own figures move by at most
+0.0003.
 
 **Ruling** (controller, 2026-12-17, under David's "don't stop unless widely off"): proceed.
-- 2 items among about 150 cannot be told apart from noise with a −0.005 bar, since one item is about 0.0067.
+- 2 items among about 250 cannot be told apart from noise with a −0.005 bar: one false positive is about 0.004, two
+  are the whole gap.
+- Both are widened comparator contexts. With comparators dropped from both runs, Part B is +0.0002 above Part A.
 - Recall on the same arm rises by 0.0078.
 - This goes beyond the controller's own −0.005 reading of "widely off", so it is flagged for David.
 - **Cost if wrong:** Part B merges with a small dip in percent precision that David may want reverted.
@@ -355,4 +393,6 @@ These are listed in `backlog.md` ("Part B leaves to plan C"):
   Kalydeco CPK and rash, Keytruda injection-site reactions, and Rybelsus subcutaneous semaglutide.
 - **Fold guards:** no fold into a generic grouping; the "(laboratory)" suffix; "maximum transaminase".
 - **Shadowing within one table only** (Ibrance creatinine grade 4).
+- **Comparator contexts:** decide whether the gold and OnSIDES scorers drop `isComparator` contexts, and whether
+  `contexts` keeps the widened comparator-arm readings (40% of widened contexts).
 - **The open defects,** listed in the backlog.
