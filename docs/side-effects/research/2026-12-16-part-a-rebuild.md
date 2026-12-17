@@ -17,14 +17,16 @@ full table, and records the runs, the headline fix and the faster reading.
 
 **Two gates FAIL, both narrowly. Every other acceptance row passes.**
 
-- Judge precision is 0.970 against 0.982.
+- Judge precision is 0.979 against 0.982, with a fresh sample group of 350 rows judged (2026-12-17). The rerun alone
+  gave 0.970.
 - Gold full-table reactions-only precision is 0.8455 against 0.8505, 0.00503 below where 0.005 is allowed.
 
 What the decomposition below shows:
-- The judge drop comes from a small judged sample, not from changed verdicts.
+- The judge gap of 0.003 is inside both estimates' intervals. The fresh 350 rows alone are as precise as the
+  baseline's sample (0.994).
 - The gold drop is D40's intended effect: class and other-product rows kept, where the baseline dropped them.
 
-Both are David's call ("Decision for David").
+David accepted the gold trade-off (2026-12-17). The judge gate is his call ("Decision for David").
 
 - **OnSIDES:** the full table is at or above the baseline on every arm, measure and match (string and concept). The
   same holds with the newly read Lumigan left out.
@@ -61,7 +63,7 @@ reading; the "without Lumigan" columns pool the same 135. Iasibon is scored apar
 | Gold 8, events, reactions only R / P | 0.7914 / 0.8505 | 0.8245 / **0.8455** | n/a | **FAIL** (P −0.00503) |
 | Gold 8, events, union R / P | 0.8212 / 0.7714 | 0.8576 / 0.7731 | n/a | PASS |
 | Gold 8, category / percent (reactions) | 0.897 / 0.741; 0.890 / 0.950 | the same | n/a | PASS |
-| Judge precision (stratum-weighted, `evaluate.weighted_precision`) | 0.982 | **0.970** | n/a | **FAIL** |
+| Judge precision (stratum-weighted, `evaluate.weighted_precision`), with the fresh sample | 0.982 | **0.979** (95% 0.971–0.986) | n/a | **FAIL** (−0.003, inside the intervals) |
 | Baseline rows without a rebuilt row | n/a | 0 | n/a | PASS |
 
 ### Judge precision
@@ -75,6 +77,7 @@ group is weighted by the summary rows it stands for. Taken as a plain yes share 
 | Baseline | 347 / 349 = 0.994 | 0.907 (n 463) | 0.932 (n 2,245) | **0.982** |
 | First Part A run (v7) | 413 / 413 = 1.000 | 0.919 (n 614) | 0.927 (n 3,590) | 0.987 |
 | Rebuild (v8) | **101 / 103 = 0.981** (95% Wilson 0.932–0.995) | 0.915 (n 460) | 0.926 (n 3,598) | **0.970** |
+| Rebuild (v8), fresh sample | **449 / 453 = 0.991** (95% Wilson 0.978–0.997) | 0.915 (n 460) | 0.926 (n 3,598) | **0.979** |
 
 **Why:**
 - The rerun sent no judge requests (D47). Its sample group holds only the rows the current selection draws that
@@ -87,6 +90,29 @@ group is weighted by the summary rows it stands for. Taken as a plain yes share 
   rebuild's precisions give 0.9707.
 - So the drop is the precision of a sample a third the size, inside its own interval, not rows that turned worse.
 - The default view (product rows) gives 0.970. The rows the judge sees (product and combination) give 0.971.
+
+**Fresh sample (2026-12-17).** `experiments/side_effects/partA/judge_fresh_sample.py` re-draws the run's selection
+(`select_for_judging`, seed 0, shares 0.05 / 0.5). The re-draw gives 19,435 rows, as the run did, and puts each of the
+run's 4,161 judged rows in the same group. Of the 4,707 sample rows, 103 have a stored verdict. 350 of the other 4,604
+were drawn with seed 20261217 and judged by the pipeline's `judge`: Sonnet, the judge prompt, the rows' page units, and
+batches. Their verdicts are in the record store (`gs://side_effects_staging/store/side_effects_judge`), so later runs
+reuse them. All 350 got a verdict. The figures are in `2026-12-16-part-a-rebuild/judge_fresh.txt`.
+
+- **Fresh 350:** 348 yes, 2 no (0.994). The baseline's sample group was 347 / 349 (0.994).
+- **Sample group, stored and fresh:** 449 / 453 (0.991). The weighted precision is **0.979**, 95% 0.971–0.986
+  (stratified normal interval). The baseline's is 0.982 (0.975–0.989). The difference is −0.003, 95% −0.013 to +0.007.
+- **Weighting stored and fresh by the rows they stand for** (103 and 4,604 of the group) gives 0.994 for the sample
+  group and 0.981 overall.
+- The rows the judge sees (product and combination) give 0.980. The default view (product rows) gives 0.980.
+- **The four `no` rows of the sample group:**
+  - Tecentriq "cystitis" (stored): only "cystitis noninfective" is a reaction. Plain cystitis appears only in the
+    footnote of the urinary tract infection grouping.
+  - Cabazitaxel Accord "Cardiac failure" (stored): it is described in prose and is not in the adverse reaction table.
+  - Pravafenix "Deep vein thrombosis" (fresh): it appears only in the table of the individual active substances, under
+    fenofibrate's thromboembolism. It is a component's reaction, so it is attributed `product` where it should be
+    `component`.
+  - Dimethyl fumarate Neuraxpharm "Respiratory, thoracic and mediastinal disorders" (fresh): a system organ class
+    heading was extracted as an event.
 
 ### Gold reactions-only precision
 
@@ -274,7 +300,8 @@ twice the 1-in-20 bar.
 | First full run (v7) | pts `27.3.0rc10.dev11.se-plan-1.473e5b6` | 2026-12-16 09:11–14:38 | `efc671f659fa-p6b979e00` | **$12.84** (Sonnet judge $12.64 for 2,000 new rows; Haiku $0.20 for 4,158 reads and typings) |
 | Rerun (v8, headline fix, faster reading) | pts `27.3.0rc10.dev14.se-plan-1.db4a7a7` | 2026-12-16 21:59–23:11 | `efc671f659fa-p922902c3` | **$0.44** (Haiku 3,683: re-typing 3,507 wordings after the prompt change, the reads, the six new labels) |
 
-- **Plan total:** about $18.2 of the $20 budget. That includes David's approval of the full run beyond the $2 sample
+- **Fresh judge sample (2026-12-17 07:45–07:56):** 350 Sonnet requests in three batches, **$2.55**.
+- **Plan total:** about $20.8 of the $20 budget, with the fresh sample David approved. It was about $18.2 before. That includes David's approval of the full run beyond the $2 sample
   limit.
 - **Rerun judge:** `max_judge` 0 (D47). It judged 4,161 rows from stored verdicts and dropped 15,274 at the cap.
 - **dev12 and dev13:** image publishing failed three times at `docker/setup-buildx` (an anonymous docker.io pull) on
@@ -331,8 +358,16 @@ Afstyla, Kalydeco, Rybelsus) against their PDFs, as plan 2d's reading batches di
 
 1. **Gold reactions-only precision, −0.00503.** Accept it as D40's intended effect: the full table keeps class and
    other-product statements the label makes. They add 16 gold events and 7 non-events (recall +0.033). Without them
-   precision is 0.8497, inside the gate, and the default view hides them anyway. *Recommended: accept.*
-2. **Judge precision 0.970.** Settle it by judging a fresh sample group of about 350 rows: about $2.7 of Sonnet at the
-   run's $0.0078 a row. That takes the plan to about $21, over the $20 budget. The alternative is to accept 0.970 on
-   the evidence above: the same verdict on all 2,420 shared rows, and 0.9815 with the rebuild's weights.
-   *Recommended: judge the fresh sample, because the gate should be settled by data, not argument.*
+   precision is 0.8497, inside the gate, and the default view hides them anyway. *Accepted by David (2026-12-17).*
+2. **Judge precision.** David approved the fresh sample (2026-12-17). It judged 350 rows for $2.55 and gives **0.979**
+   against 0.982. That is still below the gate by 0.003, but well inside both intervals (difference 95% −0.013 to
+   +0.007). The fresh rows alone match the baseline's sample (0.994). Weighting stored and fresh rows by what they
+   stand for gives 0.981.
+   - **Accept 0.979:** the gate's point estimate misses by less than its own noise, and no verdict changed on a shared
+     row.
+   - **Hold the gate:** a larger sample would not settle it cheaply. 1,000 more sample rows (about $7 at $0.0073 a
+     row) narrow the interval from ±0.008 to about ±0.005, still wider than the gap.
+
+   The two fresh `no` rows point at backlog items: component reactions attributed `product` (Pravafenix) and organ
+   class headings taken as events (Dimethyl fumarate Neuraxpharm).
+   *Recommended: accept 0.979 and merge Part A.*
