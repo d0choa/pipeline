@@ -546,7 +546,8 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
 
     Contexts without attribution (not side effects) and shadowed ones (``isShadowed``, an ``unstated`` context beside
     a regimen-typed table column of the same event) stay out: no vote, no row, no entry. On each product, SmPC, page
-    and ``eventKey`` (set by :py:func:`label_contexts`) the vote of :py:func:`page_vote` sets the page's attribution;
+    and row key (``variantKey`` when present, else ``eventKey``, both set by :py:func:`label_contexts`; it becomes
+    ``eventKey``, the context's own key ``termKey``) the vote of :py:func:`page_vote` sets the page's attribution;
     ``won`` marks the contexts of the winning family. Only those count for the row and its headline; the others still
     give rate entries and another regimen's band. ``termCanonical`` is filled over every context, as for the event
     key, before any leaves.
@@ -555,8 +556,12 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     ``component``, ``combination``, ``other_product``, ``class``.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
-    keyed = contexts.with_columns(termCanonical=filled_canonical()).filter(
-        pl.col('attribution').is_not_null() & ~pl.col('isShadowed')
+    row_key = pl.col('variantKey') if 'variantKey' in contexts.columns else pl.col('eventKey')
+    keyed = (
+        contexts
+        .with_columns(termCanonical=filled_canonical(), termKey='eventKey')
+        .with_columns(eventKey=row_key)
+        .filter(pl.col('attribution').is_not_null() & ~pl.col('isShadowed'))
     )
     votes = page_vote(keyed, page)
     rows = (
@@ -805,7 +810,12 @@ def confidence_features(summary: pl.DataFrame, contexts: pl.DataFrame) -> pl.Dat
     """
     keys = ['emaProductNumber', 'eventKey']
     rows = summary if 'eventKey' in summary.columns else summary.with_columns(eventKey=canonical_event_key())
-    stated = contexts if 'eventKey' in contexts.columns else contexts.with_columns(eventKey=canonical_event_key())
+    if 'variantKey' in contexts.columns:
+        stated = contexts.with_columns(eventKey='variantKey')
+    elif 'eventKey' in contexts.columns:
+        stated = contexts
+    else:
+        stated = contexts.with_columns(eventKey=canonical_event_key())
     if 'quoteFromPage' not in stated.columns:
         stated = stated.with_columns(quoteFromPage=pl.lit(value=False))
     quoted = stated.group_by(keys).agg(pl.col('quoteFromPage').fill_null(value=False).any())
@@ -918,6 +928,8 @@ def summary_frame(
     top_percent = pl.col('derivable').max()
     own_rank = pl.coalesce('statedRank', 'postmarketingRank', 'tableRank', 'derivedRank')
     use_fallback = own_rank.is_null() & pl.col('fallbackRank').is_not_null()
+    own_term = (pl.col('termKey') == pl.col('eventKey')) | (pl.col('termKey') != pl.col('eventKey')).all()
+    in_table = pl.col('tableLocation').is_not_null()
     summary = (
         observed
         .group_by(keys, maintain_order=True)
@@ -925,7 +937,7 @@ def summary_frame(
             pl
             .col('adverseEvent')
             .map_elements(display_term, return_dtype=pl.String)
-            .filter(pl.col('tableLocation').is_not_null() | ~pl.col('tableLocation').is_not_null().any())
+            .filter(own_term & (in_table | ~(own_term & in_table).any()))
             .mode()
             .sort()
             .first(),

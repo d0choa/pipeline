@@ -1,0 +1,92 @@
+from pts.transformers.clinical_mira.side_effects.terms import event_key
+from pts.transformers.clinical_mira.side_effects.variants import GENERIC_LAB_FORMS, SPECIFIC_LAB_FORMS
+from tests.clinical_mira.side_effects.label_fixtures import ctx, labelled, summary
+
+
+def _terms(rows: list[dict]) -> list[str]:
+    return sorted(summary(rows)['adverseEvent'].to_list())
+
+
+def test_lab_forms_are_event_keys():
+    assert {
+        event_key('Aminotransferase increased'),
+        event_key('Transaminase elevations'),
+        event_key('Transaminases increased'),
+    } <= GENERIC_LAB_FORMS
+    assert event_key('Hepatic enzyme increased') not in GENERIC_LAB_FORMS
+    assert {event_key('ALT increased'), event_key('AST increased')} == SPECIFIC_LAB_FORMS
+
+
+def test_alt_word_order_variants_one_row():
+    assert len(summary([ctx('1', 'ALT increased'), ctx('2', 'Increased ALT')])) == 1
+
+
+def test_aminotransferase_folds_into_the_only_specific_test():
+    rows = [ctx('1', 'ALT increased'), ctx('2', 'ALT increased'), ctx('3', 'Aminotransferase increased')]
+    assert _terms(rows) == ['ALT increased']
+
+
+def test_generic_form_with_two_specific_tests_stays_apart():
+    """Kalydeco: ALT and AST each a row; the aminotransferase and transaminase forms one row of their own."""
+    rows = [
+        ctx('1', 'ALT increased'),
+        ctx('2', 'AST increased'),
+        ctx('3', 'Aminotransferase increased'),
+        ctx('4', 'Transaminase elevations'),
+        ctx('5', 'Transaminase elevations'),
+    ]
+    assert _terms(rows) == ['ALT increased', 'AST increased', 'Transaminase elevations']
+
+
+def test_keytruda_immune_mediated_severe_skin_reactions_folds():
+    rows = [
+        ctx('1', 'severe skin reactions', frequencyPercent=1.4),
+        ctx('2', 'Immune-mediated severe skin reactions', frequencyPercent=1.7),
+    ]
+    row = summary(rows).row(0, named=True)
+    assert row['adverseEvent'] == 'severe skin reactions'
+    assert {e['severityScope'] for e in row['frequencyByPopulation']} == {'all'}
+
+
+def test_keytruda_severe_infusion_reaction_is_a_scoped_entry():
+    rows = [
+        ctx('1', 'infusion-related reaction', frequencyPercent=3.4),
+        ctx('2', 'severe infusion-related reactions', frequencyWord='uncommon', frequencyPercent=0.2),
+    ]
+    frame = summary(rows)
+    assert frame['adverseEvent'].to_list() == ['infusion-related reaction']
+    row = frame.row(0, named=True)
+    scopes = {e['frequencyPercent']: e['severityScope'] for e in row['frequencyByPopulation']}
+    assert scopes == {3.4: 'all', 0.2: 'severe'}
+    assert row['frequencyCategory'] == 'common'
+
+
+def test_prefix_kept_without_base_row():
+    """Thalidomide BMS: no "cutaneous reactions" row, so "Severe cutaneous reactions" stays its own row."""
+    rows = [ctx('1', 'Severe cutaneous reactions'), ctx('2', 'severe skin reactions')]
+    assert _terms(rows) == ['Severe cutaneous reactions', 'severe skin reactions']
+    contexts = labelled(rows)
+    assert (contexts['variantKey'] == contexts['eventKey']).all()
+
+
+def test_folds_stay_within_product():
+    rows = [
+        ctx('1', 'ALT increased'),
+        ctx('2', 'Aminotransferase increased'),
+        ctx('3', 'Aminotransferase increased', emaProductNumber='P2', smpcId='P2#3'),
+    ]
+    frame = summary(rows)
+    assert sorted(frame.select('emaProductNumber', 'adverseEvent').iter_rows()) == [
+        ('P1', 'ALT increased'),
+        ('P2', 'Aminotransferase increased'),
+    ]
+
+
+def test_bilirubin_variants_one_row():
+    """Keytruda: "bilirubin increased" and "blood bilirubin increased"."""
+    assert len(summary([ctx('1', 'bilirubin increased'), ctx('2', 'blood bilirubin increased')])) == 1
+
+
+def test_variant_key_defaults_to_event_key():
+    contexts = labelled([ctx('1', 'Nausea'), ctx('2', 'Vomiting')])
+    assert contexts['variantKey'].to_list() == contexts['eventKey'].to_list()

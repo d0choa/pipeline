@@ -12,6 +12,7 @@ from pts.transformers.clinical_mira.side_effects.terms import (
     study_of,
     treatment_key,
 )
+from pts.transformers.clinical_mira.side_effects.variants import variant_keys
 
 ATTRIBUTIONS = ('product', 'component', 'combination', 'other_product', 'class')
 """Attribution values, in the order that breaks ties between pages."""
@@ -147,13 +148,13 @@ def _treatment_key(substances: dict[str, list[str]]) -> pl.Expr:
 
 
 def _shadowed() -> pl.Expr:
-    """True for an ``unstated`` context whose product, SmPC, page and event also hold a regimen-typed table context.
+    """True for an ``unstated`` context whose product, SmPC, page and row key also hold a regimen-typed table context.
 
     The table context states a column of its own (:py:data:`_COLUMN_TYPES`), so the ``unstated`` one is most likely the
     same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows.
     """
     column = pl.col('tableLocation').is_not_null() & pl.col('regimenType').is_in(_COLUMN_TYPES)
-    page = ('emaProductNumber', 'smpcId', 'page', 'eventKey')
+    page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')
     return ((pl.col('regimenType') == 'unstated') & column.any().over(page)).fill_null(value=False)
 
 
@@ -394,8 +395,10 @@ def label_contexts(
         ``attribution``, ``populationKey`` (see :py:func:`population_key`), ``treatmentKey`` (see
         :py:func:`treatment_key`: without the product's own leading substances), ``study`` (the study the quote names,
         see :py:func:`study_of`), ``eventKey`` (the merge key of the canonical term, filled over every assertion, see
-        :py:func:`filled_canonical`) and ``isShadowed`` (see :py:func:`_shadowed`: such a context keeps its attribution
-        but stays out of the summary); compound table terms re-tagged (see :py:func:`_compound_roles`).
+        :py:func:`filled_canonical`), ``variantKey`` (the row key it folds into, see :py:func:`variant_keys`, whose
+        ``severe`` or ``serious`` prefix may scope ``severityScope``) and ``isShadowed`` (see :py:func:`_shadowed`: such
+        a context keeps its attribution but stays out of the summary); compound table terms re-tagged (see
+        :py:func:`_compound_roles`).
     """
     substances = _substances(products)
     reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
@@ -405,7 +408,6 @@ def label_contexts(
         .with_columns(regimenPartners=_canonical_partners(substances), eventKey=canonical_event_key(filled_canonical()))
         .with_columns(
             isMainRegimen=_main_regimen(),
-            isShadowed=_shadowed(),
             severityScope=pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False),
             isSubset=subset(),
             isComparator=comparator() | (pl.col('regimenType') == 'comparator'),
@@ -418,4 +420,4 @@ def label_contexts(
         .drop('hasDrugAloneData', 'studiedWithPartners')
         .with_columns(attribution=_attribution(substances))
     )
-    return _parent_attribution(labelled)
+    return _parent_attribution(variant_keys(labelled).with_columns(isShadowed=_shadowed()))

@@ -1,4 +1,5 @@
 import json
+import math
 
 import polars as pl
 import pytest
@@ -1000,6 +1001,17 @@ def test_higher_agreement_raises_confidence():
     )
     by_event = dict(rows.select('adverseEvent', 'confidence').iter_rows())
     assert by_event['Nausea'] > by_event['Headache']
+
+
+def test_confidence_counts_the_folded_contexts():
+    """A page quote of "Aminotransferase increased", folded into the ALT row, counts for that row."""
+    model = {'intercept': 0.0, 'quoteFromPage': 1.0}
+    rows = summary(
+        [ctx('1', 'ALT increased', quoteFromPage=False), ctx('2', 'Aminotransferase increased', quoteFromPage=True)],
+        confidence_model=model,
+    )
+    assert rows['adverseEvent'].to_list() == ['ALT increased']
+    assert rows['confidence'][0] == pytest.approx(1 / (1 + math.exp(-1.0)))
 
 
 TALZENNA_POOLED = 'patients receiving talazoparib in these clinical studies'
