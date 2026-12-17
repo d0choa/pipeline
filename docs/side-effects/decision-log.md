@@ -407,8 +407,20 @@ wrong headline is worse than a missing one, and the band stays an entry, so the 
 
 ## D47 — The Part A rerun sends no new judge requests
 
-2026-12-16 · controller · The rerun after D46 set `max_judge` 0 for `side_effects_ema`: stored verdicts are reused,
+2026-12-16 · controller · The rerun after D46 set `max_judge` 0 (and `max_compute` 400) for `side_effects_ema`, for that one run only; the
+standing values (`max_compute` 38000, `max_judge` 2000) are restored at merge (D48). Stored verdicts are reused,
 no new row is judged. The sample run ($4.67) and the first full run ($12.84) had taken the plan to about $17.7 of
 David's $20. The rerun cost $0.44. Cost: rows whose judge text changed go unjudged, and the judge's sample group
 shrank from 349 to 103 judged rows, so the weighted judge precision (0.970 against 0.982) rests on a small sample;
 settling it takes about $2.7 more (David's decision, `research/2026-12-16-part-a-rebuild.md`).
+
+## D48 — Part A accepted with both gates narrowly failing
+
+2026-12-17 · David · Part A is accepted although two gates missed by a hair:
+
+- Gold reactions-only precision 0.8455 against 0.8505 (D40 class/other_product rows; recall +0.033; without them
+  0.8497).
+- Weighted judge precision 0.979 (95% 0.971–0.986) on a fresh 350-row sample against 0.982 (difference −0.003, 95%
+  −0.013 to +0.007; fresh rows alone 0.994).
+
+`research/2026-12-16-part-a-rebuild.md`.

@@ -15,7 +15,7 @@ full table, and records the runs, the headline fix and the faster reading.
 
 ## Result
 
-**Two gates FAIL, both narrowly. Every other acceptance row passes.**
+**Two gates FAIL, both narrowly, and both are accepted by David 2026-12-17 (D48). Every other acceptance row passes.**
 
 - Judge precision is 0.979 against 0.982, with a fresh sample group of 350 rows judged (2026-12-17). The rerun alone
   gave 0.970.
@@ -26,7 +26,7 @@ What the decomposition below shows:
   baseline's sample (0.994).
 - The gold drop is D40's intended effect: class and other-product rows kept, where the baseline dropped them.
 
-David accepted the gold trade-off (2026-12-17). The judge gate is his call ("Decision for David").
+David accepted both gates on 2026-12-17 (D48).
 
 - **OnSIDES:** the full table is at or above the baseline on every arm, measure and match (string and concept). The
   same holds with the newly read Lumigan left out.
@@ -60,10 +60,10 @@ reading; the "without Lumigan" columns pool the same 135. Iasibon is scored apar
 | OnSIDES two of three, string R / P | 0.8197 / 0.8535 | 0.8260 / 0.8542 | 0.8256 / 0.8537 | PASS |
 | OnSIDES union, concept R / P | 0.8499 / 0.8546 | 0.8568 / 0.8559 | 0.8565 / 0.8554 | PASS |
 | OnSIDES union, string R / P | 0.8302 / 0.8365 | 0.8364 / 0.8372 | 0.8360 / 0.8367 | PASS |
-| Gold 8, events, reactions only R / P | 0.7914 / 0.8505 | 0.8245 / **0.8455** | n/a | **FAIL** (P −0.00503) |
+| Gold 8, events, reactions only R / P | 0.7914 / 0.8505 | 0.8245 / **0.8455** | n/a | **FAIL**, accepted by David 2026-12-17 (D48) (P −0.00503) |
 | Gold 8, events, union R / P | 0.8212 / 0.7714 | 0.8576 / 0.7731 | n/a | PASS |
 | Gold 8, category / percent (reactions) | 0.897 / 0.741; 0.890 / 0.950 | the same | n/a | PASS |
-| Judge precision (stratum-weighted, `evaluate.weighted_precision`), with the fresh sample | 0.982 | **0.979** (95% 0.971–0.986) | n/a | **FAIL** (−0.003, inside the intervals) |
+| Judge precision (stratum-weighted, `evaluate.weighted_precision`), with the fresh sample | 0.982 | **0.979** (95% 0.971–0.986) | n/a | **FAIL**, accepted by David 2026-12-17 (D48) (−0.003, inside the intervals) |
 | Baseline rows without a rebuilt row | n/a | 0 | n/a | PASS |
 
 ### Judge precision
@@ -304,6 +304,8 @@ twice the 1-in-20 bar.
 - **Plan total:** about $20.8 of the $20 budget, with the fresh sample David approved. It was about $18.2 before. That includes David's approval of the full run beyond the $2 sample
   limit.
 - **Rerun judge:** `max_judge` 0 (D47). It judged 4,161 rows from stored verdicts and dropped 15,274 at the cap.
+- **Faster reading:** it landed after the v8 bump without a further bump, which was harmless only because no v8
+  snapshot was published before dev14; not a precedent.
 - **dev12 and dev13:** image publishing failed three times at `docker/setup-buildx` (an anonymous docker.io pull) on
   20:27–20:52. dev14 carried the faster reading.
 - **Rerun output:**
@@ -358,7 +360,7 @@ Afstyla, Kalydeco, Rybelsus) against their PDFs, as plan 2d's reading batches di
 
 1. **Gold reactions-only precision, −0.00503.** Accept it as D40's intended effect: the full table keeps class and
    other-product statements the label makes. They add 16 gold events and 7 non-events (recall +0.033). Without them
-   precision is 0.8497, inside the gate, and the default view hides them anyway. *Accepted by David (2026-12-17).*
+   precision is 0.8497, inside the gate, and the default view hides them anyway. *Accepted by David 2026-12-17 (D48).*
 2. **Judge precision.** David approved the fresh sample (2026-12-17). It judged 350 rows for $2.55 and gives **0.979**
    against 0.982. That is still below the gate by 0.003, but well inside both intervals (difference 95% −0.013 to
    +0.007). The fresh rows alone match the baseline's sample (0.994). Weighting stored and fresh rows by what they
@@ -370,4 +372,4 @@ Afstyla, Kalydeco, Rybelsus) against their PDFs, as plan 2d's reading batches di
 
    The two fresh `no` rows point at backlog items: component reactions attributed `product` (Pravafenix) and organ
    class headings taken as events (Dimethyl fumarate Neuraxpharm).
-   *Recommended: accept 0.979 and merge Part A.*
+   *Accepted by David 2026-12-17 (D48).*

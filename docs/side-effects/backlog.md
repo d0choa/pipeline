@@ -24,8 +24,9 @@ variants, and from the reading items the pdfium locate and the faster PDF readin
 - **Grounding as a confidence feature** (ruling R12, parity note). Grounding costs about 9 points
   of per-run recall and buys no precision; calibrate it into the confidence score instead of
   dropping rows, and consider observed-only agreement.
-- **Judge cap** (ruling R14). `max_judge: 2000` in `pts/config.yaml` was set for the first full
-  run; set it from the calibration's needs.
+- **Judge cap** (ruling R14). `max_judge: 2000` in `pts/config.yaml` stands for `side_effects_ema` (the v8 rerun
+  used 0, D47); set it from the calibration's needs. `max_judge` is not in the snapshot tag, so a judging-only change
+  needs a `logic_version` bump to get a new tag.
 - **Gold on current labels** (D13; David, 2026-12-15). The 12 gold labels came from the SIDER extraction, so five are
   2009–2012 label versions (Exelon, Invega, Thalidomide, Eliquis, Rivastigmine Actavis) and four of the twelve
   medicines are not in the full run (Sustiva, Docetaxel Mylan and Olanzapine Apotex withdrawn; Agamree, see the input
