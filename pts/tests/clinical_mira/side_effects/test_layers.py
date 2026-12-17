@@ -1402,6 +1402,37 @@ def test_afstyla_anaphylaxis_is_class():
     assert row['frequencyCategorySource'] is None
 
 
+def test_afstyla_severe_anaphylaxis_is_class():
+    # the stored Afstyla p7 contexts: every one severe, so the class "rare" rate gives no entry of its own
+    row = summary([
+        ctx('7', 'Anaphylaxis', severity='severe', agreement=0.33, evidenceQuote=AFSTYLA_QUOTE),
+        ctx(
+            '7',
+            'anaphylaxis',
+            assertion='class_effect',
+            frequencyWord='rare',
+            severity='severe',
+            agreement=0.33,
+            evidenceQuote=AFSTYLA_QUOTE,
+        ),
+        ctx(
+            '7', 'anaphylaxis', assertion='class_effect', severity='severe', agreement=0.33, evidenceQuote=AFSTYLA_QUOTE
+        ),
+    ]).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
+    assert _headline(row) == ('class', None, None)
+    assert row['frequencyCategorySource'] is None
+
+
+def test_row_with_an_own_rate_stays_product():
+    # an own severe rate keeps the row the product's, though only the class rate states a band
+    row = summary([
+        ctx('7', 'Anaphylaxis', severity='severe', frequencyPercent=0.5, agreement=0.33, evidenceQuote=AFSTYLA_QUOTE),
+        ctx('7', 'anaphylaxis', assertion='class_effect', frequencyWord='rare', agreement=0.33),
+    ]).row(0, named=True)
+    assert row['attribution'] == 'product'
+
+
 def test_row_without_entries_keeps_its_attribution():
     row = summary([ctx('7', 'Anaphylaxis', evidenceQuote=AFSTYLA_QUOTE)]).row(0, named=True)
     assert row['frequencyByPopulation'] == []

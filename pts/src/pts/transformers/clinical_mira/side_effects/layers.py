@@ -489,17 +489,19 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
 _OTHER_ATTRIBUTIONS = ('class', 'component', 'other_product')
 
 
-def _entries_attribution(entries: pl.DataFrame) -> pl.DataFrame:
-    """``entryAttribution`` of each product and event whose entries are all of another attribution.
+def _rated_attribution(kept: pl.DataFrame) -> pl.DataFrame:
+    """``ratedAttribution`` of each product and event whose rates are all of another attribution.
 
-    That is ``class``, ``component`` or ``other_product``; the commonest of them, ties in the order of
-    :py:data:`ATTRIBUTIONS` (Afstyla anaphylaxis).
+    Its rates are its contexts that state a band or a percentage, of any severity, whatever their page vote, but a
+    comparator arm's. When every one is ``class``, ``component`` or ``other_product``, ``ratedAttribution`` is the
+    commonest of them, ties in the order of :py:data:`ATTRIBUTIONS` (Afstyla anaphylaxis: a bandless observed
+    context beside a "rare" class statement, both severe).
     """
     keys = ['emaProductNumber', 'eventKey']
+    rated = pl.col('rank').is_not_null() | pl.col('frequencyPercent').is_not_null()
     counts = (
-        entries
-        .explode('frequencyByPopulation')
-        .select(*keys, attribution=pl.col('frequencyByPopulation').struct.field('attribution'))
+        kept
+        .filter(rated & ~pl.col('isComparator'))
         .group_by(*keys, 'attribution')
         .agg(pl.len().alias('count'))
         .with_columns(order=pl.col('attribution').replace_strict(_ROW_ATTRIBUTION_ORDER, return_dtype=pl.Int64))
@@ -509,7 +511,7 @@ def _entries_attribution(entries: pl.DataFrame) -> pl.DataFrame:
         .sort('count', 'order', descending=[True, False])
         .group_by(keys, maintain_order=True)
         .agg(
-            pl.col('attribution').first().alias('entryAttribution'),
+            pl.col('attribution').first().alias('ratedAttribution'),
             pl.col('attribution').is_in(_OTHER_ATTRIBUTIONS).all().alias('others'),
         )
         .filter('others')
@@ -834,8 +836,8 @@ def summary_frame(
     another product, a component or a class statement never sets it. ``frequencyCategorySource`` is ``stated`` (a
     word, post-marketing or a stated table band) or ``derived``.
 
-    A ``product`` row with entries, all of them ``class``, ``component`` or ``other_product``, takes the commonest of
-    those attributions (see :py:func:`_entries_attribution`) and no headline.
+    A ``product`` row whose contexts stating a rate are all ``class``, ``component`` or ``other_product`` takes the
+    commonest of those attributions (see :py:func:`_rated_attribution`) and no headline.
 
     ``frequencyByPopulation`` lists every rate but comparator arms, outvoted contexts' as entries of their own (see
     :py:func:`_population_entries`), most agreed first. The other columns come from the winning contexts on the pages
@@ -893,7 +895,6 @@ def summary_frame(
     )
     top_percent = pl.col('derivable').max()
     own_rank = pl.coalesce('statedRank', 'postmarketingRank', 'tableRank', 'derivedRank')
-    entries = _population_entries(kept)
     use_fallback = own_rank.is_null() & pl.col('fallbackRank').is_not_null()
     summary = (
         observed
@@ -949,17 +950,17 @@ def summary_frame(
         .join(varies, on=keys, how='left')
         .join(dosed, on=keys, how='left')
         .join(_fallback(kept), on=keys, how='left')
-        .join(entries, on=keys, how='left')
-        .join(_entries_attribution(entries), on=keys, how='left')
+        .join(_population_entries(kept), on=keys, how='left')
+        .join(_rated_attribution(kept), on=keys, how='left')
         .join(_stated_table(kept), on=keys, how='left')
         .with_columns(
-            otherEntries=(pl.col('attribution') == 'product') & pl.col('entryAttribution').is_not_null(),
+            otherRates=(pl.col('attribution') == 'product') & pl.col('ratedAttribution').is_not_null(),
         )
         .with_columns(
-            pl.when('otherEntries').then('entryAttribution').otherwise('attribution').alias('attribution'),
+            pl.when('otherRates').then('ratedAttribution').otherwise('attribution').alias('attribution'),
             *(
                 pl
-                .when(pl.col('dosedOnly').fill_null(value=False) | pl.col('otherEntries'))
+                .when(pl.col('dosedOnly').fill_null(value=False) | pl.col('otherRates'))
                 .then(None)
                 .otherwise(c)
                 .alias(c)
