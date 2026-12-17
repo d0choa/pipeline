@@ -34,6 +34,20 @@ the same summary code, so these fixes carry over.
      combination with cyclophosphamide").
 4. **Version fields (Ines #7).** `pdfSha256` and `downloadedAt` (the GCS object's creation time) go on `products` and
    the summary. pts computes them from the PDF it already reads; pis is unchanged.
+5. **Normalise population and treatment before merging rate entries.**
+   - Kalydeco Rash has 27 entries for about 7 facts; the readers counted about 45 rows of unmerged entries.
+   - Strip "(n=…)", fold "X-treated patients" and drug-name-only treatment wordings into one key, and drop a leading
+     drug name.
+   - Merge an `unstated` entry into an `alone` entry that has the same rate and population.
+   - Keep the study when the label names one, so a bare "males" no longer holds two rates from different studies.
+6. **Collapse term variants within a label**: "ALT increased" / "Increased ALT" / "Aminotransferase increased";
+   Keytruda "bilirubin increased" / "blood bilirubin increased"; "severe X" and "immune-mediated X" fold into X as an
+   entry with its scope.
+   - Within one product only, by a word-order-free key plus a short list of laboratory forms.
+   - Cross-label synonyms stay in plan 3.
+7. **Mark outvoted entries.** `frequencyByPopulation` entries carry `won` (or an `outvoted` flag), so entries that
+   differ only by the vote no longer look like duplicates (final review). Needed before plan 3 or the platform reads
+   entries.
 
 ## Non-goals
 
@@ -48,14 +62,15 @@ It is a pts-only rebuild, like Part A's rerun:
 - extractions reused;
 - the judge cap aimed at widened and changed rows.
 
-**Budget:** $5 of Claude spend, under $1 of it Haiku and the rest the judge.
+**Budget:** $6 of Claude spend, under $1 of it Haiku and the rest the judge. Merged entries and terms change more rows for the judge.
 
 ## Gates (against Part A, `efc671f659fa-p922902c3`)
 
-- No stored row is lost, unless a reader rule moves it, and then it is explained.
+- No stored row is lost, unless a reader rule moves it or a variant merge folds it into another row of the same product. Each one is explained, and merges are listed.
 - OnSIDES and gold precision no worse (−0.005), and recall no lower.
 - Judge weighted precision no worse. The widened stratum is reported on its own.
 - 40-row sample of widened quotes: at most 2 that are not the product's rate for that event.
+- Entries per row on the 10 reader labels fall, with no rate lost: every rate of a merged entry is still in one entry.
 - Re-read 5 of the 10 Part A reader labels (Keytruda, Ibrance, Kalydeco, Rybelsus, Afstyla). The findings in goal 2
   should be fixed.
 

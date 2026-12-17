@@ -37,6 +37,19 @@ image, so plan C asks the model for it.
 3. **Prompt v8** with rules for these fields, and with the v7 rules kept. Two v7 rules change:
    - "A table continued from the previous page" now also takes the caption and the table number.
    - The joined-term rule keeps the split and records `term_as_written` (D44).
+   - **Conditions written into the term** move to the fields that exist for them; there is no new field.
+     - A patient group goes in `patient_population`: Wegovy "Hypoglycaemia in patients with type 2 diabetes".
+     - A co-medication goes in `treatment_description`: Rybelsus "Hypoglycaemia when used with insulin or
+       sulfonylurea".
+     - A dose goes in `dose`.
+     - `adverse_event` holds the bare term, and `term_as_written` keeps the original. Each condition then becomes its
+       own rate entry, and the Rybelsus band that is lost today survives.
+     - Timing and setting qualifiers ("during infusion") stay in the term until they show up in volume.
+   - **Smaller rules from the readings:**
+     - Procedures are not symptoms (retinal photocoagulation, intravitreal treatment).
+     - Prose phrases that are not side-effect terms are left out ("decline in ppFEV1", "worsening liver function").
+     - Sentences about adverse events that are not adverse reactions give no row (Rybelsus retinopathy AEs 4.2%).
+     - Members of a "Grade ≥ 3 of" list keep the grade as their severity (Keytruda severe skin reactions).
 4. **Summary, using the new fields.**
    - The D46 block becomes `(smpcId, table_number)`. A context outside any table stays in its page block.
    - The caption, the column header and each resolved footnote text are typed with the existing regimen typing
@@ -59,6 +72,9 @@ image, so plan C asks the model for it.
    - Accept a `_en.pdf-<n>` URL.
    - Tecvayli: split a capped half-page again, into quarters.
    - The 006302 SmPC count.
+   - **Incremental EMA download.** Copy forward the PDFs whose `last_updated_date` (EPAR documents JSON) is unchanged
+     since the previous staging version, and fetch only the changed and new ones. The withdrawn medicines are new.
+     This avoids about 3 hours of throttled downloading per run.
 
 ## Sample first
 
@@ -68,7 +84,8 @@ Run on a sample of about 130 products, with the same pipeline, seeds and checks 
 - the 10 Part A reader labels;
 - the 8 gold medicines that are still authorised, plus the 3 withdrawn gold medicines, which test the D45 intake
   (Olanzapine Apotex, Sustiva, Docetaxel Mylan 002317);
-- the other CFTR and footnote-heavy labels: Orkambi, Symkevi, Alyftrek, Tecentriq and Yescarta.
+- the other CFTR and footnote-heavy labels: Orkambi, Symkevi, Alyftrek, Tecentriq and Yescarta;
+- the condition-in-term labels: Wegovy and Kayshild (Rybelsus is in the reader set).
 
 **Cost:** about $8–10, with judging. A plan C budget of $15 covers the sample, a possible second sample, and the
 reading.
@@ -84,7 +101,10 @@ reading.
 - Judge precision no worse than Part A.
 - No product fails at the output cap. The longer output is the main risk: the half and quarter split catches it,
   and the share of capped pages is reported.
-- A reader pass on the 10 labels, as in Part A.
+- The Rybelsus hypoglycaemia conditions become separate entries, and the `common` band is kept.
+- A reader pass on the 10 labels, as in Part A. The readers also rule on Ines's open questions on the sample:
+  pure symptom descriptions as manifestations (#4), `placebo_only` without placebo named, `grouping` rows with a
+  headline, and mixed-source rows.
 
 ## Full run
 
