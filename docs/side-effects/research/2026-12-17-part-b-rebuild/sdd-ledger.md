@@ -1,8 +1,9 @@
 # Part B, Task 9: the rules on the stored run (ledger)
 
 2026-12-17, branch `se/plan-b` at `22ade24d` plus this task's scripts. No Claude calls. The sections up to "Also
-found" are the first run, at `424ff7c3`. "Fix round 1" at the end has the re-run after rulings C1-C5. The files in this
-folder (`checks_rules.txt`, `checks_widening.txt`, `leak_sample.md`) are from that re-run.
+found" are the first run, at `424ff7c3`. "Fix round 1" has the re-run after rulings C1-C5, and "Fix round 2" the re-run after
+the leak ruling. `checks_rules.txt` and `checks_widening.txt` are from fix round 2. `leak_sample.md` is the fix round 1
+draw that `leak-reading.md` read.
 
 - Part A snapshot: `efc671f659fa-p922902c3`, read from a local copy.
 - Scripts: `experiments/side_effects/partB/rebuild_local.py` and `checks.py`. Both import from `partA/`.
@@ -369,3 +370,79 @@ The 10 widened quotes shown, drawn with seed 1 from those that hold their drop:
 | Keytruda p187 | Hypothyroidism | 46.2% (all Grades) with 0.8% Grade 3 or 4 | the axitinib or lenvatinib sentence |
 | Kaftrio p13 | Transaminase elevations | 1.0%, 1.5% and 5.5% in placebo-treated patients | the study 445-102 sentence |
 | Kaftrio p14 | Rash | While studies in patients above 12 years of age showed an incidence rate of 10.9% (study 445-102) | the 10.9% / 24.2% sentence |
+
+## Fix round 2 (leak gate failed: both leaking headline rules dropped)
+
+The reader found 3 leaks in 40 (`leak-reading.md`), and the gate allows 2.
+- Cabometyx hypokalaemia and leucopenia: the block split put a continuation page of the combination's Table 3 into
+  the drug-alone vote.
+- Libtayo arthritis: two column groups.
+
+**What was dropped, per the plan's Step 2 remedy.** Both T4 headline rules are removed, along with their code:
+- **The block split:** `_block`. The combination block is Part A's again: the named table, else the whole page.
+- **The stated table band:** `statedTable`, `_stated_table` and `tableRank`.
+
+**What stays from T4:**
+- scoped entries keep their own band;
+- `0%` has no band;
+- rows of other attributions (`_rated_attribution`, `otherRates`).
+
+**C3 follow-up.** `_holds` also accepts the quote as one run of squashed text (whitespace and hyphens dropped).
+
+`checks.py` sets `statedTable` to false when pts no longer gives it. Its leak section reports the pool only, and
+draws nothing.
+
+### Rows, entries, Kaftrio, shadowing
+
+These are unchanged from fix round 1. The two rules only set headlines.
+- **Rows:** 114,123; 412 folded, 2 shadowed. By attribution: product 109,484, combination 3,025, other_product 784,
+  class 551, component 279.
+- **Entries:** 10 readers 1,168 → 1,085; run 1.315 → 1.267 per row.
+- **No-rate-lost: LOST 0.**
+- **Kaftrio:** 49 of 49 product. **Ibrance endocrine:** 10 of 10 product.
+- **Shadowing:** 9,990 shadowed; 0 shadowed only by non-side-effect typed contexts.
+
+### Headlines (against Part A)
+
+| Change | Rule | Rows (fix round 1) |
+|---|---|---|
+| gained | shadowed | 449 (468) |
+| gained | variant fold | 136 (81) |
+| gained | block split / stated table band | 0 (742 / 50) |
+| band changed | shadowed | 67 (69) |
+| band changed | variant fold | 47 (16) |
+| band changed | block split / stated table band | 0 (20 / 36) |
+| lost | shadowed | 389 (356) |
+| lost | variant fold | 12 (12) |
+| lost | block split | 0 (15) |
+| lost | 0% has no band | 1 (1) |
+
+- **Totals:** 585 gained, 402 lost, 114 band changed. Every lost headline has a rule.
+- **Rows the dropped rules used to cover:**
+  - Some are now credited to the next rule in the order: shadowed and variant fold.
+  - Others are back at Part A's headline and drop out of the table.
+- **Rybelsus p9 flatulence** is back to no headline. **Kalydeco dizziness** is back to derived `common` (Part A).
+- **The 16 rows** are as before: only Taxotere amenorrhoea changes (shadowed).
+
+### Leak sample
+
+The pool of rows that gained a headline from the block split or the stated table band is **0**. No draw.
+
+**Libtayo arthritis** keeps `common` (stated), which is Part A's headline. Both column groups are read without their
+treatment and vote as the drug's own. Their bands tie on agreement, and the tie goes to the higher band. That leak
+was already in Part A; the column-group header that would separate them is plan C's.
+
+### Widening
+
+Same as fix round 1:
+- drops 602 → 206, **396 recovered**;
+- 207 widened contexts and 2 new Ibrance rows;
+- all 34 matched widened quotes hold their drop's quote.
+
+The first-run widenings were logged and replayed through the new `_holds`. **5** of 151 are rejected now (6 in fix
+round 1):
+- the Ibrance fused-word case ("in1.7% ofpatients") is back;
+- the 3 wrong passages stay rejected;
+- the Afstyla interleaved table and the Kalydeco page-break sentence stay lost.
+
+The recovered count does not move: Ibrance's drops were already all recovered.

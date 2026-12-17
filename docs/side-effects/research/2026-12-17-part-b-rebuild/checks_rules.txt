@@ -45,8 +45,8 @@ shape: (9, 4)
 │ canonical partners ┆ combination ┆ product        ┆ 45  │
 │ entries-only       ┆ product     ┆ other_product  ┆ 10  │
 │ entries-only       ┆ product     ┆ class          ┆ 6   │
-│ entries-only       ┆ product     ┆ component      ┆ 3   │
 │ shadowed           ┆ product     ┆ other_product  ┆ 3   │
+│ entries-only       ┆ product     ┆ component      ┆ 3   │
 │ variant fold       ┆ combination ┆ product        ┆ 1   │
 │ shadowed           ┆ combination ┆ product        ┆ 1   │
 └────────────────────┴─────────────┴────────────────┴─────┘
@@ -524,8 +524,8 @@ shape: (5, 2)
 ╞═════════════════════════════════════════════════════╪══════╡
 │ kept                                                ┆ 1104 │
 │ scoped band from own percent (T4)                   ┆ 56   │
-│ shadowed context, exempt (F9)                       ┆ 3    │
 │ scoped word-only entry dropped (T4)                 ┆ 3    │
+│ shadowed context, exempt (F9)                       ┆ 3    │
 │ percent and band kept, in entries of their own (C1… ┆ 2    │
 └─────────────────────────────────────────────────────┴──────┘
 LOST entries (0):
@@ -1207,8 +1207,8 @@ shape: (15, 2)
 │ EMEA/H/C/006251  ┆ 9   │
 │ EMEA/H/C/002532  ┆ 9   │
 │ EMEA/H/C/005763  ┆ 8   │
-│ EMEA/H/C/004077  ┆ 8   │
 │ EMEA/H/C/004112  ┆ 8   │
+│ EMEA/H/C/004077  ┆ 8   │
 │ EMEA/H/C/002264  ┆ 7   │
 │ EMEA/H/C/002552  ┆ 7   │
 └──────────────────┴─────┘
@@ -1216,25 +1216,20 @@ entry groups split only by study: 6 | of them with a study-less entry: 6 | extra
 Kaftrio unstated treatment keys holding more than one wording: 0
 == HEADLINES
 Part A rows whose headline changed, by rule:
-shape: (12, 3)
-┌──────────────┬───────────────────┬─────┐
-│ change       ┆ rule              ┆ len │
-│ ---          ┆ ---               ┆ --- │
-│ str          ┆ str               ┆ u32 │
-╞══════════════╪═══════════════════╪═════╡
-│ band changed ┆ shadowed          ┆ 69  │
-│ band changed ┆ stated table band ┆ 36  │
-│ band changed ┆ block split       ┆ 20  │
-│ band changed ┆ variant fold      ┆ 16  │
-│ gained       ┆ block split       ┆ 742 │
-│ gained       ┆ shadowed          ┆ 468 │
-│ gained       ┆ variant fold      ┆ 81  │
-│ gained       ┆ stated table band ┆ 50  │
-│ lost         ┆ shadowed          ┆ 356 │
-│ lost         ┆ block split       ┆ 15  │
-│ lost         ┆ variant fold      ┆ 12  │
-│ lost         ┆ 0% has no band    ┆ 1   │
-└──────────────┴───────────────────┴─────┘
+shape: (7, 3)
+┌──────────────┬────────────────┬─────┐
+│ change       ┆ rule           ┆ len │
+│ ---          ┆ ---            ┆ --- │
+│ str          ┆ str            ┆ u32 │
+╞══════════════╪════════════════╪═════╡
+│ band changed ┆ shadowed       ┆ 67  │
+│ band changed ┆ variant fold   ┆ 47  │
+│ gained       ┆ shadowed       ┆ 449 │
+│ gained       ┆ variant fold   ┆ 136 │
+│ lost         ┆ shadowed       ┆ 389 │
+│ lost         ┆ variant fold   ┆ 12  │
+│ lost         ┆ 0% has no band ┆ 1   │
+└──────────────┴────────────────┴─────┘
 rule flags behind the changes (a row may carry several):
 shape: (3, 8)
 ┌──────────────┬──────────┬─────────────┬────────────┬───────────────────┬─────────────┬────────────┬──────────────┐
@@ -1242,9 +1237,9 @@ shape: (3, 8)
 │ ---          ┆ ---      ┆ ---         ┆ ---        ┆ ---               ┆ ---         ┆ ---        ┆ ---          │
 │ str          ┆ u32      ┆ u32         ┆ u32        ┆ u32               ┆ u32         ┆ u32        ┆ u32          │
 ╞══════════════╪══════════╪═════════════╪════════════╪═══════════════════╪═════════════╪════════════╪══════════════╡
-│ band changed ┆ 69       ┆ 77          ┆ 23         ┆ 0                 ┆ 56          ┆ 15         ┆ 37           │
-│ gained       ┆ 468      ┆ 802         ┆ 762        ┆ 0                 ┆ 188         ┆ 27         ┆ 152          │
-│ lost         ┆ 356      ┆ 31          ┆ 16         ┆ 0                 ┆ 12          ┆ 0          ┆ 12           │
+│ band changed ┆ 67       ┆ 0           ┆ 0          ┆ 0                 ┆ 55          ┆ 15         ┆ 36           │
+│ gained       ┆ 449      ┆ 0           ┆ 0          ┆ 0                 ┆ 160         ┆ 27         ┆ 124          │
+│ lost         ┆ 389      ┆ 0           ┆ 0          ┆ 0                 ┆ 12          ┆ 0          ┆ 12           │
 └──────────────┴──────────┴─────────────┴────────────┴───────────────────┴─────────────┴────────────┴──────────────┘
 lost with no Part B rule flag (0), why they have no headline now:
 shape: (0, 2)
@@ -1352,22 +1347,22 @@ Part B Ibrance "endocrine" entries: 10, of them product (main regimen) 10
 == LEDGER FOLLOW-UPS
 EMEA/H/C/004953 flatulence:
 shape: (1, 8)
-┌──────────────┬─────────────┬───────────────────┬─────────────────────────┬────────────────┬─────────┬───────────┬─────────────┐
-│ adverseEvent ┆ attribution ┆ frequencyCategory ┆ frequencyCategorySource ┆ newAttribution ┆ newBand ┆ newSource ┆ rule        │
-│ ---          ┆ ---         ┆ ---               ┆ ---                     ┆ ---            ┆ ---     ┆ ---       ┆ ---         │
-│ str          ┆ str         ┆ str               ┆ str                     ┆ str            ┆ str     ┆ str       ┆ str         │
-╞══════════════╪═════════════╪═══════════════════╪═════════════════════════╪════════════════╪═════════╪═══════════╪═════════════╡
-│ Flatulence   ┆ product     ┆ null              ┆ null                    ┆ product        ┆ common  ┆ stated    ┆ block split │
-└──────────────┴─────────────┴───────────────────┴─────────────────────────┴────────────────┴─────────┴───────────┴─────────────┘
+┌──────────────┬─────────────┬───────────────────┬─────────────────────────┬────────────────┬─────────┬───────────┬───────┐
+│ adverseEvent ┆ attribution ┆ frequencyCategory ┆ frequencyCategorySource ┆ newAttribution ┆ newBand ┆ newSource ┆ rule  │
+│ ---          ┆ ---         ┆ ---               ┆ ---                     ┆ ---            ┆ ---     ┆ ---       ┆ ---   │
+│ str          ┆ str         ┆ str               ┆ str                     ┆ str            ┆ str     ┆ str       ┆ str   │
+╞══════════════╪═════════════╪═══════════════════╪═════════════════════════╪════════════════╪═════════╪═══════════╪═══════╡
+│ Flatulence   ┆ product     ┆ null              ┆ null                    ┆ product        ┆ null    ┆ null      ┆ other │
+└──────────────┴─────────────┴───────────────────┴─────────────────────────┴────────────────┴─────────┴───────────┴───────┘
 EMEA/H/C/002494 dizziness:
 shape: (1, 8)
-┌──────────────┬─────────────┬───────────────────┬─────────────────────────┬────────────────┬─────────────┬───────────┬───────────────────┐
-│ adverseEvent ┆ attribution ┆ frequencyCategory ┆ frequencyCategorySource ┆ newAttribution ┆ newBand     ┆ newSource ┆ rule              │
-│ ---          ┆ ---         ┆ ---               ┆ ---                     ┆ ---            ┆ ---         ┆ ---       ┆ ---               │
-│ str          ┆ str         ┆ str               ┆ str                     ┆ str            ┆ str         ┆ str       ┆ str               │
-╞══════════════╪═════════════╪═══════════════════╪═════════════════════════╪════════════════╪═════════════╪═══════════╪═══════════════════╡
-│ Dizziness    ┆ product     ┆ common            ┆ derived                 ┆ product        ┆ very common ┆ stated    ┆ stated table band │
-└──────────────┴─────────────┴───────────────────┴─────────────────────────┴────────────────┴─────────────┴───────────┴───────────────────┘
+┌──────────────┬─────────────┬───────────────────┬─────────────────────────┬────────────────┬─────────┬───────────┬───────┐
+│ adverseEvent ┆ attribution ┆ frequencyCategory ┆ frequencyCategorySource ┆ newAttribution ┆ newBand ┆ newSource ┆ rule  │
+│ ---          ┆ ---         ┆ ---               ┆ ---                     ┆ ---            ┆ ---     ┆ ---       ┆ ---   │
+│ str          ┆ str         ┆ str               ┆ str                     ┆ str            ┆ str     ┆ str       ┆ str   │
+╞══════════════╪═════════════╪═══════════════════╪═════════════════════════╪════════════════╪═════════╪═══════════╪═══════╡
+│ Dizziness    ┆ product     ┆ common            ┆ derived                 ┆ product        ┆ common  ┆ derived   ┆ other │
+└──────────────┴─────────────┴───────────────────┴─────────────────────────┴────────────────┴─────────┴───────────┴───────┘
 rows leaving product because their rates are all class, component or other_product (19):
 shape: (19, 4)
 ┌──────────────────┬─────────────────────────────────────────────────────┬───────────────────┬────────────────┐
@@ -1408,10 +1403,10 @@ shape: (10, 2)
 │ EMEA/H/C/005124  ┆ 12  │
 │ EMEA/H/C/005763  ┆ 11  │
 │ EMEA/H/C/000395  ┆ 8   │
-│ EMEA/H/C/006173  ┆ 8   │
 │ EMEA/H/C/002697  ┆ 8   │
-│ EMEA/H/C/002036  ┆ 6   │
+│ EMEA/H/C/006173  ┆ 8   │
 │ EMEA/H/C/000073  ┆ 6   │
+│ EMEA/H/C/005442  ┆ 6   │
 └──────────────────┴─────┘
 shape: (15, 6)
 ┌──────────────────┬──────┬─────────────────────────────┬───────────────┬─────────────────┬─────────────────────────────────────────────────────┐
@@ -1436,46 +1431,11 @@ shape: (15, 6)
 │ EMEA/H/C/002036  ┆ 9    ┆ Salivary hypersecretion     ┆ common        ┆ []              ┆ Table 2, Gastrointestinal disorders                 │
 └──────────────────┴──────┴─────────────────────────────┴───────────────┴─────────────────┴─────────────────────────────────────────────────────┘
 == LEAK SAMPLE
-rows that gained a headline from the block split or the stated table band: 776
-shape: (2, 2)
-┌───────────────────┬─────┐
-│ rule              ┆ len │
-│ ---               ┆ --- │
-│ str               ┆ u32 │
-╞═══════════════════╪═════╡
-│ stated table band ┆ 48  │
-│ block split       ┆ 728 │
-└───────────────────┴─────┘
-shape: (40, 5)
-┌──────────────────┬─────────────────────────────────────────────────────┬───────────────────┬─────────────────────────┬───────────────────┐
-│ emaProductNumber ┆ adverseEvent                                        ┆ frequencyCategory ┆ frequencyCategorySource ┆ rule              │
-│ ---              ┆ ---                                                 ┆ ---               ┆ ---                     ┆ ---               │
-│ str              ┆ str                                                 ┆ str               ┆ str                     ┆ str               │
-╞══════════════════╪═════════════════════════════════════════════════════╪═══════════════════╪═════════════════════════╪═══════════════════╡
-│ EMEA/H/C/004556  ┆ Injection site pain                                 ┆ common            ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004174  ┆ Injection site reactions                            ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/006427  ┆ Flushing                                            ┆ very common       ┆ stated                  ┆ stated table band │
-│ EMEA/H/C/003982  ┆ Lymphadenopathy                                     ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/001059  ┆ Eosinophilia                                        ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004076  ┆ Non-cardiac chest pain                              ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/000762  ┆ upper respiratory tract infection                   ┆ common            ┆ derived                 ┆ block split       │
-│ EMEA/H/C/000406  ┆ Haemolytic anaemia                                  ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004163  ┆ hypocalcaemia                                       ┆ very common       ┆ stated                  ┆ block split       │
-│ EMEA/H/C/002255  ┆ Acquired haemophilia A                              ┆ very rare         ┆ stated                  ┆ block split       │
-│ EMEA/H/C/003984  ┆ Ichthyosis                                          ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/002024  ┆ Erythema multiforme                                 ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/001134  ┆ Thrombotic thrombocytopenic purpura (TTP)           ┆ very rare         ┆ stated                  ┆ block split       │
-│ …                ┆ …                                                   ┆ …                 ┆ …                       ┆ …                 │
-│ EMEA/H/C/000406  ┆ Hyponatraemia                                       ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/001056  ┆ Neutropenia                                         ┆ rare              ┆ stated                  ┆ stated table band │
-│ EMEA/H/C/000183  ┆ transaminases increased                             ┆ common            ┆ stated                  ┆ block split       │
-│ EMEA/H/C/000975  ┆ Thrombocytopenia                                    ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/000127  ┆ decreased free thyroxin                             ┆ common            ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004076  ┆ Troponin I increased                                ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/000783  ┆ myalgia                                             ┆ not known         ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004844  ┆ Arthritis                                           ┆ common            ┆ stated                  ┆ stated table band │
-│ EMEA/H/C/000783  ┆ arthralgia                                          ┆ not known         ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004313  ┆ Balanitis candida and other male genital mycotic i… ┆ common            ┆ stated                  ┆ block split       │
-│ EMEA/H/C/000406  ┆ Hepatitis B reactivation                            ┆ not known         ┆ stated                  ┆ block split       │
-│ EMEA/H/C/002355  ┆ Fatigue                                             ┆ common            ┆ stated                  ┆ block split       │
-└──────────────────┴─────────────────────────────────────────────────────┴───────────────────┴─────────────────────────┴───────────────────┘
+rows that gained a headline from the block split or the stated table band: 0
+shape: (0, 2)
+┌──────┬─────┐
+│ rule ┆ len │
+│ ---  ┆ --- │
+│ str  ┆ u32 │
+╞══════╪═════╡
+└──────┴─────┘

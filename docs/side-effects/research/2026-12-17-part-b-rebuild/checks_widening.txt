@@ -43,33 +43,33 @@ shape: (0, 4)
 ╞══════════════════╪══════╪══════════════╪═══════════════╡
 └──────────────────┴──────┴──────────────┴───────────────┘
 10 widened quotes, each with the drop it holds:
-- Kalydeco p13 "Transaminase elevations"
-    model quote: versus 11.5% of placebo-treated patients
-    widened:     Transaminase elevations occurred in 12.8% of ivacaftor-treated patients versus 11.5% of placebo-treated patients.
-- Keytruda p16 "immune-mediated adverse reactions"
-    model quote: 25% all Grades and 6% for Grades 3-5 in the metastatic setting
-    widened:     The incidences of immune-mediated adverse reactions were 37% all Grades and 9% for Grades 3-5 for pembrolizumab monotherapy in the adjuvant setting and 25% all Grades and 6% for Grades 3-5 in the metastatic setting.
+- Kalydeco p14 "Transaminase elevations"
+    model quote: 1.0%, 1.9% and 8.7% in
+    widened:     Description of selected adverse reactions Transaminase elevations During the 48-week placebo-controlled studies 770-102 and 770-103 of ivacaftor as monotherapy in patients aged 6 years and older, the incidence of maximum transaminase (ALT or AST) > 8, > 5 or > 3 × ULN was 3.7%, 3.7% and 8.3% in ivacaftor-treated patients and 1.0%, 1.9% and 8.7% in 14
+- Kalydeco p15 "Rash events"
+    model quote: and 4.8% in males and 8.3% in females in placebo-treated patients
+    widened:     The incidence of rash events by patient sex was 5.8% in males and 16.3% in females in ivacaftor/tezacaftor/elexacaftor-treated patients and 4.8% in males and 8.3% in females in placebo-treated patients.
+- Kalydeco p46 "Transaminase elevations"
+    model quote: 1 to < 12 months 24 8.3% (2) 4.2% (1) 4.2% (1)
+    widened:     Table 5: Transaminase elevations in patients aged 1 month to < 12 years treated with ivacaftor as monotherapy n % of Patients % of Patients % of Patients > 3 × ULN > 5 × ULN > 8 × ULN 6 to < 12 years 40 15.0% (6) 2.5% (1) 2.5% (1) 2 to < 6 years 34 14.7% (5) 14.7% (5) 14.7% (5) 12 to < 24 months 18 27.8% (5) 11.1% (2) 11.1% (2) 1 to < 12 months 24 8.3% (2) 4.2% (1) 4.2% (1) Ivacaftor in a combination regimen with tezacaftor/ivacaftor The safety of tezacaftor/ivacaftor in combination with ivacaftor was evaluated in 124 patients between 6 to less than 12 years of age.
 - Keytruda p22 "Hepatitis"
-    model quote: including Grade 2, 3 or 4 cases in 12 (0.2%), 55 (0.7%) and 8 (0.1%) patients
+    model quote: 8 (0.1%) patients, respectively
     widened:     Immune-mediated hepatitis Hepatitis occurred in 80 (1.0%) patients, including Grade 2, 3 or 4 cases in 12 (0.2%), 55 (0.7%) and 8 (0.1%) patients, respectively, receiving pembrolizumab.
-- Keytruda p22 "Immune-mediated pneumonitis"
-    model quote: ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148)
-    widened:     In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.
-- Keytruda p22 "Pneumonitis"
-    model quote: ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively
-    widened:     In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.
-- Keytruda p22 "Pneumonitis"
-    model quote: 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively
-    widened:     In patients with NSCLC, pneumonitis occurred in 230 (6.1%), including Grade 2, 3, 4 or 5 cases in 103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively.
+- Keytruda p22 "Immune-mediated colitis"
+    model quote: with 2.0% Grade 3 and 1.3% Grade 4
+    widened:     In patients with CRC treated with pembrolizumab as monotherapy (n=153), the incidence of colitis was 6.5% (all Grades) with 2.0% Grade 3 and 1.3% Grade 4.
+- Keytruda p22 "Immune-mediated nephritis"
+    model quote: 2 (< 0.1%) patients, respectively, receiving pembrolizumab as monotherapy
+    widened:     Immune-mediated nephritis Nephritis occurred in 37 (0.5%) patients, including Grade 2, 3 or 4 cases in 11 (0.1%), 19 (0.2%) and 2 (< 0.1%) patients, respectively, receiving pembrolizumab as monotherapy.
 - Keytruda p186 "Nephritis"
     model quote: with 0.8% Grade 3 and 0.4% Grade 4
     widened:     In patients with non-squamous NSCLC treated with pembrolizumab in combination with pemetrexed and platinum chemotherapy (n=488), the incidence of nephritis was 1.4% (all Grades) with 0.8% Grade 3 and 0.4% Grade 4.
-- Keytruda p187 "Hypothyroidism"
-    model quote: 46.2% (all Grades) with 0.8% Grade 3 or 4
-    widened:     In patients treated with pembrolizumab in combination with axitinib or lenvatinib (n=1 456), the incidence of hypothyroidism was 46.2% (all Grades) with 0.8% Grade 3 or 4.
-- Kaftrio p13 "Transaminase elevations"
-    model quote: 1.0%, 1.5% and 5.5% in placebo-treated patients
-    widened:     Description of selected adverse reactions Transaminase elevations In study 445-102, the incidence of maximum transaminase (ALT or AST) > 8, > 5, or > 3 × the ULN was 1.5%, 2.5% and 7.9% in IVA/TEZ/ELX-treated patients and 1.0%, 1.5% and 5.5% in placebo-treated patients.
-- Kaftrio p14 "Rash"
-    model quote: While studies in patients above 12 years of age showed an incidence rate of 10.9% (study 445-102)
-    widened:     Rash While studies in patients above 12 years of age showed an incidence rate of 10.9% (study 445-102), patients between 6 and 11 years of age had an incidence rate of 24.2% (study 445-106).
+- Keytruda p187 "Hyperthyroidism"
+    model quote: including Grade 2 or 3 cases in 108 (1.4%)
+    widened:     Hyperthyroidism occurred in 394 (5.2%) patients, including Grade 2 or 3 cases in 108 (1.4%) and 9 (0.1%) patients, respectively, receiving pembrolizumab.
+- Ibrance p11 "Anaemia (laboratory)"
+    model quote: Anaemia 80.1 5.6 N/A 42.1 2.3 N/A
+    widened:     Laboratory abnormalities observed in pooleddataset from 3 randomised studies (N=872) IBRANCEplus letrozole or Comparator arms* fulvestrant Laboratory All Grade 3 Grade 4 All Grade 3 Grade 4 abnormalities grades % % grades % % % % WBC decreased 97.4 41.8 1.0 26.2 0.2 0.2 Neutrophils decreased 95.6 57.5 11.7 17.0 0.9 0.6 Blood creatinine increased 95.5 1.6 0.3 86.8 0.0 0.0 Anaemia 80.1 5.6 N/A 42.1 2.3 N/A Platelets decreased 65.2 1.8 0.5 13.2 0.2 0.0 11
+- Kaftrio p13 "Increased creatine phosphokinase"
+    model quote: In study 445-102, the incidence of maximum creatine phosphokinase >5 × the ULN was 10.4% in IVA/TEZ/ELX- and 5.0% in placebo-treated patients.
+    widened:     Increased creatine phosphokinase In study 445-102, the incidence of maximum creatine phosphokinase >5 × the ULN was 10.4% in IVA/TEZ/ELX- and 5.0% in placebo-treated patients.

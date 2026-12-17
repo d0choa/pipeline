@@ -80,7 +80,7 @@ RULE_ORDER = (
 )
 """The Part B rules a headline or attribution change is put down to, first match wins."""
 LEAK_RULES = ('stated table band', 'block split')
-LEAK_SIZE, LEAK_SEED = 40, 11
+LEAK_SIZE, LEAK_SEED = 40, 11  # the drawn sample; see leak-reading.md
 ENTRY_VALUE = ['frequencyPercent', 'frequencyCategory', 'severityScope']
 
 
@@ -199,6 +199,8 @@ def rule_flags(contexts: pl.DataFrame, stored_labels: pl.DataFrame, reads: pl.Da
     vote's row attribution (before the rows-without-product-entries rule).
     """
     flagged = flags(contexts, reads).with_columns(oldCombinationBlock=_old_combination_block())
+    if 'statedTable' not in flagged.columns:  # the stated-table rule was dropped (fix round 2)
+        flagged = flagged.with_columns(statedTable=pl.lit(value=False))
     eligible = (
         (pl.col('attribution') == 'product')
         & pl.col('won')
@@ -691,39 +693,12 @@ def followups_section(moved: pl.DataFrame, contexts: pl.DataFrame) -> None:
         show(by_others.select('emaProductNumber', 'page', 'adverseEvent', 'frequencyWord', 'assertion').head(20))
 
 
-def leak_sample(gained: pl.DataFrame, new: pl.DataFrame, contexts: pl.DataFrame, out: Path) -> None:
+def leak_sample(gained: pl.DataFrame) -> None:
+    """The pool the leak sample was drawn from; its 40-row draw was read once (``leak-reading.md``), not redrawn."""
     show('== LEAK SAMPLE')
     pool = gained.filter(pl.col('rule').is_in(LEAK_RULES)).unique(['emaProductNumber', 'target'])
     show('rows that gained a headline from the block split or the stated table band:', pool.height)
     show(pool.group_by('rule').len())
-    sample = pool.sort(KEYS).sample(min(LEAK_SIZE, pool.height), seed=LEAK_SEED)
-    rows = sample.select('emaProductNumber', 'target', 'rule').join(
-        new.rename({'eventKey': 'target'}), on=['emaProductNumber', 'target'], how='left'
-    )
-    rows.write_parquet(out / 'leak_sample.parquet')
-    lines = ['# Leak sample: rows that gained a headline from the block split or the stated table band', '']
-    for row in rows.iter_rows(named=True):
-        context = (
-            contexts
-            .filter((pl.col('emaProductNumber') == row['emaProductNumber']) & (pl.col('variantKey') == row['target']))
-            .select(
-                'smpcId', 'page', 'tableLocation', 'regimenType', 'frequencyWord', 'frequencyPercent', 'evidenceQuote'
-            )
-            .unique()
-        )
-        lines += [
-            f'## {row["emaProductNumber"]} {row["adverseEvent"]} ({row["rule"]})',
-            f'- headline: {row["frequencyCategory"]} ({row["frequencyCategorySource"]}), pages {row["pages"]}',
-            f'- quote: {row["evidenceQuote"]}',
-            *(
-                f'  - SmPC {c["smpcId"]} p{c["page"]} {c["regimenType"]} {c["frequencyWord"] or ""} '
-                f'{"" if c["frequencyPercent"] is None else c["frequencyPercent"]} | {c["tableLocation"] or "prose"}'
-                for c in context.iter_rows(named=True)
-            ),
-            '',
-        ]
-    (out / 'leak_sample.md').write_text('\n'.join(lines), encoding='utf-8')
-    show(rows.select('emaProductNumber', 'adverseEvent', 'frequencyCategory', 'frequencyCategorySource', 'rule'))
 
 
 def rules(snap: Path, out: Path) -> None:
@@ -763,7 +738,7 @@ def rules(snap: Path, out: Path) -> None:
     sixteen_section(moved, reasons_new)
     regimen_section(old, new, contexts, stored)
     followups_section(moved, contexts)
-    leak_sample(gained, new, contexts, out)
+    leak_sample(gained)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
