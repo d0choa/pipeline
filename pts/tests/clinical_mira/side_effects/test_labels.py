@@ -643,8 +643,52 @@ def test_kalydeco_marked_row_is_combination():
             evidenceQuote='Flatulence† common',
         ),
     ]
+    assert labelled(contexts, inn='ivacaftor', read=ALONE_READ)['isShadowed'].to_list() == [False, True]
     row = summary(contexts, inn='ivacaftor', read=ALONE_READ).row(0, named=True)
     assert row['attribution'] == 'combination'
+
+
+def test_better_agreed_typed_context_shadows():
+    contexts = [
+        _keytruda_181(
+            treatmentDescription=AXITINIB_OR_LENVATINIB,
+            tableLocation='Table 2, axitinib or lenvatinib column, Very common row',
+            agreement=0.67,
+        ),
+        _keytruda_181(
+            tableLocation=f'Table 2 | Infections and infestations | Very common | {AXITINIB_OR_LENVATINIB}',
+            agreement=0.33,
+        ),
+    ]
+    assert labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list() == [False, True]
+
+
+THIOTEPA_CONDITIONING = 'conditioning treatment including thiotepa'
+
+
+def test_thiotepa_riemser_less_agreed_typed_cell_shadows_nothing():
+    # Thiotepa Riemser page 10: one run reads the cell as the conditioning combination, two runs as unstated
+    contexts = [
+        ctx(
+            '10',
+            'Abdominal pain',
+            frequencyWord='very common',
+            treatmentDescription=THIOTEPA_CONDITIONING,
+            tableLocation='Gastrointestinal disorders; Very common column',
+            agreement=0.33,
+        ),
+        ctx(
+            '10',
+            'Abdominal pain',
+            frequencyWord='very common',
+            tableLocation='Gastrointestinal disorders / Very common',
+            agreement=0.67,
+        ),
+    ]
+    types = {THIOTEPA_CONDITIONING: ('combination', [])}
+    labels = labelled(contexts, inn='thiotepa', read=ALONE_READ, types=types)
+    assert labels.select('regimenType', 'isShadowed').rows() == [('combination', False), ('unstated', False)]
+    assert summary(contexts, inn='thiotepa', read=ALONE_READ, types=types)['attribution'].to_list() == ['product']
 
 
 def test_unstated_beside_prose_regimen_still_votes():

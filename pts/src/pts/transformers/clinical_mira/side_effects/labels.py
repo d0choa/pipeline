@@ -153,13 +153,16 @@ def _shadowed() -> pl.Expr:
     The table context states a column of its own (:py:data:`_COLUMN_TYPES`), so the ``unstated`` one is most likely the
     same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows. It must
     state a rate for a side effect: a negated or placebo-only typed context, or one without a band or percentage,
-    shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool").
+    shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool"). It must be at
+    least as agreed as the ``unstated`` one: one run typing a cell the other two read unstated shadows nothing
+    (Thiotepa Riemser's conditioning combination, 0.33 against 0.67).
     """
     rated = pl.col('frequencyWord').is_not_null() | pl.col('frequencyPercent').is_not_null()
     side_effect = pl.col('assertion').is_not_null() & ~pl.col('assertion').is_in(NOT_SIDE_EFFECTS)
     column = pl.col('tableLocation').is_not_null() & pl.col('regimenType').is_in(_COLUMN_TYPES) & rated & side_effect
     page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')
-    return ((pl.col('regimenType') == 'unstated') & column.any().over(page)).fill_null(value=False)
+    best_column = pl.col('agreement').filter(column).max().over(page)
+    return ((pl.col('regimenType') == 'unstated') & (best_column >= pl.col('agreement'))).fill_null(value=False)
 
 
 def _main_is_own(substances: dict[str, list[str]]) -> pl.Expr:

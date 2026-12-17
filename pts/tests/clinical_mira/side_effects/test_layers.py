@@ -1162,7 +1162,9 @@ def test_unstated_context_votes_in_a_table_with_alone_and_combination_columns():
 
 def test_unstated_context_beside_its_event_s_combination_column_does_not_vote():
     # the same event in a regimen-typed column of the table: the unstated cell is that column read without its treatment
-    row = _capecitabine_row(_two_column_table('Neutropenia'), 'Neutropenia')
+    # (as agreed as the column, so it is shadowed)
+    unstated, *columns = _two_column_table('Neutropenia')
+    row = _capecitabine_row([unstated | {'agreement': 0.33}, *columns], 'Neutropenia')
     assert _headline(row) == ('combination', 'very common', CAPECITABINE_COMBINATION)
 
 
