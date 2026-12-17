@@ -815,7 +815,8 @@ def test_confidence_model_changes_the_snapshot_tag():
     fitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.0})
     refitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.5})
     assert plain.params() == SIDE_EFFECTS_EMA.params | {'runs': plain.runs} | {
-        k: getattr(plain, k) for k in ('judge_sample_share', 'judge_prose_share', 'judge_sample_reserve')
+        k: getattr(plain, k)
+        for k in ('judge_sample_share', 'judge_prose_share', 'judge_widened_share', 'judge_sample_reserve')
     }
     tags = {SIDE_EFFECTS_EMA.tag(s.params(), None) for s in (plain, fitted, refitted)}
     assert len(tags) == 3

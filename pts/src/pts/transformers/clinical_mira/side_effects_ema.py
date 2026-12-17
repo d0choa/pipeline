@@ -71,8 +71,11 @@ class SideEffectsEmaSettings(BaseModel):
     """Share of the summary rows all runs agree on, other than the prose-only ones, that is judged too."""
     judge_prose_share: float = SIDE_EFFECTS_EMA.params['judge_prose_share']
     """Share of the prose-only agreed rows (no table context, no frequency category) that is judged."""
+    judge_widened_share: float = SIDE_EFFECTS_EMA.params['judge_widened_share']
+    """Share of the rows with a widened quote (``quoteWidened``) that is judged, whatever their agreement."""
     judge_sample_reserve: float = SIDE_EFFECTS_EMA.params['judge_sample_reserve']
-    """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements."""
+    """Share of ``max_judge`` reserved for the ``sample`` and ``prose_only`` rows, ahead of the disagreements; the
+        ``widened`` rows come before both."""
     extract_effort: Literal['low', 'medium', 'high'] = EXTRACT_EFFORT
     """Claude effort of the extraction. Part of the extraction revision, so of the snapshot tag."""
     extract_prompt: ExtractPrompt = EXTRACT_PROMPT
@@ -81,7 +84,8 @@ class SideEffectsEmaSettings(BaseModel):
     """The most unit extractions the run may compute, or None for no limit. More aborts the run before any batch."""
     max_judge: int | None = None
     """The most judge requests the run may send, or None for no limit. Beyond it a seeded subset is judged,
-        the reserved share of agreed rows first, then disagreements, and the other selected rows keep a null verdict."""
+        the widened rows first, then the reserved share of agreed rows, then disagreements, and the other
+        selected rows keep a null verdict."""
     confidence_model: dict[str, float] | None = None
     """Coefficients of the summary's ``confidence`` (``intercept`` and the features of ``layers.CONFIDENCE_FEATURES``),
         or None to leave it null. Part of the snapshot tag when set."""
@@ -95,6 +99,7 @@ class SideEffectsEmaSettings(BaseModel):
             'runs': self.runs,
             'judge_sample_share': self.judge_sample_share,
             'judge_prose_share': self.judge_prose_share,
+            'judge_widened_share': self.judge_widened_share,
             'judge_sample_reserve': self.judge_sample_reserve,
             **({} if self.confidence_model is None else {'confidence_model': self.confidence_model}),
         }
@@ -465,6 +470,7 @@ def stage_side_effects(
         settings.judge_sample_share,
         seed=JUDGE_SEED,
         prose_share=settings.judge_prose_share,
+        widened_share=settings.judge_widened_share,
     )
     selected_count = selected.height
     selected = cap_judging(

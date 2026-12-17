@@ -84,6 +84,49 @@ def test_weighted_precision_three_groups() -> None:
     assert result['precision'] == pytest.approx(3 / 8 * 0.5 + 3 / 8)
 
 
+def test_weighted_precision_reports_widened_group() -> None:
+    rows = [
+        (1.0, False, None, False, 'prose_only', 'no'),
+        (1.0, False, None, False, None, None),
+        (1.0, False, 'common', False, 'sample', 'yes'),
+        (1.0, False, 'common', False, None, None),
+        (1.0, False, None, True, 'widened', 'yes'),
+        (1.0, False, None, True, 'widened', 'no'),
+        (0.5, False, None, True, None, None),
+        (0.5, False, None, False, 'disagreement', 'yes'),
+    ]
+    summary = pl.DataFrame(
+        rows,
+        schema={
+            'agreement': pl.Float64,
+            'tableContext': pl.Boolean,
+            'frequencyCategory': pl.String,
+            'quoteWidened': pl.Boolean,
+            'judgeReason': pl.String,
+            'judgeVerdict': pl.String,
+        },
+        orient='row',
+    ).with_columns(pl.lit(None, dtype=pl.String).alias('judgeError'))
+
+    result = weighted_precision(summary)
+
+    assert result['widened_weight'] == pytest.approx(3 / 8)
+    assert result['widened_n_judged'] == 2
+    assert result['widened_precision'] == pytest.approx(0.5)
+    assert result['prose_only_weight'] == pytest.approx(2 / 8)
+    assert result['sample_weight'] == pytest.approx(2 / 8)
+    assert result['disagreement_weight'] == pytest.approx(1 / 8)
+    weights = sum(result[f'{g}_weight'] for g in ('widened', 'prose_only', 'sample', 'disagreement'))
+    assert weights == pytest.approx(1.0)
+    assert result['precision'] == pytest.approx(3 / 8 * 0.5 + 2 / 8 * 0.0 + 2 / 8 * 1.0 + 1 / 8 * 1.0)
+
+
+def test_summary_without_quote_widened_has_no_widened_group() -> None:
+    result = weighted_precision(_summary())
+
+    assert 'widened_weight' not in result
+
+
 def test_weighted_precision_without_judged_group_is_nan() -> None:
     result = weighted_precision(
         _summary().with_columns(

@@ -587,6 +587,7 @@ def test_release_tag_stable() -> None:
         'judge_model': 'claude-sonnet-5-5',
         'judge_sample_share': 0.05,
         'judge_prose_share': 0.5,
+        'judge_widened_share': 0.15,
         'judge_sample_reserve': 0.3,
     }
 
@@ -598,6 +599,7 @@ def test_release_tag_stable() -> None:
         ({'judge_model': 'claude-opus-5-5'}, None),
         ({'judge_sample_share': 0.1}, None),
         ({'judge_prose_share': 0.25}, None),
+        ({'judge_widened_share': 0.2}, None),
         ({'judge_sample_reserve': 0.4}, None),
         ({}, 5),
     ],
