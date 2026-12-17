@@ -471,3 +471,19 @@ The recovered count does not move: Ibrance's drops were already all recovered.
     `indicationPartners` and `indicationReadError`.
   - The summary has `quoteWidened`.
   - The entries (`frequencyByPopulation`) have `study` (17 of 11305 set) and `outvoted` (8 true).
+
+## Task 11: full rebuild, first attempt (aborted by max_compute 0)
+
+- Run: `side_effects_staging` with pts tasks only (pis not run), run id
+  `manual__2026-12-17T17:36:31.568579+00:00`, 17:36 to 17:50 UTC. Image `pts@v27.3.0rc10.dev15.se-plan-b.d02d965`.
+  VM `up-pts-side-effects-ema-0952c` was deleted. The uploaded config shows max_compute 0 and max_judge 550.
+- The run read 1543 products (1537 downloaded) into 7407 units, with 0 PDFs unreadable. It stopped before any request
+  with `ComputeTooLarge: 1 unit extractions to compute, more than max_compute 0`.
+- No snapshot was written. No batch was created in the window, so the cost is **$0** and the plan total stays at
+  $0.273.
+- **The pending unit:** Tecvayli (EMEA/H/C/005865), page 18, unit `e58a3ca0…3bda`, run 1.
+  - The first attempt stopped at `max_tokens`. Half 1 is `ok`, and half 2 also stopped at `max_tokens`.
+  - C4's `_pending` counts a capped unit-run as done only when both halves are `ok`, so this one stays pending.
+  - The store holds 50 capped first attempts at revision `efc671f…`. This is the only one without both halves `ok`.
+  - In Part A, run 1 was not replaced. Tecvayli's 241 page-18 contexts come from runs 2 and 3 (agreement 2/3), and
+    its `products` row reads `failed` / `max_tokens`.
