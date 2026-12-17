@@ -31,6 +31,7 @@ from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, 
 from pts.transformers.clinical_mira.side_effects_ema import (
     SIDE_EFFECTS_EMA,
     SideEffectsEmaSettings,
+    _pending,
     _product_units,
     _retry_capped,
     _retry_flagged,
@@ -97,6 +98,10 @@ def regrounded(numbers: list[str], out: Path) -> tuple[pl.DataFrame, pl.DataFram
         settings.params(), settings.max_products, settings.extract_effort, settings.extract_prompt
     )['model_revisions'][SIDE_EFFECTS_EMA.model]
     distinct = list({unit.unit_key: unit for unit in units}.values())
+    pending = _pending(distinct, settings.runs, settings.store_uri, revision, config)
+    if pending:
+        msg = f'{pending} unit extractions have no stored record'
+        raise SystemExit(msg)
     first_pass = pl.concat([
         extract_units(
             distinct,

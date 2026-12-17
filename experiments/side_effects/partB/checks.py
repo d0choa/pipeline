@@ -27,7 +27,7 @@ from pathlib import Path
 
 import polars as pl
 from pts.transformers.clinical_mira.side_effects import layers
-from pts.transformers.clinical_mira.side_effects.grounding import _squash, normalise
+from pts.transformers.clinical_mira.side_effects.grounding import _holds, _squash, normalise
 from pts.transformers.clinical_mira.side_effects.terms import event_key
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -438,6 +438,8 @@ def entries_section(
         .then(pl.lit('severe/serious fold scoped a word-only rate, dropped (T7+T4)'))
         .when(pl.col('shadowRate'))
         .then(pl.lit('shadowed context, exempt (F9)'))
+        .when(pl.col('frequencyPercent').is_not_null() & pl.col('sameScope') & pl.col('sameBand'))
+        .then(pl.lit('percent and band kept, in entries of their own (C1)'))
         .when(pl.col('frequencyPercent').is_not_null() & pl.col('sameScope'))
         .then(pl.lit('percent kept, band re-voted in a merged entry (T6)'))
         .when(pl.col('frequencyPercent').is_null() & pl.col('sameBand'))
@@ -463,6 +465,7 @@ def entries_section(
         'severe/serious fold scoped a word-only rate, dropped (T7+T4)',
         '0% has no band, entry dropped (T4)',
         'percent kept, band re-voted in a merged entry (T6)',
+        'percent and band kept, in entries of their own (C1)',
     ):
         listed = checked.filter(pl.col('status') == status)
         show(f'{status} ({listed.height}):')
@@ -851,29 +854,44 @@ def widening(snap: Path, rules_out: Path, out: Path) -> None:
         show(gone.select('emaProductNumber', 'adverseEvent', 'attribution'))
 
     widened = contexts.filter(pl.col('quoteWidened')).unique(['emaProductNumber', 'adverseEvent', 'evidenceQuote'])
+    page = ['emaProductNumber', 'smpcId', 'page', 'adverseEvent']
     original = (
         stored_dropped
         .filter(pl.col('dropReason') == reason)
-        .select('emaProductNumber', 'smpcId', 'page', 'adverseEvent', pl.col('evidenceQuote').alias('modelQuote'))
-        .unique(['emaProductNumber', 'smpcId', 'page', 'adverseEvent'])
+        .select(*page, pl.col('evidenceQuote').alias('modelQuote'))
+        .unique()
     )
-    first_look = (
+    # each widened context against its own drop: a Part A drop of its event and page whose quote it holds
+    paired = (
         widened
-        .sample(min(10, widened.height), seed=1)
-        .join(original, on=['emaProductNumber', 'smpcId', 'page', 'adverseEvent'], how='left')
-        .join(names, on='emaProductNumber')
+        .join(original, on=page, how='left')
+        .with_columns(
+            holds=pl.struct('modelQuote', 'evidenceQuote').map_elements(
+                lambda r: r['modelQuote'] is not None and _holds(r['modelQuote'], r['evidenceQuote'] or ''),
+                return_dtype=pl.Boolean,
+            )
+        )
+        .with_columns(anyDrop=pl.col('modelQuote').is_not_null().any().over(*page, 'evidenceQuote'))
+        .sort('holds', descending=True)
+        .unique([*page, 'evidenceQuote'], keep='first', maintain_order=True)
     )
-    held = widened.join(original, on=['emaProductNumber', 'smpcId', 'page', 'adverseEvent'], how='inner').with_columns(
+    held = paired.filter(pl.col('holds')).with_columns(
         substring=pl.struct('modelQuote', 'evidenceQuote').map_elements(
-            lambda r: _squash(normalise(r['modelQuote'] or '')) in _squash(normalise(r['evidenceQuote'] or '')),
+            lambda r: _squash(normalise(r['modelQuote'])) in _squash(normalise(r['evidenceQuote'] or '')),
             return_dtype=pl.Boolean,
         )
     )
+    unpaired = paired.filter(~pl.col('holds') & pl.col('anyDrop'))
     show(
-        f'widened quotes matched to a Part A drop: {held.height}; holding the model quote as one run of text: '
-        f'{held["substring"].sum()}, only word for word: {held.height - held["substring"].sum()}'
+        f'widened contexts: {paired.height}; with a Part A drop of their event and page: '
+        f"{paired['anyDrop'].sum()}; holding that drop's quote as one run of words: {held.height} "
+        f"({held['substring'].sum()} also as one run of characters); holding none of the drops' quotes: "
+        f'{unpaired.height}'
     )
-    show('10 widened quotes:')
+    with pl.Config(tbl_rows=-1, fmt_str_lengths=200):
+        show(unpaired.select('emaProductNumber', 'page', 'adverseEvent', 'evidenceQuote'))
+    first_look = held.sample(min(10, held.height), seed=1).sort(page).join(names, on='emaProductNumber')
+    show('10 widened quotes, each with the drop it holds:')
     for row in first_look.iter_rows(named=True):
         show(f'- {row["medicineName"]} p{row["page"]} "{row["adverseEvent"]}"')
         show(f'    model quote: {row["modelQuote"]}')

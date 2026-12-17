@@ -5,8 +5,8 @@ shape: (5, 3)
 │ ---           ┆ ---    ┆ ---    │
 │ str           ┆ u32    ┆ u32    │
 ╞═══════════════╪════════╪════════╡
-│ product       ┆ 110585 ┆ 109382 │
-│ combination   ┆ 2417   ┆ 3127   │
+│ product       ┆ 110585 ┆ 109484 │
+│ combination   ┆ 2417   ┆ 3025   │
 │ other_product ┆ 776    ┆ 784    │
 │ class         ┆ 546    ┆ 551    │
 │ component     ┆ 213    ┆ 279    │
@@ -20,20 +20,19 @@ shape: (3, 2)
 │ str      ┆ u32    │
 ╞══════════╪════════╡
 │ kept     ┆ 114123 │
-│ folded   ┆ 411    │
-│ shadowed ┆ 3      │
+│ folded   ┆ 412    │
+│ shadowed ┆ 2      │
 └──────────┴────────┘
 not kept, not folded (each must be a reader rule or a merge):
-shape: (3, 5)
-┌──────────────────┬──────────────────────────────┬──────────────────────────────┬─────────────┬──────────┐
-│ emaProductNumber ┆ eventKey                     ┆ adverseEvent                 ┆ attribution ┆ fate     │
-│ ---              ┆ ---                          ┆ ---                          ┆ ---         ┆ ---      │
-│ str              ┆ str                          ┆ str                          ┆ str         ┆ str      │
-╞══════════════════╪══════════════════════════════╪══════════════════════════════╪═════════════╪══════════╡
-│ EMEA/H/C/004844  ┆ immune mediated pancreatitis ┆ immune-mediated pancreatitis ┆ product     ┆ shadowed │
-│ EMEA/H/C/005997  ┆ hypersensitivity severe      ┆ Severe hypersensitivity      ┆ product     ┆ shadowed │
-│ EMEA/H/C/006173  ┆ hypersensitivity severe      ┆ Severe hypersensitivity      ┆ product     ┆ shadowed │
-└──────────────────┴──────────────────────────────┴──────────────────────────────┴─────────────┴──────────┘
+shape: (2, 5)
+┌──────────────────┬─────────────────────────┬─────────────────────────┬─────────────┬──────────┐
+│ emaProductNumber ┆ eventKey                ┆ adverseEvent            ┆ attribution ┆ fate     │
+│ ---              ┆ ---                     ┆ ---                     ┆ ---         ┆ ---      │
+│ str              ┆ str                     ┆ str                     ┆ str         ┆ str      │
+╞══════════════════╪═════════════════════════╪═════════════════════════╪═════════════╪══════════╡
+│ EMEA/H/C/005997  ┆ hypersensitivity severe ┆ Severe hypersensitivity ┆ product     ┆ shadowed │
+│ EMEA/H/C/006173  ┆ hypersensitivity severe ┆ Severe hypersensitivity ┆ product     ┆ shadowed │
+└──────────────────┴─────────────────────────┴─────────────────────────┴─────────────┴──────────┘
 attribution moves of kept rows, by rule (old -> new):
 shape: (9, 4)
 ┌────────────────────┬─────────────┬────────────────┬─────┐
@@ -41,18 +40,18 @@ shape: (9, 4)
 │ ---                ┆ ---         ┆ ---            ┆ --- │
 │ str                ┆ str         ┆ str            ┆ u32 │
 ╞════════════════════╪═════════════╪════════════════╪═════╡
-│ shadowed           ┆ product     ┆ combination    ┆ 755 │
+│ shadowed           ┆ product     ┆ combination    ┆ 669 │
 │ shadowed           ┆ product     ┆ component      ┆ 63  │
-│ canonical partners ┆ combination ┆ product        ┆ 29  │
+│ canonical partners ┆ combination ┆ product        ┆ 45  │
 │ entries-only       ┆ product     ┆ other_product  ┆ 10  │
 │ entries-only       ┆ product     ┆ class          ┆ 6   │
-│ shadowed           ┆ product     ┆ other_product  ┆ 3   │
 │ entries-only       ┆ product     ┆ component      ┆ 3   │
-│ shadowed           ┆ combination ┆ product        ┆ 1   │
+│ shadowed           ┆ product     ┆ other_product  ┆ 3   │
 │ variant fold       ┆ combination ┆ product        ┆ 1   │
+│ shadowed           ┆ combination ┆ product        ┆ 1   │
 └────────────────────┴─────────────┴────────────────┴─────┘
-merges: 411 Part A rows folded into another row of the product (product, folded, target):
-shape: (411, 5)
+merges: 412 Part A rows folded into another row of the product (product, folded, target):
+shape: (412, 5)
 ┌──────────────────┬─────────────────────────────────────────────────────┬─────────────────────────────────────────────────────┬─────────────────────────────────────────────────────┬────────┐
 │ emaProductNumber ┆ adverseEvent                                        ┆ eventKey                                            ┆ target                                              ┆ fate   │
 │ ---              ┆ ---                                                 ┆ ---                                                 ┆ ---                                                 ┆ ---    │
@@ -333,6 +332,7 @@ shape: (411, 5)
 │ EMEA/H/C/004844  ┆ Immune-mediated hypophysitis                        ┆ hypophysitis immune mediated                        ┆ hypophysitis                                        ┆ folded │
 │ EMEA/H/C/004844  ┆ Immune-mediated myocarditis                         ┆ immune mediated myocarditis                         ┆ myocarditis                                         ┆ folded │
 │ EMEA/H/C/004844  ┆ Immune-mediated nephritis                           ┆ immune mediated nephritis                           ┆ nephritis                                           ┆ folded │
+│ EMEA/H/C/004844  ┆ immune-mediated pancreatitis                        ┆ immune mediated pancreatitis                        ┆ pancreatitis                                        ┆ folded │
 │ EMEA/H/C/004844  ┆ Immune-mediated pneumonitis                         ┆ immune mediated pneumonitis                         ┆ pneumonitis                                         ┆ folded │
 │ EMEA/H/C/004844  ┆ immune-mediated skin reaction                       ┆ immune mediated reaction skin                       ┆ reaction skin                                       ┆ folded │
 │ EMEA/H/C/004865  ┆ serious infections                                  ┆ infection serious                                   ┆ infection                                           ┆ folded │
@@ -477,14 +477,14 @@ shape: (10, 7)
 │ ---             ┆ ---       ┆ ---       ┆ ---          ┆ ---          ┆ ---         ┆ ---         │
 │ str             ┆ u32       ┆ u32       ┆ u32          ┆ u32          ┆ f64         ┆ f64         │
 ╞═════════════════╪═══════════╪═══════════╪══════════════╪══════════════╪═════════════╪═════════════╡
-│ Afstyla         ┆ 28        ┆ 28        ┆ 31           ┆ 30           ┆ 1.11        ┆ 1.07        │
-│ Ibrance         ┆ 58        ┆ 58        ┆ 136          ┆ 130          ┆ 2.34        ┆ 2.24        │
+│ Afstyla         ┆ 28        ┆ 28        ┆ 31           ┆ 31           ┆ 1.11        ┆ 1.11        │
+│ Ibrance         ┆ 58        ┆ 58        ┆ 136          ┆ 132          ┆ 2.34        ┆ 2.28        │
 │ Kaftrio         ┆ 48        ┆ 47        ┆ 108          ┆ 60           ┆ 2.25        ┆ 1.28        │
-│ Kalydeco        ┆ 44        ┆ 44        ┆ 106          ┆ 93           ┆ 2.41        ┆ 2.11        │
-│ Keytruda        ┆ 284       ┆ 274       ┆ 519          ┆ 501          ┆ 1.83        ┆ 1.83        │
-│ Kyinsu          ┆ 37        ┆ 37        ┆ 50           ┆ 44           ┆ 1.35        ┆ 1.19        │
+│ Kalydeco        ┆ 44        ┆ 44        ┆ 106          ┆ 101          ┆ 2.41        ┆ 2.3         │
+│ Keytruda        ┆ 284       ┆ 274       ┆ 519          ┆ 502          ┆ 1.83        ┆ 1.83        │
+│ Kyinsu          ┆ 37        ┆ 37        ┆ 50           ┆ 47           ┆ 1.35        ┆ 1.27        │
 │ Onbrez          ┆ 27        ┆ 27        ┆ 27           ┆ 27           ┆ 1.0         ┆ 1.0         │
-│ Rybelsus        ┆ 45        ┆ 45        ┆ 52           ┆ 51           ┆ 1.16        ┆ 1.13        │
+│ Rybelsus        ┆ 45        ┆ 45        ┆ 52           ┆ 53           ┆ 1.16        ┆ 1.18        │
 │ Thalidomide BMS ┆ 96        ┆ 96        ┆ 98           ┆ 91           ┆ 1.02        ┆ 0.95        │
 │ Ultibro         ┆ 41        ┆ 41        ┆ 41           ┆ 41           ┆ 1.0         ┆ 1.0         │
 └─────────────────┴───────────┴───────────┴──────────────┴──────────────┴─────────────┴─────────────┘
@@ -494,96 +494,50 @@ shape: (1, 4)
 │ ---       ┆ ---       ┆ ---          ┆ ---          │
 │ u32       ┆ u32       ┆ u32          ┆ u32          │
 ╞═══════════╪═══════════╪══════════════╪══════════════╡
-│ 708       ┆ 697       ┆ 1168         ┆ 1068         │
+│ 708       ┆ 697       ┆ 1168         ┆ 1085         │
 └───────────┴───────────┴──────────────┴──────────────┘
-all rows: entries per row 1.315 -> 1.224
+all rows: entries per row 1.315 -> 1.267
 no-rate-lost check, Part A entries by status:
-shape: (11, 2)
+shape: (10, 2)
 ┌─────────────────────────────────────────────────────┬────────┐
 │ status                                              ┆ len    │
 │ ---                                                 ┆ ---    │
 │ str                                                 ┆ u32    │
 ╞═════════════════════════════════════════════════════╪════════╡
-│ kept                                                ┆ 139901 │
+│ kept                                                ┆ 139626 │
 │ scoped word-only entry dropped (T4)                 ┆ 5926   │
-│ scoped band from own percent (T4)                   ┆ 4037   │
-│ shadowed context, exempt (F9)                       ┆ 450    │
-│ 0% has no band, entry dropped (T4)                  ┆ 133    │
-│ severe/serious fold scoped a word-only rate, dropp… ┆ 63     │
-│ LOST                                                ┆ 32     │
-│ percent kept, band re-voted in a merged entry (T6)  ┆ 22     │
+│ scoped band from own percent (T4)                   ┆ 4048   │
+│ percent and band kept, in entries of their own (C1… ┆ 386    │
+│ shadowed context, exempt (F9)                       ┆ 385    │
+│ 0% has no band, entry dropped (T4)                  ┆ 132    │
+│ severe/serious fold scoped a word-only rate, dropp… ┆ 62     │
 │ scope from a severe/serious fold (T7)               ┆ 16     │
-│ word-only rate joined a same-band entry with a per… ┆ 13     │
+│ word-only rate joined a same-band entry with a per… ┆ 12     │
 │ row not mapped                                      ┆ 2      │
 └─────────────────────────────────────────────────────┴────────┘
 on the 10 reader labels:
 shape: (5, 2)
-┌────────────────────────────────────────────────────┬──────┐
-│ status                                             ┆ len  │
-│ ---                                                ┆ ---  │
-│ str                                                ┆ u32  │
-╞════════════════════════════════════════════════════╪══════╡
-│ kept                                               ┆ 1105 │
-│ scoped band from own percent (T4)                  ┆ 56   │
-│ shadowed context, exempt (F9)                      ┆ 3    │
-│ scoped word-only entry dropped (T4)                ┆ 3    │
-│ percent kept, band re-voted in a merged entry (T6) ┆ 1    │
-└────────────────────────────────────────────────────┴──────┘
-LOST entries (32):
-shape: (32, 8)
-┌──────────────────┬──────────────────────────────────────┬──────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬─────────────┬────────────────────────────────────────────────────┐
-│ emaProductNumber ┆ eventKey                             ┆ target                               ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ attribution ┆ treatmentDescription                               │
-│ ---              ┆ ---                                  ┆ ---                                  ┆ ---              ┆ ---               ┆ ---           ┆ ---         ┆ ---                                                │
-│ str              ┆ str                                  ┆ str                                  ┆ f64              ┆ str               ┆ str           ┆ str         ┆ str                                                │
-╞══════════════════╪══════════════════════════════════════╪══════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪═════════════╪════════════════════════════════════════════════════╡
-│ EMEA/H/C/000752  ┆ aminotransferase aspartate increased ┆ aminotransferase aspartate increased ┆ 6.0              ┆ common            ┆ all           ┆ product     ┆ null                                               │
-│ EMEA/H/C/004090  ┆ infection                            ┆ infection                            ┆ 37.0             ┆ very common       ┆ all           ┆ product     ┆ null                                               │
-│ EMEA/H/C/004649  ┆ aminotransferase aspartate increased ┆ aminotransferase aspartate increased ┆ 2.0              ┆ common            ┆ grade ≥3      ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004649  ┆ diarrhoea                            ┆ diarrhoea                            ┆ 20.0             ┆ very common       ┆ all           ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004649  ┆ fatigue                              ┆ fatigue                              ┆ 20.0             ┆ very common       ┆ all           ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004649  ┆ fatigue                              ┆ fatigue                              ┆ 2.0              ┆ common            ┆ grade ≥3      ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004649  ┆ nausea                               ┆ nausea                               ┆ 20.0             ┆ very common       ┆ all           ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004649  ┆ stomatitis                           ┆ stomatitis                           ┆ 20.0             ┆ very common       ┆ all           ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004649  ┆ vomiting                             ┆ vomiting                             ┆ 20.0             ┆ very common       ┆ all           ┆ combination ┆ Fulvestrant in combination with palbociclib        │
-│ EMEA/H/C/004844  ┆ immune mediated nephritis            ┆ nephritis                            ┆ 0.7              ┆ uncommon          ┆ all           ┆ product     ┆ null                                               │
-│ EMEA/H/C/004845  ┆ amylase increased                    ┆ amylase increased                    ┆ 7.1              ┆ common            ┆ grade 3-4     ┆ product     ┆ null                                               │
-│ EMEA/H/C/004936  ┆ infection lung                       ┆ infection lung                       ┆ 17.6             ┆ very common       ┆ all           ┆ product     ┆ null                                               │
-│ EMEA/H/C/005095  ┆ aminotransferase aspartate increased ┆ aminotransferase aspartate increased ┆ 12.0             ┆ very common       ┆ all           ┆ product     ┆ null                                               │
-│ EMEA/H/C/005454  ┆ administration reaction related      ┆ administration reaction related      ┆ 14.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ amivantamab intravenous              ┆ amivantamab intravenous              ┆ 37.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant in combination with lazertinib           │
-│ EMEA/H/C/005454  ┆ amivantamab subcutaneous             ┆ amivantamab subcutaneous             ┆ 11.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant in combination with lazertinib           │
-│ EMEA/H/C/005454  ┆ constipation                         ┆ constipation                         ┆ 25.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ appetite decreased                   ┆ appetite decreased                   ┆ 23.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ diarrhoea                            ┆ diarrhoea                            ┆ 26.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ dry skin                             ┆ dry skin                             ┆ 25.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ hepatotoxicity                       ┆ hepatotoxicity                       ┆ 43.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ hypocalcaemia                        ┆ hypocalcaemia                        ┆ 18.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ keratitis                            ┆ keratitis                            ┆ 1.9              ┆ common            ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ nail toxicity                        ┆ nail toxicity                        ┆ 68.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ oedema                               ┆ oedema                               ┆ 42.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ disorder eye other                   ┆ disorder eye other                   ┆ 19.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ paraesthesia                         ┆ paraesthesia                         ┆ 29.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005454  ┆ rash                                 ┆ rash                                 ┆ 87.0             ┆ very common       ┆ all           ┆ combination ┆ Rybrevant (either intravenous or subcutaneous      │
-│                  ┆                                      ┆                                      ┆                  ┆                   ┆               ┆             ┆ form…                                              │
-│ EMEA/H/C/005496  ┆ infection                            ┆ infection                            ┆ 0.2              ┆ uncommon          ┆ serious       ┆ product     ┆ null                                               │
-│ EMEA/H/C/005697  ┆ increased transaminase               ┆ aminotransferase aspartate increased ┆ null             ┆ uncommon          ┆ all           ┆ product     ┆ null                                               │
-│ EMEA/H/C/006016  ┆ colitis                              ┆ colitis                              ┆ 3.5              ┆ common            ┆ all           ┆ product     ┆ Tremelimumab 300 mg in combination with durvalumab │
-│ EMEA/H/C/006016  ┆ colitis                              ┆ colitis                              ┆ 3.5              ┆ common            ┆ all           ┆ product     ┆ Tremelimumab 300 mg in combination with durvalumab │
-└──────────────────┴──────────────────────────────────────┴──────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴─────────────┴────────────────────────────────────────────────────┘
-severe/serious fold scoped a word-only rate, dropped (T7+T4) (63):
-shape: (63, 7)
+┌─────────────────────────────────────────────────────┬──────┐
+│ status                                              ┆ len  │
+│ ---                                                 ┆ ---  │
+│ str                                                 ┆ u32  │
+╞═════════════════════════════════════════════════════╪══════╡
+│ kept                                                ┆ 1104 │
+│ scoped band from own percent (T4)                   ┆ 56   │
+│ shadowed context, exempt (F9)                       ┆ 3    │
+│ scoped word-only entry dropped (T4)                 ┆ 3    │
+│ percent and band kept, in entries of their own (C1… ┆ 2    │
+└─────────────────────────────────────────────────────┴──────┘
+LOST entries (0):
+shape: (0, 8)
+┌──────────────────┬──────────┬────────┬──────────────────┬───────────────────┬───────────────┬─────────────┬──────────────────────┐
+│ emaProductNumber ┆ eventKey ┆ target ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ attribution ┆ treatmentDescription │
+│ ---              ┆ ---      ┆ ---    ┆ ---              ┆ ---               ┆ ---           ┆ ---         ┆ ---                  │
+│ str              ┆ str      ┆ str    ┆ f64              ┆ str               ┆ str           ┆ str         ┆ str                  │
+╞══════════════════╪══════════╪════════╪══════════════════╪═══════════════════╪═══════════════╪═════════════╪══════════════════════╡
+└──────────────────┴──────────┴────────┴──────────────────┴───────────────────┴───────────────┴─────────────┴──────────────────────┘
+severe/serious fold scoped a word-only rate, dropped (T7+T4) (62):
+shape: (62, 7)
 ┌──────────────────┬────────────────────────────────────┬─────────────────────────────┬──────────────────┬───────────────────┬───────────────┬─────────────────────────────────────────────────────┐
 │ emaProductNumber ┆ eventKey                           ┆ target                      ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                                │
 │ ---              ┆ ---                                ┆ ---                         ┆ ---              ┆ ---               ┆ ---           ┆ ---                                                 │
@@ -605,7 +559,6 @@ shape: (63, 7)
 │ EMEA/H/C/000689  ┆ hypomagnesaemia severe             ┆ hypomagnesaemia             ┆ null             ┆ not known         ┆ all           ┆ null                                                │
 │ EMEA/H/C/000773  ┆ hepatic injury severe              ┆ hepatic injury              ┆ null             ┆ uncommon          ┆ all           ┆ null                                                │
 │ EMEA/H/C/000778  ┆ hypersensitivity severe            ┆ hypersensitivity            ┆ null             ┆ rare              ┆ all           ┆ Monotherapy (N = 789)                               │
-│ EMEA/H/C/000829  ┆ bleeding severe                    ┆ bleeding                    ┆ null             ┆ rare              ┆ all           ┆ null                                                │
 │ EMEA/H/C/001059  ┆ severe thrombocytopenia            ┆ thrombocytopenia            ┆ null             ┆ very rare         ┆ all           ┆ null                                                │
 │ EMEA/H/C/001129  ┆ infection severe                   ┆ infection                   ┆ null             ┆ rare              ┆ all           ┆ null                                                │
 │ EMEA/H/C/001227  ┆ infection severe                   ┆ infection                   ┆ null             ┆ rare              ┆ all           ┆ null                                                │
@@ -653,13 +606,14 @@ shape: (63, 7)
 │ EMEA/H/C/006738  ┆ infection serious                  ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                │
 │ EMEA/H/C/006794  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                │
 └──────────────────┴────────────────────────────────────┴─────────────────────────────┴──────────────────┴───────────────────┴───────────────┴─────────────────────────────────────────────────────┘
-0% has no band, entry dropped (T4) (133):
-shape: (133, 7)
+0% has no band, entry dropped (T4) (132):
+shape: (132, 7)
 ┌──────────────────┬─────────────────────────────────────────────┬─────────────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬────────────────────────────────────────────────────┐
 │ emaProductNumber ┆ eventKey                                    ┆ target                                      ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                               │
 │ ---              ┆ ---                                         ┆ ---                                         ┆ ---              ┆ ---               ┆ ---           ┆ ---                                                │
 │ str              ┆ str                                         ┆ str                                         ┆ f64              ┆ str               ┆ str           ┆ str                                                │
 ╞══════════════════╪═════════════════════════════════════════════╪═════════════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪════════════════════════════════════════════════════╡
+│ EMEA/H/C/000165  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very common       ┆ all           ┆ null                                               │
 │ EMEA/H/C/000390  ┆ erythema eyelid                             ┆ erythema eyelid                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/000390  ┆ erythema eyelid                             ┆ erythema eyelid                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/000390  ┆ keratitis                                   ┆ keratitis                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
@@ -688,11 +642,6 @@ shape: (133, 7)
 │ EMEA/H/C/002213  ┆ function hepatic                            ┆ function hepatic                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/002213  ┆ skin                                        ┆ skin                                        ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                             │
 │ EMEA/H/C/002213  ┆ skin                                        ┆ skin                                        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
-│ EMEA/H/C/002389  ┆ decreased haemoglobin                       ┆ decreased haemoglobin                       ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ Trastuzumab emtansine (N = 740)                    │
-│ EMEA/H/C/002389  ┆ decreased neutrophil                        ┆ decreased neutrophil                        ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ Trastuzumab emtansine (N = 740)                    │
-│ EMEA/H/C/002389  ┆ alanine aminotransferase increased          ┆ alanine aminotransferase increased          ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ Trastuzumab emtansine (N = 740)                    │
-│ EMEA/H/C/002389  ┆ aminotransferase aspartate increased        ┆ aminotransferase aspartate increased        ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ Trastuzumab emtansine (N = 740)                    │
-│ EMEA/H/C/002389  ┆ bilirubin increased                         ┆ bilirubin increased                         ┆ 0.0              ┆ very rare         ┆ grade 3       ┆ Trastuzumab emtansine (N = 740)                    │
 │ EMEA/H/C/002539  ┆ oedema peripheral                           ┆ oedema peripheral                           ┆ 0.0              ┆ very rare         ┆ all           ┆ TAC arm                                            │
 │ EMEA/H/C/002539  ┆ oedema peripheral                           ┆ oedema peripheral                           ┆ 0.0              ┆ very rare         ┆ all           ┆ TAC arm (GEICAM 9805)                              │
 │ EMEA/H/C/002677  ┆ decreased filtration glomerular rate        ┆ decreased filtration glomerular rate        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
@@ -707,7 +656,9 @@ shape: (133, 7)
 │ EMEA/H/C/003833  ┆ creatinine increased                        ┆ creatinine increased                        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/003833  ┆ creatinine increased                        ┆ creatinine increased                        ┆ 0.0              ┆ very rare         ┆ all           ┆ Glyxambi 10 mg/5 mg                                │
 │ EMEA/H/C/003833  ┆ decreased filtration glomerular rate        ┆ decreased filtration glomerular rate        ┆ 0.0              ┆ very rare         ┆ all           ┆ empagliflozin 25 mg                                │
+│ EMEA/H/C/003903  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ common            ┆ all           ┆ null                                               │
 │ EMEA/H/C/004042  ┆ 4% bmd reductions tblh ≥                    ┆ 4% bmd reductions tblh ≥                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
+│ EMEA/H/C/004112  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ rare              ┆ all           ┆ null                                               │
 │ EMEA/H/C/004112  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/004112  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/004124  ┆ anaemia aplastic                            ┆ anaemia aplastic                            ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based        │
@@ -747,7 +698,7 @@ shape: (133, 7)
 │ EMEA/H/C/004696  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ rituximab-treated patients                         │
 │ EMEA/H/C/004710  ┆ arthropathy                                 ┆ arthropathy                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ combination therapy (deferiprone and deferoxamine) │
 │ EMEA/H/C/004723  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very common       ┆ all           ┆ null                                               │
-│ EMEA/H/C/004978  ┆ fatigue                                     ┆ fatigue                                     ┆ 0.0              ┆ very rare         ┆ grade ≥3      ┆ null                                               │
+│ EMEA/H/C/004729  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ common            ┆ all           ┆ null                                               │
 │ EMEA/H/C/005113  ┆ infection opportunistic                     ┆ infection opportunistic                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/005316  ┆ candidiasis oropharyngeal                   ┆ candidiasis oropharyngeal                   ┆ 0.0              ┆ very rare         ┆ all           ┆ bimekizumab                                        │
 │ EMEA/H/C/005316  ┆ candidiasis oropharyngeal                   ┆ candidiasis oropharyngeal                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
@@ -767,6 +718,7 @@ shape: (133, 7)
 │ EMEA/H/C/005422  ┆ non proliferative retinopathy               ┆ non proliferative retinopathy               ┆ 0.0              ┆ very rare         ┆ all           ┆ subcutaneous semaglutide 1 mg                      │
 │ EMEA/H/C/005475  ┆ blood decreases pressure                    ┆ blood decreases pressure                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/006156  ┆ infection skin                              ┆ infection skin                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
+│ EMEA/H/C/006224  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very common       ┆ all           ┆ null                                               │
 │ EMEA/H/C/006251  ┆ oedema superficial                          ┆ oedema superficial                          ┆ 0.0              ┆ very rare         ┆ grade 3-4     ┆ recommended starting dose of 100 mg once daily     │
 │ EMEA/H/C/006377  ┆ infection skin                              ┆ infection skin                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
 │ EMEA/H/C/006426  ┆ non proliferative retinopathy               ┆ non proliferative retinopathy               ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                               │
@@ -802,60 +754,442 @@ shape: (133, 7)
 │ EMEA/H/C/006624  ┆ blurred vision                              ┆ blurred vision                              ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                               │
 │ EMEA/H/C/006624  ┆ vomiting                                    ┆ vomiting                                    ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                               │
 └──────────────────┴─────────────────────────────────────────────┴─────────────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴────────────────────────────────────────────────────┘
-percent kept, band re-voted in a merged entry (T6) (22):
-shape: (22, 7)
-┌──────────────────┬─────────────────────────────────────────────┬─────────────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬────────────────────────────────────────────┐
-│ emaProductNumber ┆ eventKey                                    ┆ target                                      ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                       │
-│ ---              ┆ ---                                         ┆ ---                                         ┆ ---              ┆ ---               ┆ ---           ┆ ---                                        │
-│ str              ┆ str                                         ┆ str                                         ┆ f64              ┆ str               ┆ str           ┆ str                                        │
-╞══════════════════╪═════════════════════════════════════════════╪═════════════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪════════════════════════════════════════════╡
-│ EMEA/H/C/003727  ┆ hypoalbuminaemia                            ┆ hypoalbuminaemia                            ┆ 9.6              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/003727  ┆ alkaline increased phosphatase              ┆ alkaline increased phosphatase              ┆ 6.7              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/003727  ┆ gamma glutamyltransferase increased         ┆ gamma glutamyltransferase increased         ┆ 7.8              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/003727  ┆ failure renal                               ┆ failure renal                               ┆ 18.2             ┆ common            ┆ all           ┆ Combination with pembrolizumab             │
-│ EMEA/H/C/003727  ┆ impairment renal                            ┆ impairment renal                            ┆ 18.2             ┆ uncommon          ┆ all           ┆ Combination with pembrolizumab             │
-│ EMEA/H/C/003820  ┆ adrenal insufficiency                       ┆ adrenal insufficiency                       ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                       │
-│ EMEA/H/C/003985  ┆ immune mediated nephritis                   ┆ nephritis                                   ┆ 10.0             ┆ very common       ┆ all           ┆ nivolumab in combination with cabozantinib │
-│ EMEA/H/C/004119  ┆ infusion reaction related                   ┆ infusion reaction related                   ┆ 43.0             ┆ common            ┆ all           ┆ null                                       │
-│ EMEA/H/C/004182  ┆ injury perineal                             ┆ injury perineal                             ┆ 23.4             ┆ common            ┆ all           ┆ null                                       │
-│ EMEA/H/C/004338  ┆ colitis immune mediated                     ┆ colitis                                     ┆ 1.5              ┆ common            ┆ all           ┆ avelumab as monotherapy                    │
-│ EMEA/H/C/004338  ┆ hepatitis immune mediated                   ┆ hepatitis                                   ┆ 1.0              ┆ common            ┆ all           ┆ avelumab as monotherapy                    │
-│ EMEA/H/C/004338  ┆ immune mediated pancreatitis                ┆ pancreatitis                                ┆ 1.0              ┆ uncommon          ┆ all           ┆ avelumab as monotherapy                    │
-│ EMEA/H/C/004580  ┆ erythrodysaesthesia palmar plantar syndrome ┆ erythrodysaesthesia palmar plantar syndrome ┆ 5.1              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/004751  ┆ appetite decreased                          ┆ appetite decreased                          ┆ 0.8              ┆ not known         ┆ all           ┆ null                                       │
-│ EMEA/H/C/004751  ┆ febrile neutropenia                         ┆ febrile neutropenia                         ┆ 1.7              ┆ not known         ┆ all           ┆ null                                       │
-│ EMEA/H/C/005167  ┆ neuropathy optic                            ┆ neuropathy optic                            ┆ 2.2              ┆ uncommon          ┆ all           ┆ null                                       │
-│ EMEA/H/C/005204  ┆ arthralgia                                  ┆ arthralgia                                  ┆ 5.6              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/005204  ┆ rash                                        ┆ rash                                        ┆ 5.1              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/005649  ┆ cardiac failure                             ┆ cardiac failure                             ┆ 0.7              ┆ common            ┆ all           ┆ null                                       │
-│ EMEA/H/C/006224  ┆ infusion reaction related                   ┆ infusion reaction related                   ┆ 58.0             ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/006322  ┆ cholelithiasis                              ┆ cholelithiasis                              ┆ 4.4              ┆ very common       ┆ all           ┆ null                                       │
-│ EMEA/H/C/006322  ┆ cholelithiasis                              ┆ cholelithiasis                              ┆ 4.4              ┆ very common       ┆ all           ┆ null                                       │
-└──────────────────┴─────────────────────────────────────────────┴─────────────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴────────────────────────────────────────────┘
-T4 scoped-entry band changes, listed apart (10159); sample:
+percent kept, band re-voted in a merged entry (T6) (0):
+shape: (0, 7)
+┌──────────────────┬──────────┬────────┬──────────────────┬───────────────────┬───────────────┬──────────────────────┐
+│ emaProductNumber ┆ eventKey ┆ target ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription │
+│ ---              ┆ ---      ┆ ---    ┆ ---              ┆ ---               ┆ ---           ┆ ---                  │
+│ str              ┆ str      ┆ str    ┆ f64              ┆ str               ┆ str           ┆ str                  │
+╞══════════════════╪══════════╪════════╪══════════════════╪═══════════════════╪═══════════════╪══════════════════════╡
+└──────────────────┴──────────┴────────┴──────────────────┴───────────────────┴───────────────┴──────────────────────┘
+percent and band kept, in entries of their own (C1) (386):
+shape: (386, 7)
+┌──────────────────┬────────────────────────────────────────────────┬───────────────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬───────────────────────────────────────────────┐
+│ emaProductNumber ┆ eventKey                                       ┆ target                                        ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                          │
+│ ---              ┆ ---                                            ┆ ---                                           ┆ ---              ┆ ---               ┆ ---           ┆ ---                                           │
+│ str              ┆ str                                            ┆ str                                           ┆ f64              ┆ str               ┆ str           ┆ str                                           │
+╞══════════════════╪════════════════════════════════════════════════╪═══════════════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪═══════════════════════════════════════════════╡
+│ EMEA/H/C/000115  ┆ hypotension orthostatic                        ┆ hypotension orthostatic                       ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000115  ┆ somnolence                                     ┆ somnolence                                    ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000115  ┆ gain weight                                    ┆ gain weight                                   ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000123  ┆ constipation                                   ┆ constipation                                  ┆ 9.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000123  ┆ febrile neutropenia                            ┆ febrile neutropenia                           ┆ 4.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000133  ┆ nausea                                         ┆ nausea                                        ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000169  ┆ fall                                           ┆ fall                                          ┆ 5.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000169  ┆ hypokinesia                                    ┆ hypokinesia                                   ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000179  ┆ application reaction site                      ┆ application reaction site                     ┆ 33.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000179  ┆ erythema                                       ┆ erythema                                      ┆ 61.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/000255  ┆ hypokinesia                                    ┆ hypokinesia                                   ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000407  ┆ eye pain                                       ┆ eye pain                                      ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000425  ┆ hyperuricaemia                                 ┆ hyperuricaemia                                ┆ 2.8              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/000471  ┆ creatine increased phosphokinase               ┆ creatine increased phosphokinase              ┆ 3.5              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/000532  ┆ application reaction site                      ┆ application reaction site                     ┆ 23.1             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000606  ┆ anaphylaxis                                    ┆ anaphylaxis                                   ┆ 0.2              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/000610  ┆ nausea                                         ┆ nausea                                        ┆ 8.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000610  ┆ thrombophlebitis                               ┆ thrombophlebitis                              ┆ 60.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/000613  ┆ haematuria                                     ┆ haematuria                                    ┆ 13.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000613  ┆ neutropaenia                                   ┆ neutropaenia                                  ┆ 63.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000613  ┆ tachycardia                                    ┆ tachycardia                                   ┆ 35.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000626  ┆ asthenic condition                             ┆ asthenic condition                            ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000690  ┆ anaemia                                        ┆ anaemia                                       ┆ 30.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000690  ┆ bilirubin increased                            ┆ bilirubin increased                           ┆ 8.7              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/000690  ┆ hypokalaemia                                   ┆ hypokalaemia                                  ┆ 17.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000690  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 19.8             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000690  ┆ thrombocytopenia                               ┆ thrombocytopenia                              ┆ 18.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000701  ┆ rash                                           ┆ rash                                          ┆ 1.0              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000701  ┆ infection respiratory tract upper              ┆ infection respiratory tract upper             ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000741  ┆ infusion reaction related                      ┆ infusion reaction related                     ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/000741  ┆ necrosis skin                                  ┆ necrosis skin                                 ┆ 0.13             ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/000741  ┆ johnson stevens syndrome                       ┆ johnson stevens syndrome                      ┆ 0.13             ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/000741  ┆ epidermal necrolysis toxic                     ┆ epidermal necrolysis toxic                    ┆ 0.13             ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/000752  ┆ asthenia                                       ┆ asthenia                                      ┆ 18.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/000829  ┆ bleeding                                       ┆ bleeding                                      ┆ 14.0             ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/000863  ┆ syncope                                        ┆ syncope                                       ┆ 1.6              ┆ uncommon          ┆ all           ┆ lacosamide                                    │
+│ EMEA/H/C/000940  ┆ nausea                                         ┆ nausea                                        ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000941  ┆ dizziness                                      ┆ dizziness                                     ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000941  ┆ dyskinesia                                     ┆ dyskinesia                                    ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000941  ┆ somnolence                                     ┆ somnolence                                    ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/000992  ┆ alanine aminotransferase increased             ┆ alanine aminotransferase increased            ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001026  ┆ cholecystitis                                  ┆ cholecystitis                                 ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001026  ┆ cholelithiasis                                 ┆ cholelithiasis                                ┆ 1.5              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001026  ┆ pancreatitis                                   ┆ pancreatitis                                  ┆ 0.4              ┆ very rare         ┆ all           ┆ null                                          │
+│ EMEA/H/C/001029  ┆ hypokinesia                                    ┆ hypokinesia                                   ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001088  ┆ arthralgia                                     ┆ arthralgia                                    ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001088  ┆ hypotension orthostatic                        ┆ hypotension orthostatic                       ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001088  ┆ somnolence                                     ┆ somnolence                                    ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001088  ┆ gain weight                                    ┆ gain weight                                   ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ alopecia                                       ┆ alopecia                                      ┆ 11.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ arthralgia                                     ┆ arthralgia                                    ┆ 4.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ asthenia                                       ┆ asthenia                                      ┆ 7.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ inflammation mucosal                           ┆ inflammation mucosal                          ┆ 7.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ erythrodysaesthesia palmar plantar syndrome    ┆ erythrodysaesthesia palmar plantar syndrome   ┆ 18.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ pneumothorax                                   ┆ pneumothorax                                  ┆ 2.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ proteinuria                                    ┆ proteinuria                                   ┆ 12.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001141  ┆ rash                                           ┆ rash                                          ┆ 11.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/001181  ┆ fall                                           ┆ fall                                          ┆ 5.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001181  ┆ hypokinesia                                    ┆ hypokinesia                                   ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001182  ┆ fall                                           ┆ fall                                          ┆ 5.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001182  ┆ hypokinesia                                    ┆ hypokinesia                                   ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001183  ┆ hypokinesia                                    ┆ hypokinesia                                   ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001192  ┆ constipation                                   ┆ constipation                                  ┆ 9.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001208  ┆ appetite loss                                  ┆ appetite loss                                 ┆ 10.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/001208  ┆ vomiting                                       ┆ vomiting                                      ┆ 1.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/001241  ┆ arthritis gouty                                ┆ arthritis gouty                               ┆ 0.2              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002015  ┆ hypersensitivity reaction                      ┆ hypersensitivity reaction                     ┆ 12.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002015  ┆ bronchitis                                     ┆ bronchitis                                    ┆ 3.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002015  ┆ infection tract urinary                        ┆ infection tract urinary                       ┆ 3.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002059  ┆ hypersensitivity reaction                      ┆ hypersensitivity reaction                     ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/002105  ┆ amenorrhoea                                    ┆ amenorrhoea                                   ┆ 1.0              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002279  ┆ bullous pemphigoid                             ┆ bullous pemphigoid                            ┆ 0.2              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ alanine aminotransferase increased             ┆ alanine aminotransferase increased            ┆ 11.3             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ cystitis                                       ┆ cystitis                                      ┆ 11.3             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ dyspepsia                                      ┆ dyspepsia                                     ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ hypokalaemia                                   ┆ hypokalaemia                                  ┆ 10.6             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ pyrexia                                        ┆ pyrexia                                       ┆ 13.8             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ rhinorrhoea                                    ┆ rhinorrhoea                                   ┆ 19.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002280  ┆ decreased weight                               ┆ decreased weight                              ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002282  ┆ constipation                                   ┆ constipation                                  ┆ 9.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002284  ┆ headache                                       ┆ headache                                      ┆ 37.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002310  ┆ dry mouth                                      ┆ dry mouth                                     ┆ 0.8              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002310  ┆ headache                                       ┆ headache                                      ┆ 0.6              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002321  ┆ cardiac failure                                ┆ cardiac failure                               ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002322  ┆ depletion volume                               ┆ depletion volume                              ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/002387  ┆ alopecia                                       ┆ alopecia                                      ┆ 0.4              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/002409  ┆ creatinine increased                           ┆ creatinine increased                          ┆ 27.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002464  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 4.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002464  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 4.3              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002464  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 0.5              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002464  ┆ infection tract urinary                        ┆ infection tract urinary                       ┆ 9.9              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002548  ┆ implant reaction site                          ┆ implant reaction site                         ┆ 21.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002578  ┆ abdominal discomfort                           ┆ abdominal discomfort                          ┆ 20.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002578  ┆ abdominal distension                           ┆ abdominal distension                          ┆ 20.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002578  ┆ abdominal pain                                 ┆ abdominal pain                                ┆ 20.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002601  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 5.0              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/002601  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 41.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002647  ┆ eructation                                     ┆ eructation                                    ┆ 3.6              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/002647  ┆ flatulence                                     ┆ flatulence                                    ┆ 3.6              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/002695  ┆ myelosuppression                               ┆ myelosuppression                              ┆ 60.0             ┆ common            ┆ all           ┆ ponatinib-treated patients in PACE            │
+│ EMEA/H/C/002713  ┆ akathisia                                      ┆ akathisia                                     ┆ 8.9              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ abdominal pain                                 ┆ abdominal pain                                ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ cough                                          ┆ cough                                         ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ fever                                          ┆ fever                                         ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ lethargy                                       ┆ lethargy                                      ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ malaise                                        ┆ malaise                                       ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ rash                                           ┆ rash                                          ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ vomiting                                       ┆ vomiting                                      ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/002754  ┆ insomnia                                       ┆ insomnia                                      ┆ 7.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002755  ┆ parkinsonism                                   ┆ parkinsonism                                  ┆ 6.9              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/002770  ┆ cataract                                       ┆ cataract                                      ┆ 0.4              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/002810  ┆ abdominal pain                                 ┆ abdominal pain                                ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002810  ┆ diarrhoea                                      ┆ diarrhoea                                     ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/002827  ┆ illness influenza like                         ┆ illness influenza like                        ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/003687  ┆ vomiting                                       ┆ vomiting                                      ┆ 9.9              ┆ very common       ┆ all           ┆ naltrexone/bupropion                          │
+│ EMEA/H/C/003727  ┆ failure hepatic                                ┆ failure hepatic                               ┆ 0.3              ┆ common            ┆ all           ┆ Lenvatinib monotherapy                        │
+│ EMEA/H/C/003727  ┆ hypoalbuminaemia                               ┆ hypoalbuminaemia                              ┆ 9.6              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/003727  ┆ hypocalcaemia                                  ┆ hypocalcaemia                                 ┆ 3.9              ┆ very common       ┆ all           ┆ Combination with pembrolizumab                │
+│ EMEA/H/C/003727  ┆ alkaline increased phosphatase                 ┆ alkaline increased phosphatase                ┆ 6.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/003727  ┆ gamma glutamyltransferase increased            ┆ gamma glutamyltransferase increased           ┆ 7.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/003727  ┆ failure renal                                  ┆ failure renal                                 ┆ 18.2             ┆ common            ┆ all           ┆ Combination with pembrolizumab                │
+│ EMEA/H/C/003727  ┆ impairment renal                               ┆ impairment renal                              ┆ 18.2             ┆ uncommon          ┆ all           ┆ Combination with pembrolizumab                │
+│ EMEA/H/C/003731  ┆ lysis syndrome tumour                          ┆ lysis syndrome tumour                         ┆ 0.8              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003759  ┆ sedation                                       ┆ sedation                                      ┆ 10.2             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003785  ┆ hypersensitivity                               ┆ hypersensitivity                              ┆ 5.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/003791  ┆ arthralgia                                     ┆ arthralgia                                    ┆ 24.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003791  ┆ dyspepsia                                      ┆ dyspepsia                                     ┆ 11.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003791  ┆ muscle spasm                                   ┆ muscle spasm                                  ┆ 15.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003791  ┆ oedema peripheral                              ┆ oedema peripheral                             ┆ 16.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003820  ┆ adrenal insufficiency                          ┆ adrenal insufficiency                         ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/003841  ┆ blood increased prolactin                      ┆ blood increased prolactin                     ┆ 2.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/003899  ┆ creatine increased phosphokinase               ┆ creatine increased phosphokinase              ┆ 3.5              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/003916  ┆ hyperuricaemia                                 ┆ hyperuricaemia                                ┆ 2.8              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/003918  ┆ encephalopathy posterior reversible syndrome   ┆ encephalopathy posterior reversible syndrome  ┆ 1.0              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/003922  ┆ infusion reaction related                      ┆ infusion reaction related                     ┆ 13.0             ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/003960  ┆ bilirubin increased                            ┆ bilirubin increased                           ┆ 33.0             ┆ common            ┆ all           ┆ Cobimetinib plus vemurafenib                  │
+│ EMEA/H/C/003967  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003967  ┆ infusion reaction related                      ┆ infusion reaction related                     ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/003985  ┆ colitis                                        ┆ colitis                                       ┆ 59.1             ┆ common            ┆ all           ┆ Combination with cabozantinib                 │
+│ EMEA/H/C/003985  ┆ colitis                                        ┆ colitis                                       ┆ 22.5             ┆ common            ┆ all           ┆ Combination with chemotherapy                 │
+│ EMEA/H/C/003985  ┆ colitis                                        ┆ colitis                                       ┆ 26.0             ┆ common            ┆ all           ┆ Combination with ipilimumab (with or without  │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ chemo…                                        │
+│ EMEA/H/C/003985  ┆ colitis                                        ┆ colitis                                       ┆ 15.4             ┆ common            ┆ all           ┆ nivolumab monotherapy                         │
+│ EMEA/H/C/003985  ┆ hepatitis                                      ┆ hepatitis                                     ┆ 1.1              ┆ uncommon          ┆ all           ┆ Nivolumab monotherapy                         │
+│ EMEA/H/C/003985  ┆ nephritis                                      ┆ nephritis                                     ┆ 10.0             ┆ uncommon          ┆ all           ┆ Combination with cabozantinib                 │
+│ EMEA/H/C/003985  ┆ nephritis                                      ┆ nephritis                                     ┆ 10.9             ┆ uncommon          ┆ all           ┆ Combination with chemotherapy                 │
+│ EMEA/H/C/003985  ┆ nephritis                                      ┆ nephritis                                     ┆ 5.4              ┆ uncommon          ┆ all           ┆ Combination with ipilimumab (with or without  │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ chemo…                                        │
+│ EMEA/H/C/003985  ┆ acute injury kidney                            ┆ acute injury kidney                           ┆ 10.0             ┆ common            ┆ all           ┆ Combination with cabozantinib                 │
+│ EMEA/H/C/003985  ┆ dizziness                                      ┆ dizziness                                     ┆ 10.0             ┆ common            ┆ all           ┆ Combination with ipilimumab (with or without  │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ chemo…                                        │
+│ EMEA/H/C/003985  ┆ failure renal                                  ┆ failure renal                                 ┆ 10.0             ┆ common            ┆ all           ┆ Combination with cabozantinib                 │
+│ EMEA/H/C/004008  ┆ creatine increased phosphokinase               ┆ creatine increased phosphokinase              ┆ 3.5              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/004021  ┆ creatine increased phosphokinase               ┆ creatine increased phosphokinase              ┆ 3.5              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/004027  ┆ coombs direct positive test                    ┆ coombs direct positive test                   ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004066  ┆ dyskinesia                                     ┆ dyskinesia                                    ┆ 0.8              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004066  ┆ dystonia                                       ┆ dystonia                                      ┆ 0.9              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004066  ┆ insomnia                                       ┆ insomnia                                      ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004076  ┆ anaemia                                        ┆ anaemia                                       ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ leukopenia                                     ┆ leukopenia                                    ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ neuropathy peripheral sensory                  ┆ neuropathy peripheral sensory                 ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ stomatitis                                     ┆ stomatitis                                    ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004076  ┆ thrombocytopenia                               ┆ thrombocytopenia                              ┆ 5.0              ┆ very common       ┆ all           ┆ BzmbR-CAP                                     │
+│ EMEA/H/C/004106  ┆ lysis syndrome tumour                          ┆ lysis syndrome tumour                         ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ bronchospasm                                   ┆ bronchospasm                                  ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ dyspepsia                                      ┆ dyspepsia                                     ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ dyspnoea                                       ┆ dyspnoea                                      ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ flushing                                       ┆ flushing                                      ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ hypotension                                    ┆ hypotension                                   ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ pain                                           ┆ pain                                          ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ rhinitis                                       ┆ rhinitis                                      ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ tachycardia                                    ┆ tachycardia                                   ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ irritation throat                              ┆ irritation throat                             ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ urticaria                                      ┆ urticaria                                     ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004112  ┆ vomiting                                       ┆ vomiting                                      ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004119  ┆ infusion reaction related                      ┆ infusion reaction related                     ┆ 43.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004125  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 5.0              ┆ very common       ┆ all           ┆ ONIVYDE pegylated liposomal in combination    │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ with ox…                                      │
+│ EMEA/H/C/004137  ┆ diarrhoea                                      ┆ diarrhoea                                     ┆ 7.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004162  ┆ depletion volume                               ┆ depletion volume                              ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004163  ┆ encephalopathy posterior reversible syndrome   ┆ encephalopathy posterior reversible syndrome  ┆ 0.04             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004182  ┆ injury perineal                                ┆ injury perineal                               ┆ 23.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004182  ┆ incontinence urinary                           ┆ incontinence urinary                          ┆ 12.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004215  ┆ diarrhoea                                      ┆ diarrhoea                                     ┆ 7.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004224  ┆ hypocalcaemia                                  ┆ hypocalcaemia                                 ┆ 4.8              ┆ very common       ┆ all           ┆ Combination with everolimus                   │
+│ EMEA/H/C/004224  ┆ bilirubin increased                            ┆ bilirubin increased                           ┆ 4.0              ┆ very common       ┆ all           ┆ Combination with pembrolizumab                │
+│ EMEA/H/C/004230  ┆ hypersensitivity                               ┆ hypersensitivity                              ┆ 11.8             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004240  ┆ dizziness                                      ┆ dizziness                                     ┆ 8.5              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004240  ┆ headache                                       ┆ headache                                      ┆ 5.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004250  ┆ dizziness                                      ┆ dizziness                                     ┆ 8.5              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004250  ┆ headache                                       ┆ headache                                      ┆ 5.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004271  ┆ gastroenteritis                                ┆ gastroenteritis                               ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004274  ┆ dizziness                                      ┆ dizziness                                     ┆ 8.5              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004274  ┆ headache                                       ┆ headache                                      ┆ 5.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004315  ┆ diabetic ketoacidosis                          ┆ diabetic ketoacidosis                         ┆ 0.3              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/004335  ┆ depression respiratory                         ┆ depression respiratory                        ┆ 0.6              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004338  ┆ pneumonitis                                    ┆ pneumonitis                                   ┆ 0.6              ┆ common            ┆ all           ┆ avelumab in combination with axitinib         │
+│ EMEA/H/C/004338  ┆ 1 diabetes mellitus type                       ┆ 1 diabetes mellitus type                      ┆ 1.0              ┆ uncommon          ┆ all           ┆ avelumab in combination with axitinib         │
+│ EMEA/H/C/004427  ┆ diarrhoea                                      ┆ diarrhoea                                     ┆ 2.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004427  ┆ headache                                       ┆ headache                                      ┆ 2.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004451  ┆ cataract                                       ┆ cataract                                      ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004451  ┆ conjunctival hyperaemia                        ┆ conjunctival hyperaemia                       ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004451  ┆ increased intraocular pressure                 ┆ increased intraocular pressure                ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004480  ┆ hypoxia                                        ┆ hypoxia                                       ┆ 24.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004538  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 82.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004538  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 80.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004580  ┆ erythrodysaesthesia palmar plantar syndrome    ┆ erythrodysaesthesia palmar plantar syndrome   ┆ 5.1              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004586  ┆ arrest cardiac                                 ┆ arrest cardiac                                ┆ 0.001            ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/004648  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 1.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ abdominal pain                                 ┆ abdominal pain                                ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ cold feeling                                   ┆ cold feeling                                  ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ hunger                                         ┆ hunger                                        ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ palpitation                                    ┆ palpitation                                   ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ bradycardia sinus                              ┆ bradycardia sinus                             ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ somnolence                                     ┆ somnolence                                    ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ thirst                                         ┆ thirst                                        ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ tremor                                         ┆ tremor                                        ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004660  ┆ vertigo                                        ┆ vertigo                                       ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004662  ┆ c increased protein reactive                   ┆ c increased protein reactive                  ┆ 10.5             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004662  ┆ encephalopathy                                 ┆ encephalopathy                                ┆ 3.4              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004662  ┆ febrile neutropenia                            ┆ febrile neutropenia                           ┆ 11.2             ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004662  ┆ hypoxia                                        ┆ hypoxia                                       ┆ 15.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004696  ┆ tachycardia                                    ┆ tachycardia                                   ┆ 4.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004751  ┆ abdominal pain                                 ┆ abdominal pain                                ┆ 9.6              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004751  ┆ appetite decreased                             ┆ appetite decreased                            ┆ 0.8              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/004751  ┆ febrile neutropenia                            ┆ febrile neutropenia                           ┆ 1.7              ┆ not known         ┆ all           ┆ null                                          │
+│ EMEA/H/C/004751  ┆ infection                                      ┆ infection                                     ┆ 10.1             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004771  ┆ increased lipase                               ┆ increased lipase                              ┆ 10.0             ┆ common            ┆ all           ┆ IMFINZI in combination with tremelimumab 300  │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ mg                                            │
+│ EMEA/H/C/004775  ┆ increased transaminase                         ┆ alanine aminotransferase increased            ┆ 0.9              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004788  ┆ count decreased neutrophil                     ┆ count decreased neutrophil                    ┆ 31.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004788  ┆ count decreased platelet                       ┆ count decreased platelet                      ┆ 24.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004833  ┆ pruritus                                       ┆ pruritus                                      ┆ 2.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/004844  ┆ chronic demyelinating inflammatory             ┆ chronic demyelinating inflammatory            ┆ 1.0              ┆ rare              ┆ all           ┆ Cemiplimab Monotherapy                        │
+│                  ┆ polyradiculoneu…                               ┆ polyradiculoneu…                              ┆                  ┆                   ┆               ┆                                               │
+│ EMEA/H/C/004844  ┆ encephalitis                                   ┆ encephalitis                                  ┆ 1.0              ┆ rare              ┆ all           ┆ Cemiplimab Monotherapy                        │
+│ EMEA/H/C/004844  ┆ keratitis                                      ┆ keratitis                                     ┆ 1.0              ┆ rare              ┆ all           ┆ Cemiplimab Monotherapy                        │
+│ EMEA/H/C/004844  ┆ gravis myasthenia                              ┆ gravis myasthenia                             ┆ 1.0              ┆ rare              ┆ all           ┆ Cemiplimab Monotherapy                        │
+│ EMEA/H/C/004849  ┆ infection                                      ┆ infection                                     ┆ 16.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004893  ┆ anxiety                                        ┆ anxiety                                       ┆ 1.0              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004893  ┆ palpitation                                    ┆ palpitation                                   ┆ 1.0              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004909  ┆ diarrhoea                                      ┆ diarrhoea                                     ┆ 2.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004909  ┆ headache                                       ┆ headache                                      ┆ 3.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004909  ┆ nausea                                         ┆ nausea                                        ┆ 2.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/004953  ┆ acute pancreatitis                             ┆ acute pancreatitis                            ┆ 0.4              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/004959  ┆ diarrhoea                                      ┆ diarrhoea                                     ┆ 0.5              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004959  ┆ muscle spasm                                   ┆ muscle spasm                                  ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004959  ┆ nausea                                         ┆ nausea                                        ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004959  ┆ extremity pain                                 ┆ extremity pain                                ┆ 0.4              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/004977  ┆ anaemia                                        ┆ anaemia                                       ┆ 99.1             ┆ common            ┆ all           ┆ Isatuximab + Bortezomib + Lenalidomide +      │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ Dexametha…                                    │
+│ EMEA/H/C/004977  ┆ anaemia                                        ┆ anaemia                                       ┆ 100.0            ┆ common            ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone      │
+│ EMEA/H/C/004977  ┆ anaemia                                        ┆ anaemia                                       ┆ 99.3             ┆ common            ┆ all           ┆ Isatuximab + Pomalidomide + Dexamethasone     │
+│ EMEA/H/C/004977  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 94.4             ┆ not known         ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone      │
+│ EMEA/H/C/004977  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 92.8             ┆ not known         ┆ all           ┆ Isatuximab + Pomalidomide + Dexamethasone     │
+│ EMEA/H/C/004977  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 56.4             ┆ common            ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone      │
+│ EMEA/H/C/004977  ┆ thrombocytopenia                               ┆ thrombocytopenia                              ┆ 94.4             ┆ common            ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone      │
+│ EMEA/H/C/005026  ┆ alanine aminotransferase increased             ┆ alanine aminotransferase increased            ┆ 8.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005026  ┆ aminotransferase aspartate increased           ┆ aminotransferase aspartate increased          ┆ 5.6              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005089  ┆ erythema                                       ┆ erythema                                      ┆ 26.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005089  ┆ pain                                           ┆ pain                                          ┆ 15.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005089  ┆ pruritus                                       ┆ pruritus                                      ┆ 20.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005147  ┆ infection respiratory tract                    ┆ infection respiratory tract                   ┆ 17.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005163  ┆ bradycardia                                    ┆ bradycardia                                   ┆ 5.8              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005163  ┆ hypertension                                   ┆ hypertension                                  ┆ 10.1             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005167  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 17.2             ┆ common            ┆ all           ┆ BPaLM arm                                     │
+│ EMEA/H/C/005167  ┆ neuropathy optic                               ┆ neuropathy optic                              ┆ 2.2              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005167  ┆ neuropathy peripheral                          ┆ neuropathy peripheral                         ┆ 8.6              ┆ very common       ┆ all           ┆ BPaLM arm                                     │
+│ EMEA/H/C/005175  ┆ leukocytosis                                   ┆ leukocytosis                                  ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005204  ┆ arthralgia                                     ┆ arthralgia                                    ┆ 5.6              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005204  ┆ rash                                           ┆ rash                                          ┆ 5.1              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005218  ┆ leukocytosis                                   ┆ leukocytosis                                  ┆ 50.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005243  ┆ syncope                                        ┆ syncope                                       ┆ 1.6              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005368  ┆ cardiac failure                                ┆ cardiac failure                               ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005377  ┆ diplopia                                       ┆ diplopia                                      ┆ 0.5              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005377  ┆ nystagmus                                      ┆ nystagmus                                     ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005377  ┆ somnolence                                     ┆ somnolence                                    ┆ 1.4              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005386  ┆ asthenia                                       ┆ asthenia                                      ┆ 1.0              ┆ very common       ┆ all           ┆ Pertuzumab+trastuzumab                        │
+│ EMEA/H/C/005386  ┆ drug hypersensitivity                          ┆ drug hypersensitivity                         ┆ 0.4              ┆ common            ┆ all           ┆ Pertuzumab+trastuzumab                        │
+│ EMEA/H/C/005386  ┆ fatigue                                        ┆ fatigue                                       ┆ 1.0              ┆ very common       ┆ all           ┆ Pertuzumab+trastuzumab                        │
+│ EMEA/H/C/005386  ┆ headache                                       ┆ headache                                      ┆ 1.0              ┆ very common       ┆ all           ┆ Pertuzumab+trastuzumab                        │
+│ EMEA/H/C/005386  ┆ pyrexia                                        ┆ pyrexia                                       ┆ 1.0              ┆ very common       ┆ all           ┆ Pertuzumab+trastuzumab                        │
+│ EMEA/H/C/005386  ┆ vomiting                                       ┆ vomiting                                      ┆ 1.0              ┆ very common       ┆ all           ┆ Pertuzumab+trastuzumab                        │
+│ EMEA/H/C/005392  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 12.0             ┆ not known         ┆ all           ┆ In combination with pembrolizumab             │
+│ EMEA/H/C/005406  ┆ headache                                       ┆ headache                                      ┆ 4.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005408  ┆ cardiac failure                                ┆ cardiac failure                               ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005410  ┆ vomiting                                       ┆ vomiting                                      ┆ 0.6              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005422  ┆ heart increased rate                           ┆ heart increased rate                          ┆ 67.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005437  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 41.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005450  ┆ infection respiratory tract upper              ┆ infection respiratory tract upper             ┆ 3.5              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005454  ┆ disorder eye other                             ┆ disorder eye other                            ┆ 15.0             ┆ common            ┆ all           ┆ amivantamab in combination with carboplatin   │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ and pe…                                       │
+│ EMEA/H/C/005486  ┆ increased weight                               ┆ increased weight                              ┆ 10.6             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005486  ┆ dystonia                                       ┆ dystonia                                      ┆ 0.6              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005486  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 10.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005486  ┆ tremor                                         ┆ tremor                                        ┆ 0.2              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005553  ┆ back pain                                      ┆ back pain                                     ┆ 8.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005553  ┆ infection tract urinary                        ┆ infection tract urinary                       ┆ 9.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005612  ┆ dizziness                                      ┆ dizziness                                     ┆ 7.9              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005612  ┆ changes mental status                          ┆ changes mental status                         ┆ 4.4              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005633  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 25.1             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005633  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 25.1             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005633  ┆ pyrexia                                        ┆ pyrexia                                       ┆ 10.2             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005633  ┆ pyrexia                                        ┆ pyrexia                                       ┆ 10.2             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005639  ┆ bleeding                                       ┆ bleeding                                      ┆ 14.0             ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/005642  ┆ cataract                                       ┆ cataract                                      ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005647  ┆ haemoglobin increased                          ┆ haemoglobin increased                         ┆ 8.6              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005649  ┆ cardiac failure                                ┆ cardiac failure                               ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005685  ┆ aminotransferase aspartate increased           ┆ aminotransferase aspartate increased          ┆ 0.9              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005685  ┆ alkaline increased phosphatase                 ┆ alkaline increased phosphatase                ┆ 1.4              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005751  ┆ 19 covid                                       ┆ 19 covid                                      ┆ 4.7              ┆ very common       ┆ all           ┆ Columvi in combination with gemcitabine and   │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ oxalip…                                       │
+│ EMEA/H/C/005751  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 5.8              ┆ very common       ┆ all           ┆ Columvi in combination with gemcitabine and   │
+│                  ┆                                                ┆                                               ┆                  ┆                   ┆               ┆ oxalip…                                       │
+│ EMEA/H/C/005768  ┆ alanine increased transaminase                 ┆ alanine increased transaminase                ┆ 20.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005772  ┆ idiopathic pneumonia syndrome                  ┆ idiopathic pneumonia syndrome                 ┆ 2.6              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005781  ┆ cholesterol increased                          ┆ cholesterol increased                         ┆ 12.8             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005781  ┆ count decreased neutrophil                     ┆ count decreased neutrophil                    ┆ 15.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005781  ┆ cholesterol increased total                    ┆ cholesterol increased total                   ┆ 34.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005783  ┆ anaemia                                        ┆ anaemia                                       ┆ 1.0              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005783  ┆ hyperkalaemia                                  ┆ hyperkalaemia                                 ┆ 10.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005851  ┆ alanine aminotransferase increased             ┆ alanine aminotransferase increased            ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005851  ┆ alanine aminotransferase increased             ┆ alanine aminotransferase increased            ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005851  ┆ insomnia                                       ┆ insomnia                                      ┆ 0.2              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005856  ┆ pollakiuria                                    ┆ pollakiuria                                   ┆ 9.6              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005856  ┆ syncope                                        ┆ syncope                                       ┆ 0.6              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005865  ┆ hypotension                                    ┆ hypotension                                   ┆ 13.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005921  ┆ anaemia                                        ┆ anaemia                                       ┆ 30.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005921  ┆ bilirubin increased                            ┆ bilirubin increased                           ┆ 8.7              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/005921  ┆ hypokalaemia                                   ┆ hypokalaemia                                  ┆ 17.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005921  ┆ neutropenia                                    ┆ neutropenia                                   ┆ 19.8             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005921  ┆ thrombocytopenia                               ┆ thrombocytopenia                              ┆ 18.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005938  ┆ hypersensitivity                               ┆ hypersensitivity                              ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005966  ┆ aria h symptomatic                             ┆ aria h symptomatic                            ┆ 0.8              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/005985  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 4.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/005985  ┆ infection respiratory tract upper              ┆ infection respiratory tract upper             ┆ 4.2              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006006  ┆ depletion volume                               ┆ depletion volume                              ┆ 7.2              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/006048  ┆ erythema                                       ┆ erythema                                      ┆ 17.0             ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/006084  ┆ bnp increased                                  ┆ bnp increased                                 ┆ 13.7             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006088  ┆ diabetes mellitus                              ┆ diabetes mellitus                             ┆ 2.3              ┆ uncommon          ┆ all           ┆ monotherapy                                   │
+│ EMEA/H/C/006170  ┆ hyperthyroidism                                ┆ hyperthyroidism                               ┆ 7.1              ┆ very common       ┆ all           ┆ Serplulimab in combination with chemotherapy  │
+│ EMEA/H/C/006170  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 1.3              ┆ very common       ┆ all           ┆ Serplulimab in combination with chemotherapy  │
+│ EMEA/H/C/006196  ┆ anaphylaxis                                    ┆ anaphylaxis                                   ┆ 0.2              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/006196  ┆ cholesterol increased ldl                      ┆ cholesterol increased ldl                     ┆ 15.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006196  ┆ cholesterol increased total                    ┆ cholesterol increased total                   ┆ 34.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006224  ┆ infusion reaction related                      ┆ infusion reaction related                     ┆ 58.0             ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006267  ┆ myalgia                                        ┆ myalgia                                       ┆ 10.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006299  ┆ breast tenderness                              ┆ breast tenderness                             ┆ 14.4             ┆ common            ┆ all           ┆ enzalutamide as monotherapy                   │
+│ EMEA/H/C/006299  ┆ nipple pain                                    ┆ nipple pain                                   ┆ 15.3             ┆ common            ┆ all           ┆ enzalutamide as monotherapy                   │
+│ EMEA/H/C/006312  ┆ sedation                                       ┆ sedation                                      ┆ 10.2             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006322  ┆ cholecystitis                                  ┆ cholecystitis                                 ┆ 0.7              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006322  ┆ cholelithiasis                                 ┆ cholelithiasis                                ┆ 4.4              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006322  ┆ cholelithiasis                                 ┆ cholelithiasis                                ┆ 4.4              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006375  ┆ appetite loss                                  ┆ appetite loss                                 ┆ 10.9             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006375  ┆ vomiting                                       ┆ vomiting                                      ┆ 1.7              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006396  ┆ hyperglycaemia                                 ┆ hyperglycaemia                                ┆ 13.2             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006397  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 41.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006416  ┆ anaphylaxis                                    ┆ anaphylaxis                                   ┆ 0.2              ┆ rare              ┆ all           ┆ null                                          │
+│ EMEA/H/C/006416  ┆ cholesterol increased                          ┆ cholesterol increased                         ┆ 34.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006416  ┆ count decreased neutrophil                     ┆ count decreased neutrophil                    ┆ 15.4             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006416  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 6.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006416  ┆ blood cholesterol increased ldl                ┆ blood cholesterol increased ldl               ┆ 15.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006421  ┆ anaemia                                        ┆ anaemia                                       ┆ 12.5             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006426  ┆ headache                                       ┆ headache                                      ┆ 8.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006427  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 41.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006471  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 41.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006486  ┆ bleeding                                       ┆ bleeding                                      ┆ 10.3             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006500  ┆ lymphopenia                                    ┆ lymphopenia                                   ┆ 41.0             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006527  ┆ detachment retinal                             ┆ detachment retinal                            ┆ 0.3              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006527  ┆ dislodgement septum                            ┆ dislodgement septum                           ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006612  ┆ breast tenderness                              ┆ breast tenderness                             ┆ 14.4             ┆ common            ┆ all           ┆ enzalutamide as monotherapy                   │
+│ EMEA/H/C/006612  ┆ nipple pain                                    ┆ nipple pain                                   ┆ 15.3             ┆ common            ┆ all           ┆ enzalutamide as monotherapy                   │
+│ EMEA/H/C/006615  ┆ cholecystitis                                  ┆ cholecystitis                                 ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/006615  ┆ cholelithiasis                                 ┆ cholelithiasis                                ┆ 1.5              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/006615  ┆ nausea                                         ┆ nausea                                        ┆ 2.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ cytomegalovirus infection                      ┆ cytomegalovirus infection                     ┆ 8.8              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ bleeding gastrointestinal                      ┆ bleeding gastrointestinal                     ┆ 5.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 4.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 4.3              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 0.5              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ sepsis                                         ┆ sepsis                                        ┆ 3.5              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ infection tract urinary                        ┆ infection tract urinary                       ┆ 9.9              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006618  ┆ infection tract urinary                        ┆ infection tract urinary                       ┆ 9.3              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006673  ┆ extravasation                                  ┆ extravasation                                 ┆ 3.3              ┆ uncommon          ┆ all           ┆ null                                          │
+│ EMEA/H/C/006694  ┆ injection reaction site                        ┆ injection reaction site                       ┆ 11.6             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006698  ┆ nasopharyngitis                                ┆ nasopharyngitis                               ┆ 18.2             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006791  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 4.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006791  ┆ herpes zoster                                  ┆ herpes zoster                                 ┆ 4.3              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006791  ┆ pneumonia                                      ┆ pneumonia                                     ┆ 0.5              ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/006791  ┆ sepsis                                         ┆ sepsis                                        ┆ 3.0              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006791  ┆ infection tract urinary                        ┆ infection tract urinary                       ┆ 9.9              ┆ very common       ┆ all           ┆ null                                          │
+│ EMEA/H/C/006844  ┆ hypersensitivity                               ┆ hypersensitivity                              ┆ 11.3             ┆ common            ┆ all           ┆ null                                          │
+│ EMEA/H/C/007122  ┆ maculo papular rash                            ┆ maculo papular rash                           ┆ 0.5              ┆ very common       ┆ all           ┆ null                                          │
+└──────────────────┴────────────────────────────────────────────────┴───────────────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴───────────────────────────────────────────────┘
+T4 scoped-entry band changes, listed apart (10168); sample:
 shape: (15, 5)
-┌──────────────────┬─────────────────────────────┬──────────────────┬───────────────────┬───────────────┐
-│ emaProductNumber ┆ eventKey                    ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope │
-│ ---              ┆ ---                         ┆ ---              ┆ ---               ┆ ---           │
-│ str              ┆ str                         ┆ f64              ┆ str               ┆ str           │
-╞══════════════════╪═════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╡
-│ EMEA/H/C/005823  ┆ bilirubin increased         ┆ null             ┆ uncommon          ┆ grade 3-4     │
-│ EMEA/H/C/005454  ┆ nausea                      ┆ 1.2              ┆ very common       ┆ grade 3-4     │
-│ EMEA/H/C/000316  ┆ infection tract urinary     ┆ null             ┆ uncommon          ┆ other         │
-│ EMEA/H/C/005454  ┆ myalgia                     ┆ 0.3              ┆ very common       ┆ grade 3       │
-│ EMEA/H/C/001104  ┆ pain site vaccination       ┆ null             ┆ common            ┆ severe        │
-│ EMEA/H/C/005031  ┆ dyspnoea                    ┆ null             ┆ uncommon          ┆ grade ≥3      │
-│ EMEA/H/C/006624  ┆ erythema multiforme         ┆ 0.0              ┆ uncommon          ┆ grade 3       │
-│ EMEA/H/C/004751  ┆ paraesthesia                ┆ null             ┆ not known         ┆ grade 3-4     │
-│ EMEA/H/C/000316  ┆ muscular weakness           ┆ null             ┆ uncommon          ┆ other         │
-│ EMEA/H/C/000717  ┆ arthralgia                  ┆ null             ┆ common            ┆ grade 3-4     │
-│ EMEA/H/C/006273  ┆ rash                        ┆ null             ┆ common            ┆ grade 3-4     │
-│ EMEA/H/C/002539  ┆ motor neuropathy peripheral ┆ 0.0              ┆ common            ┆ grade 3-4     │
-│ EMEA/H/C/000123  ┆ extravasation               ┆ null             ┆ very rare         ┆ other         │
-│ EMEA/H/C/002789  ┆ impairment smell            ┆ null             ┆ very rare         ┆ other         │
-│ EMEA/H/C/000297  ┆ purpura                     ┆ null             ┆ uncommon          ┆ grade ≥3      │
-└──────────────────┴─────────────────────────────┴──────────────────┴───────────────────┴───────────────┘
-shadowed contexts' entries, exempt (F9) (450), by product (top 15):
+┌──────────────────┬──────────────────────────────────┬──────────────────┬───────────────────┬───────────────┐
+│ emaProductNumber ┆ eventKey                         ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope │
+│ ---              ┆ ---                              ┆ ---              ┆ ---               ┆ ---           │
+│ str              ┆ str                              ┆ f64              ┆ str               ┆ str           │
+╞══════════════════╪══════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╡
+│ EMEA/H/C/005823  ┆ bilirubin increased              ┆ null             ┆ uncommon          ┆ grade 3-4     │
+│ EMEA/H/C/005454  ┆ nausea                           ┆ 1.2              ┆ very common       ┆ grade 3-4     │
+│ EMEA/H/C/000316  ┆ infection tract urinary          ┆ null             ┆ uncommon          ┆ other         │
+│ EMEA/H/C/005454  ┆ myalgia                          ┆ 0.7              ┆ common            ┆ grade 3-4     │
+│ EMEA/H/C/001104  ┆ pain/tenderness site vaccination ┆ null             ┆ very common       ┆ severe        │
+│ EMEA/H/C/005031  ┆ electrocardiogram prolonged qt   ┆ null             ┆ uncommon          ┆ grade ≥3      │
+│ EMEA/H/C/006624  ┆ erythema multiforme              ┆ 0.0              ┆ uncommon          ┆ grade 3       │
+│ EMEA/H/C/004751  ┆ inflammation pharyngeal          ┆ null             ┆ not known         ┆ grade 3-4     │
+│ EMEA/H/C/000316  ┆ muscular weakness                ┆ null             ┆ uncommon          ┆ other         │
+│ EMEA/H/C/000717  ┆ arthralgia                       ┆ null             ┆ common            ┆ grade 3-4     │
+│ EMEA/H/C/006273  ┆ pyrexia                          ┆ null             ┆ common            ┆ grade 3-4     │
+│ EMEA/H/C/002539  ┆ motor neuropathy peripheral      ┆ 0.0              ┆ common            ┆ grade 3-4     │
+│ EMEA/H/C/000123  ┆ disease interstitial lung        ┆ null             ┆ rare              ┆ other         │
+│ EMEA/H/C/002789  ┆ rupture tendon                   ┆ null             ┆ very rare         ┆ other         │
+│ EMEA/H/C/000297  ┆ purpura                          ┆ null             ┆ uncommon          ┆ grade ≥3      │
+└──────────────────┴──────────────────────────────────┴──────────────────┴───────────────────┴───────────────┘
+shadowed contexts' entries, exempt (F9) (385), by product (top 15):
 shape: (15, 2)
 ┌──────────────────┬─────┐
 │ emaProductNumber ┆ len │
@@ -864,19 +1198,19 @@ shape: (15, 2)
 ╞══════════════════╪═════╡
 │ EMEA/H/C/002352  ┆ 42  │
 │ EMEA/H/C/004124  ┆ 22  │
-│ EMEA/H/C/004977  ┆ 22  │
 │ EMEA/H/C/005348  ┆ 17  │
 │ EMEA/H/C/004644  ┆ 16  │
-│ EMEA/H/C/003960  ┆ 16  │
-│ EMEA/H/C/002389  ┆ 15  │
+│ EMEA/H/C/003960  ┆ 15  │
 │ EMEA/H/C/005124  ┆ 12  │
 │ EMEA/H/C/006380  ┆ 11  │
 │ EMEA/H/C/000984  ┆ 10  │
-│ EMEA/H/C/004112  ┆ 10  │
 │ EMEA/H/C/006251  ┆ 9   │
 │ EMEA/H/C/002532  ┆ 9   │
 │ EMEA/H/C/005763  ┆ 8   │
 │ EMEA/H/C/004077  ┆ 8   │
+│ EMEA/H/C/004112  ┆ 8   │
+│ EMEA/H/C/002264  ┆ 7   │
+│ EMEA/H/C/002552  ┆ 7   │
 └──────────────────┴─────┘
 entry groups split only by study: 6 | of them with a study-less entry: 6 | extra entries: 6
 Kaftrio unstated treatment keys holding more than one wording: 0
@@ -892,11 +1226,11 @@ shape: (12, 3)
 │ band changed ┆ stated table band ┆ 36  │
 │ band changed ┆ block split       ┆ 20  │
 │ band changed ┆ variant fold      ┆ 16  │
-│ gained       ┆ block split       ┆ 741 │
+│ gained       ┆ block split       ┆ 742 │
 │ gained       ┆ shadowed          ┆ 468 │
 │ gained       ┆ variant fold      ┆ 81  │
 │ gained       ┆ stated table band ┆ 50  │
-│ lost         ┆ shadowed          ┆ 358 │
+│ lost         ┆ shadowed          ┆ 356 │
 │ lost         ┆ block split       ┆ 15  │
 │ lost         ┆ variant fold      ┆ 12  │
 │ lost         ┆ 0% has no band    ┆ 1   │
@@ -909,8 +1243,8 @@ shape: (3, 8)
 │ str          ┆ u32      ┆ u32         ┆ u32        ┆ u32               ┆ u32         ┆ u32        ┆ u32          │
 ╞══════════════╪══════════╪═════════════╪════════════╪═══════════════════╪═════════════╪════════════╪══════════════╡
 │ band changed ┆ 69       ┆ 77          ┆ 23         ┆ 0                 ┆ 56          ┆ 15         ┆ 37           │
-│ gained       ┆ 468      ┆ 802         ┆ 762        ┆ 0                 ┆ 187         ┆ 26         ┆ 152          │
-│ lost         ┆ 358      ┆ 31          ┆ 16         ┆ 0                 ┆ 12          ┆ 0          ┆ 12           │
+│ gained       ┆ 468      ┆ 802         ┆ 762        ┆ 0                 ┆ 188         ┆ 27         ┆ 152          │
+│ lost         ┆ 356      ┆ 31          ┆ 16         ┆ 0                 ┆ 12          ┆ 0          ┆ 12           │
 └──────────────┴──────────┴─────────────┴────────────┴───────────────────┴─────────────┴────────────┴──────────────┘
 lost with no Part B rule flag (0), why they have no headline now:
 shape: (0, 2)
@@ -935,8 +1269,8 @@ shape: (0, 5)
 │ str              ┆ str          ┆ str               ┆ str     ┆ str  │
 ╞══════════════════╪══════════════╪═══════════════════╪═════════╪══════╡
 └──────────────────┴──────────────┴───────────────────┴─────────┴──────┘
-headline changes on rows holding an immune-mediated fold (41):
-shape: (41, 6)
+headline changes on rows holding an immune-mediated fold (42):
+shape: (42, 6)
 ┌──────────────────┬───────────────────────────────────────┬───────────────────────┬───────────────────┬─────────────┬──────────────┐
 │ emaProductNumber ┆ adverseEvent                          ┆ target                ┆ frequencyCategory ┆ newBand     ┆ change       │
 │ ---              ┆ ---                                   ┆ ---                   ┆ ---               ┆ ---         ┆ ---          │
@@ -967,6 +1301,7 @@ shape: (41, 6)
 │ EMEA/H/C/004844  ┆ Immune-mediated myocarditis           ┆ myocarditis           ┆ null              ┆ uncommon    ┆ gained       │
 │ EMEA/H/C/004844  ┆ Immune-mediated nephritis             ┆ nephritis             ┆ uncommon          ┆ common      ┆ band changed │
 │ EMEA/H/C/004844  ┆ Skin reaction                         ┆ reaction skin         ┆ null              ┆ common      ┆ gained       │
+│ EMEA/H/C/004844  ┆ immune-mediated pancreatitis          ┆ pancreatitis          ┆ null              ┆ uncommon    ┆ gained       │
 │ EMEA/H/C/005204  ┆ Immune mediated gastritis             ┆ gastritis             ┆ uncommon          ┆ common      ┆ band changed │
 │ EMEA/H/C/005204  ┆ immune-mediated hypothyroidism        ┆ hypothyroidism        ┆ null              ┆ very common ┆ gained       │
 │ EMEA/H/C/005204  ┆ immune-mediated myocarditis           ┆ myocarditis           ┆ null              ┆ uncommon    ┆ gained       │
@@ -1010,10 +1345,10 @@ shape: (16, 8)
 └──────────────────┴──────────────────────────────────────┴─────────────────────────┴─────────────┴───────────────────┴────────────────┴─────────────┴─────────────────────────────────────────┘
 == KAFTRIO AND IBRANCE
 Part A Kaftrio "IVA/TEZ/ELX in combination with IVA" entries: 49, product 0 (0.00)
-Part B Kaftrio "IVA/TEZ/ELX in combination with IVA" entries: 49, product 0 (0.00)
+Part B Kaftrio "IVA/TEZ/ELX in combination with IVA" entries: 49, product 49 (1.00)
 Ibrance "endocrine" contexts: 10; main regimen in Part A 0, now 10
 Part A Ibrance "endocrine" entries: 10, of them product (main regimen) 0
-Part B Ibrance "endocrine" entries: 9, of them product (main regimen) 9
+Part B Ibrance "endocrine" entries: 10, of them product (main regimen) 10
 == LEDGER FOLLOW-UPS
 EMEA/H/C/004953 flatulence:
 shape: (1, 8)
@@ -1060,7 +1395,7 @@ shape: (19, 4)
 │ EMEA/H/C/005406  ┆ oedema peripheral                                   ┆ null              ┆ other_product  │
 │ EMEA/H/C/006426  ┆ Non-arteritic anterior ischaemic optic neuropathy   ┆ null              ┆ other_product  │
 └──────────────────┴─────────────────────────────────────────────────────┴───────────────────┴────────────────┘
-shadowed contexts: 10512; with a band no typed context of the page states: 165; shadowed only by typed contexts that state no side effect (negated, placebo-only, ...): 4
+shadowed contexts: 9990; with a band no typed context of the page states: 160; shadowed only by typed contexts that state no side effect (negated, placebo-only, ...): 0
 shape: (10, 2)
 ┌──────────────────┬─────┐
 │ emaProductNumber ┆ len │
@@ -1069,50 +1404,39 @@ shape: (10, 2)
 ╞══════════════════╪═════╡
 │ EMEA/H/C/004124  ┆ 13  │
 │ EMEA/H/C/005681  ┆ 12  │
-│ EMEA/H/C/005124  ┆ 12  │
 │ EMEA/H/C/004143  ┆ 12  │
+│ EMEA/H/C/005124  ┆ 12  │
 │ EMEA/H/C/005763  ┆ 11  │
-│ EMEA/H/C/002697  ┆ 8   │
-│ EMEA/H/C/006173  ┆ 8   │
 │ EMEA/H/C/000395  ┆ 8   │
-│ EMEA/H/C/005442  ┆ 6   │
+│ EMEA/H/C/006173  ┆ 8   │
+│ EMEA/H/C/002697  ┆ 8   │
+│ EMEA/H/C/002036  ┆ 6   │
 │ EMEA/H/C/000073  ┆ 6   │
 └──────────────────┴─────┘
 shape: (15, 6)
-┌──────────────────┬──────┬─────────────────────────────┬───────────────┬────────────────────────────┬─────────────────────────────────────────────────────┐
-│ emaProductNumber ┆ page ┆ adverseEvent                ┆ frequencyWord ┆ typedBands                 ┆ tableLocation                                       │
-│ ---              ┆ ---  ┆ ---                         ┆ ---           ┆ ---                        ┆ ---                                                 │
-│ str              ┆ i64  ┆ str                         ┆ str           ┆ list[str]                  ┆ str                                                 │
-╞══════════════════╪══════╪═════════════════════════════╪═══════════════╪════════════════════════════╪═════════════════════════════════════════════════════╡
-│ EMEA/H/C/005681  ┆ 7    ┆ Thrombocytopenia            ┆ very common   ┆ []                         ┆ Table 3, Frequency Grade 3/4                        │
-│ EMEA/H/C/005681  ┆ 7    ┆ Anaemia                     ┆ very common   ┆ []                         ┆ Table 3, Frequency Grade 3/4                        │
-│ EMEA/H/C/000774  ┆ 9    ┆ Hypersensitivity            ┆ rare          ┆ ["not known", "very rare"] ┆ Frequency column: Copalia                           │
-│ EMEA/H/C/000073  ┆ 16   ┆ Constipation                ┆ common        ┆ ["very common"]            ┆ Tabulated list of adverse reactions in non-small c… │
-│ EMEA/H/C/002644  ┆ 12   ┆ Oedema, fluid retention     ┆ very common   ┆ []                         ┆ General disorders and administration site conditio… │
-│ EMEA/H/C/004729  ┆ 17   ┆ Dysgeusia                   ┆ rare          ┆ ["uncommon"]               ┆ Nervous system disorders; Rare                      │
-│ EMEA/H/C/006524  ┆ 8    ┆ Aminotransferase elevations ┆ common        ┆ []                         ┆ Hepatobiliary disorders / Common / Aminotransferas… │
-│ EMEA/H/C/004143  ┆ 86   ┆ uveitis                     ┆ uncommon      ┆ ["rare"]                   ┆ Eye disorders | Uncommon | Atezolizumab monotherap… │
-│ EMEA/H/C/002036  ┆ 9    ┆ Fall                        ┆ very common   ┆ []                         ┆ Table 2, General disorders and administration site… │
-│ EMEA/H/C/002293  ┆ 7    ┆ Hypotension                 ┆ uncommon      ┆ ["common"]                 ┆ Vascular disorders / Uncommon                       │
-│ EMEA/H/C/006074  ┆ 11   ┆ Myalgia                     ┆ Very common   ┆ []                         ┆ Table 3, Any grade (%) column                       │
-│ EMEA/H/C/004037  ┆ 12   ┆ Oedema peripheral           ┆ common        ┆ []                         ┆ General disorders and administration site conditio… │
-│ EMEA/H/C/000391  ┆ 14   ┆ Ocular pruritus             ┆ very common   ┆ []                         ┆ Table 1, Eye disorders, Very common                 │
-│ EMEA/H/C/004124  ┆ 12   ┆ Myositis                    ┆ uncommon      ┆ []                         ┆ TAGRISSO, CIOMS descriptor/overall frequency (all … │
-│ EMEA/H/C/002036  ┆ 9    ┆ Salivary hypersecretion     ┆ common        ┆ []                         ┆ Table 2, Gastrointestinal disorders                 │
-└──────────────────┴──────┴─────────────────────────────┴───────────────┴────────────────────────────┴─────────────────────────────────────────────────────┘
-shape: (4, 5)
-┌──────────────────┬──────┬──────────────────────────────┬───────────────┬──────────────┐
-│ emaProductNumber ┆ page ┆ adverseEvent                 ┆ frequencyWord ┆ assertion    │
-│ ---              ┆ ---  ┆ ---                          ┆ ---           ┆ ---          │
-│ str              ┆ i64  ┆ str                          ┆ str           ┆ str          │
-╞══════════════════╪══════╪══════════════════════════════╪═══════════════╪══════════════╡
-│ EMEA/H/C/000558  ┆ 10   ┆ Epistaxis                    ┆ null          ┆ hypothetical │
-│ EMEA/H/C/004844  ┆ 15   ┆ Pancreatitis                 ┆ null          ┆ negated      │
-│ EMEA/H/C/004844  ┆ 15   ┆ Pancreatitis                 ┆ null          ┆ observed     │
-│ EMEA/H/C/004844  ┆ 15   ┆ immune-mediated pancreatitis ┆ null          ┆ observed     │
-└──────────────────┴──────┴──────────────────────────────┴───────────────┴──────────────┘
+┌──────────────────┬──────┬─────────────────────────────┬───────────────┬─────────────────┬─────────────────────────────────────────────────────┐
+│ emaProductNumber ┆ page ┆ adverseEvent                ┆ frequencyWord ┆ typedBands      ┆ tableLocation                                       │
+│ ---              ┆ ---  ┆ ---                         ┆ ---           ┆ ---             ┆ ---                                                 │
+│ str              ┆ i64  ┆ str                         ┆ str           ┆ list[str]       ┆ str                                                 │
+╞══════════════════╪══════╪═════════════════════════════╪═══════════════╪═════════════════╪═════════════════════════════════════════════════════╡
+│ EMEA/H/C/005681  ┆ 7    ┆ Thrombocytopenia            ┆ very common   ┆ []              ┆ Table 3, Frequency overall                          │
+│ EMEA/H/C/005681  ┆ 7    ┆ Anaemia                     ┆ very common   ┆ []              ┆ Table 3, Frequency overall                          │
+│ EMEA/H/C/000717  ┆ 32   ┆ Pyrexia                     ┆ common        ┆ ["very common"] ┆ General Disorders and Administration Site Conditio… │
+│ EMEA/H/C/005681  ┆ 7    ┆ Diarrhoea                   ┆ common        ┆ []              ┆ Table 3, Frequency Grade 3/4                        │
+│ EMEA/H/C/002638  ┆ 21   ┆ Ocular inflammation         ┆ very rare     ┆ ["rare"]        ┆ Eye disorders; Very rare column                     │
+│ EMEA/H/C/004729  ┆ 17   ┆ Dysgeusia                   ┆ rare          ┆ ["uncommon"]    ┆ Nervous system disorders; Rare                      │
+│ EMEA/H/C/006524  ┆ 8    ┆ Aminotransferase elevations ┆ common        ┆ []              ┆ Hepatobiliary disorders / Common / Aminotransferas… │
+│ EMEA/H/C/004161  ┆ 10   ┆ Rash                        ┆ common        ┆ []              ┆ Skin and subcutaneous tissue disorders; Common col… │
+│ EMEA/H/C/002036  ┆ 9    ┆ Fall                        ┆ Very common   ┆ []              ┆ Table 2 (continued), General disorders and adminis… │
+│ EMEA/H/C/002293  ┆ 7    ┆ Hypotension                 ┆ uncommon      ┆ ["common"]      ┆ Vascular disorders / Uncommon                       │
+│ EMEA/H/C/006173  ┆ 10   ┆ Lymphopenia                 ┆ very common   ┆ ["common"]      ┆ Monotherapy (N=789) / Very common                   │
+│ EMEA/H/C/004124  ┆ 12   ┆ Blood creatinine increased  ┆ Common        ┆ ["very common"] ┆ TAGRISSO, CIOMS descriptor/overall frequency (all … │
+│ EMEA/H/C/000391  ┆ 14   ┆ Ocular pruritus             ┆ very common   ┆ []              ┆ Table 1, Eye disorders, Very common                 │
+│ EMEA/H/C/004124  ┆ 12   ┆ Skin hyperpigmentation      ┆ uncommon      ┆ ["common"]      ┆ TAGRISSO, CIOMS descriptor/overall frequency (all … │
+│ EMEA/H/C/002036  ┆ 9    ┆ Salivary hypersecretion     ┆ common        ┆ []              ┆ Table 2, Gastrointestinal disorders                 │
+└──────────────────┴──────┴─────────────────────────────┴───────────────┴─────────────────┴─────────────────────────────────────────────────────┘
 == LEAK SAMPLE
-rows that gained a headline from the block split or the stated table band: 775
+rows that gained a headline from the block split or the stated table band: 776
 shape: (2, 2)
 ┌───────────────────┬─────┐
 │ rule              ┆ len │
@@ -1120,7 +1444,7 @@ shape: (2, 2)
 │ str               ┆ u32 │
 ╞═══════════════════╪═════╡
 │ stated table band ┆ 48  │
-│ block split       ┆ 727 │
+│ block split       ┆ 728 │
 └───────────────────┴─────┘
 shape: (40, 5)
 ┌──────────────────┬─────────────────────────────────────────────────────┬───────────────────┬─────────────────────────┬───────────────────┐
@@ -1131,21 +1455,21 @@ shape: (40, 5)
 │ EMEA/H/C/004556  ┆ Injection site pain                                 ┆ common            ┆ stated                  ┆ block split       │
 │ EMEA/H/C/004174  ┆ Injection site reactions                            ┆ uncommon          ┆ stated                  ┆ block split       │
 │ EMEA/H/C/006427  ┆ Flushing                                            ┆ very common       ┆ stated                  ┆ stated table band │
-│ EMEA/H/C/003982  ┆ Hypersensitivity                                    ┆ rare              ┆ stated                  ┆ block split       │
+│ EMEA/H/C/003982  ┆ Lymphadenopathy                                     ┆ uncommon          ┆ stated                  ┆ block split       │
 │ EMEA/H/C/001059  ┆ Eosinophilia                                        ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004076  ┆ Catheter related complication                       ┆ uncommon          ┆ stated                  ┆ block split       │
+│ EMEA/H/C/004076  ┆ Non-cardiac chest pain                              ┆ rare              ┆ stated                  ┆ block split       │
 │ EMEA/H/C/000762  ┆ upper respiratory tract infection                   ┆ common            ┆ derived                 ┆ block split       │
 │ EMEA/H/C/000406  ┆ Haemolytic anaemia                                  ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/004163  ┆ hypokalaemia                                        ┆ very common       ┆ stated                  ┆ block split       │
+│ EMEA/H/C/004163  ┆ hypocalcaemia                                       ┆ very common       ┆ stated                  ┆ block split       │
 │ EMEA/H/C/002255  ┆ Acquired haemophilia A                              ┆ very rare         ┆ stated                  ┆ block split       │
 │ EMEA/H/C/003984  ┆ Ichthyosis                                          ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/002024  ┆ Toxic epidermal necrolysis                          ┆ rare              ┆ stated                  ┆ block split       │
+│ EMEA/H/C/002024  ┆ Erythema multiforme                                 ┆ rare              ┆ stated                  ┆ block split       │
 │ EMEA/H/C/001134  ┆ Thrombotic thrombocytopenic purpura (TTP)           ┆ very rare         ┆ stated                  ┆ block split       │
 │ …                ┆ …                                                   ┆ …                 ┆ …                       ┆ …                 │
 │ EMEA/H/C/000406  ┆ Hyponatraemia                                       ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/001053  ┆ Thrombocytopenia                                    ┆ uncommon          ┆ stated                  ┆ block split       │
-│ EMEA/H/C/003984  ┆ Epididymitis                                        ┆ rare              ┆ stated                  ┆ block split       │
-│ EMEA/H/C/000975  ┆ Thrombotic thrombocytopenic purpura                 ┆ very rare         ┆ stated                  ┆ block split       │
+│ EMEA/H/C/001056  ┆ Neutropenia                                         ┆ rare              ┆ stated                  ┆ stated table band │
+│ EMEA/H/C/000183  ┆ transaminases increased                             ┆ common            ┆ stated                  ┆ block split       │
+│ EMEA/H/C/000975  ┆ Thrombocytopenia                                    ┆ uncommon          ┆ stated                  ┆ block split       │
 │ EMEA/H/C/000127  ┆ decreased free thyroxin                             ┆ common            ┆ stated                  ┆ block split       │
 │ EMEA/H/C/004076  ┆ Troponin I increased                                ┆ rare              ┆ stated                  ┆ block split       │
 │ EMEA/H/C/000783  ┆ myalgia                                             ┆ not known         ┆ stated                  ┆ block split       │

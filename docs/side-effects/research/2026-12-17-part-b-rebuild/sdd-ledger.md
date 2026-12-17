@@ -1,6 +1,8 @@
 # Part B, Task 9: the rules on the stored run (ledger)
 
-2026-12-17, branch `se/plan-b` at `22ade24d` plus this task's scripts. No Claude calls.
+2026-12-17, branch `se/plan-b` at `22ade24d` plus this task's scripts. No Claude calls. The sections up to "Also
+found" are the first run, at `424ff7c3`. "Fix round 1" at the end has the re-run after rulings C1-C5. The files in this
+folder (`checks_rules.txt`, `checks_widening.txt`, `leak_sample.md`) are from that re-run.
 
 - Part A snapshot: `efc671f659fa-p922902c3`, read from a local copy.
 - Scripts: `experiments/side_effects/partB/rebuild_local.py` and `checks.py`. Both import from `partA/`.
@@ -214,6 +216,10 @@ compute".
   - Keytruda "Immune-mediated colitis": "6 (0.1%) patients, respectively" widens to the CRC sentence "…6.5%…".
   - Ibrance blood creatinine widens to a table header run.
   - Task 12's 40-row widened sample should catch these. The word-set branch of `_holds` is the cause.
+  - **Corrected in Fix round 1.** The two Keytruda cases above were not real. `checks.py` paired each widened context
+    with an arbitrary Part A drop of the same event and page. The quotes "10 (0.3%), respectively" and "6 (0.1%)
+    patients, respectively" had widened to the sentences that hold them. The real word-set failures are listed under
+    Fix round 1.
 
 ## Also found
 
@@ -226,3 +232,140 @@ compute".
     one-argument `summary_frame` of the pre-Part A code it was written for.
   - `partA/measure_full.py`: contexts without `isShadowed` (a rebuild before Part B) get `isShadowed` false, the
     labelled `eventKey` and a null `study`. It ran on both the Part A and the Part B rebuild.
+
+## Fix round 1 (rulings C1-C5)
+
+Commits `b8a3cbcf` (C1), `aaec9500` (C2), `d4f2dab7` (C3), `345ce545` (C4), `8e166bf6` (C5), plus the experiments
+commit. Same snapshot and commands as above. `rebuild_local.py --products` checks `_pending` again before reading the
+store, and it passes: the Keytruda p21 runs that stopped at `max_tokens` count as done through their stored halves. Every
+record pass said "0 to compute". The rules-only rebuild took 49 s, its checks 23 s, and the widening rebuild 73 s.
+
+**The rulings:**
+- **C1:** an entry key carries its rate (the percent, else the band), so only equal rates merge.
+- **C2:** on a label whose `studiedWithPartners` are all its own substances, a combination with no partners left
+  after stripping own substances is the main regimen.
+- **C3:** `_holds` only accepts the quote's words as one contiguous run.
+- **C4:** `_pending` does not count a capped unit-run whose two halves are stored `ok`.
+- **C5:** only a rated, side-effect typed table context shadows.
+
+### Rows
+
+| Attribution | Part A | First run | Fix round 1 |
+|---|---|---|---|
+| product | 110,585 | 109,382 | 109,484 |
+| combination | 2,417 | 3,127 | 3,025 |
+| other_product | 776 | 784 | 784 |
+| class | 546 | 551 | 551 |
+| component | 213 | 279 | 279 |
+| **all** | **114,537** | **114,123** | **114,123** |
+
+- **Fates:** 114,123 kept, 412 folded, 2 shadowed (Apexelsin and Naveruclif "Severe hypersensitivity").
+- **Libtayo "immune-mediated pancreatitis" stays (C5).** Its contexts are no longer shadowed, and it folds into the
+  pancreatitis row, which is `product`.
+- **Moves:**
+  - shadowed: product → combination 669 (was 755), → component 63, → other_product 3, combination → product 1;
+  - canonical partners: combination → product 45 (was 29; the Kaftrio rows, C2);
+  - entries-only 19; variant fold 1.
+
+### Entries
+
+- **10 reader labels:** 1,168 → 1,085 entries (first run 1,068). Changes against the first run: Kalydeco 93 → 101,
+  Kyinsu 44 → 47, Ibrance 130 → 132, Rybelsus 51 → 53, Afstyla 30 → 31, Keytruda 501 → 502. Rates the first run had merged now stand apart.
+- **Whole run:** 1.315 → 1.267 entries per row (first run 1.224).
+
+**No-rate-lost check, over 150,595 Part A entries: LOST 0** (first run 32).
+
+| Status | Entries |
+|---|---|
+| kept | 139,626 |
+| scoped word-only entry dropped (T4) | 5,926 |
+| scoped band from own percent (T4) | 4,048 |
+| percent and band kept, in entries of their own (C1) | 386 |
+| shadowed context, exempt (F9) | 385 |
+| 0% has no band, entry dropped (T4) | 132 |
+| severe/serious fold scoped a word-only rate, dropped (T7 + T4) | 62 |
+| scope from a severe/serious fold (T7) | 16 |
+| word-only rate joined a same-band entry with a percent (T6) | 12 |
+| row not mapped | 2 |
+| **LOST** | **0** |
+
+- **The new status (386).** These Part A entries had a band from one context and a percent from another: EMEA/H/C/000115
+  somnolence "very common, ≥1%" joined "very common" with "seen in ≥ 1%". Under C1 the band and
+  the percent are two entries, and both are in Part B. `checks.py` now tests for both. The first run's 22 "band
+  re-voted" entries are among these; no entry is re-voted now.
+- **Reader labels:** kept 1,104, T4 56 + 3, F9 3, C1 2, LOST 0.
+
+### Headlines
+
+| Change | Rule | Rows (first run) |
+|---|---|---|
+| gained | block split | 742 (741) |
+| gained | shadowed | 468 (468) |
+| gained | variant fold | 81 (81) |
+| gained | stated table band | 50 (50) |
+| band changed | shadowed / stated / block split / fold | 69 / 36 / 20 / 16 (same) |
+| lost | shadowed | 356 (358) |
+| lost | block split / fold / 0% | 15 / 12 / 1 (same) |
+
+1,341 gained, 384 lost, 141 band changed. Every lost headline has a rule. The 16 rows are as before: only Taxotere
+amenorrhoea changes (shadowed).
+
+### Kaftrio and Ibrance
+
+- **Kaftrio "IVA/TEZ/ELX in combination with IVA":** 49 entries, `product` 0 → **49** (C2).
+- **Ibrance "endocrine":** main regimen in 0 → 10 contexts; entries 10, `product` 0 → 10.
+
+### Shadowing (C5)
+
+- **9,990 shadowed contexts** (first run 10,512).
+- 160 state a band no typed context of their page states.
+- **0 are shadowed only by typed contexts that state no side effect** (first run 4: Erbitux epistaxis p10, Libtayo
+  pancreatitis p15 ×3).
+
+### Leak sample
+
+776 rows gained a headline from the block split (728) or the stated table band (48). The seed-11 draw of 40 is in
+`leak_sample.md`; 29 of its rows were in the first draw. The reader check is still not done.
+
+### Widening (C3)
+
+| Label | Drops A → B | Recovered (first run) | Widened contexts (first run) | Rows (rules-only → widened) |
+|---|---|---|---|---|
+| Afstyla | 2 → 2 | 0 (2) | 0 (1) | 28 → 28 |
+| Ibrance | 13 → 0 | 13 (13) | 11 (11) | 58 → 60 |
+| Kaftrio | 66 → 30 | 36 (36) | 29 (29) | 47 → 47 |
+| Kalydeco | 275 → 138 | 137 (159) | 93 (103) | 44 → 44 |
+| Keytruda | 224 → 25 | 199 (199) | 72 (72) | 274 → 274 |
+| Myocet | 0 → 0 | 0 (0) | 0 (0) | 69 → 69 |
+| Rybelsus | 22 → 11 | 11 (11) | 2 (2) | 45 → 45 |
+| **all** | **602 → 206** | **396 (420)** | **207 (218)** | **565 → 567** |
+
+- **New rows:** the same 2 Ibrance rows.
+- **Pairing.** `checks.py` now pairs each widened context with a Part A drop whose quote it holds. All 34 widened
+  quotes (distinct by event and quote) hold their drop's quote as one run of words, and as one run of characters.
+- **What C3 removed.** The widenings of the first run were logged by wrapping `widen_quote`. 6 of the 151 distinct
+  widenings fail the new `_holds`:
+  - **Wrong passages, now rejected (3):**
+    - Keytruda colitis "2.0% Grade 3 and 1.3% Grade 4" had widened to the "158 (2.1%)" sentence. The C3 test pins it.
+    - Kalydeco "and 1.0%, 1.5%, and 5.5% in placebo-treated patients", ×2, had widened to the 770-102/103 sentence,
+      which gives 1.0%, 1.9% and 8.7%.
+  - **Right passages, now lost (3):**
+    - Ibrance febrile neutropenia: the PDF text fuses words ("in1.7% ofpatients").
+    - Afstyla FVIII inhibition "very common (PUPs)*": the table's text interleaves the columns.
+    - Kalydeco "1.0%, 1.9% and 8.7% in placebo-treated patients": the sentence is cut at the page break.
+- **Ibrance blood creatinine** still widens to a long run of table text. It holds the quote as one run.
+
+The 10 widened quotes shown, drawn with seed 1 from those that hold their drop:
+
+| Label, page | Event | Model quote | Widened to |
+|---|---|---|---|
+| Kalydeco p13 | Transaminase elevations | versus 11.5% of placebo-treated patients | the "12.8% … versus 11.5%" sentence |
+| Keytruda p16 | immune-mediated adverse reactions | 25% all Grades and 6% for Grades 3-5 in the metastatic setting | the adjuvant/metastatic incidence sentence |
+| Keytruda p22 | Hepatitis | including Grade 2, 3 or 4 cases in 12 (0.2%), 55 (0.7%) and 8 (0.1%) patients | the "80 (1.0%)" hepatitis sentence |
+| Keytruda p22 | Immune-mediated pneumonitis | ranged from 5.2% to 10.8% for cHL patients … | the cHL sentence |
+| Keytruda p22 | Pneumonitis | ranged from 5.2% to 10.8% … respectively | the cHL sentence |
+| Keytruda p22 | Pneumonitis | 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively | the NSCLC "230 (6.1%)" sentence |
+| Keytruda p186 | Nephritis | with 0.8% Grade 3 and 0.4% Grade 4 | the non-squamous NSCLC "1.4% (all Grades)" sentence |
+| Keytruda p187 | Hypothyroidism | 46.2% (all Grades) with 0.8% Grade 3 or 4 | the axitinib or lenvatinib sentence |
+| Kaftrio p13 | Transaminase elevations | 1.0%, 1.5% and 5.5% in placebo-treated patients | the study 445-102 sentence |
+| Kaftrio p14 | Rash | While studies in patients above 12 years of age showed an incidence rate of 10.9% (study 445-102) | the 10.9% / 24.2% sentence |
