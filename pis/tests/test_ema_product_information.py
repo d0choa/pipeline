@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import threading
 from datetime import UTC, date, datetime, timedelta
 from email.utils import format_datetime
@@ -268,6 +269,7 @@ def test_side_effects_ema_step_parses() -> None:
     assert spec.max_concurrency == 2
     assert spec.medicines_url.endswith('medicines_json-report_en.json')
     assert spec.documents_url.endswith('epar_documents_json-report_en.json')
+    assert spec.previous == 'gs://side_effects_staging/ema/2026-12-10/input/ema'
 
 
 def test_side_effects_ema_step_runs_and_writes_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -297,8 +299,9 @@ def test_side_effects_ema_step_runs_and_writes_manifest(tmp_path: Path, monkeypa
     config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=tmp_path)
     registry = TaskRegistry(config, Scratchpad())
     registry.register('pis.tasks')
-    task = registry.build(Spec(**task_spec))
+    task = registry.build(Spec.model_validate({**task_spec, 'previous': None}))
     assert isinstance(task, ema_product_information.EmaProductInformation)
+    monkeypatch.setattr(ema_product_information.time, 'sleep', lambda _s: None)
 
     async def run() -> None:
         await task.run()
@@ -436,8 +439,9 @@ def test_a_failing_write_marks_the_product_failed_and_the_manifest_is_written(
     config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=tmp_path)
     registry = TaskRegistry(config, Scratchpad())
     registry.register('pis.tasks')
-    task = registry.build(Spec(**task_spec))
+    task = registry.build(Spec.model_validate({**task_spec, 'previous': None}))
     assert isinstance(task, ema_product_information.EmaProductInformation)
+    monkeypatch.setattr(ema_product_information.time, 'sleep', lambda _s: None)
     real_write = task._write
 
     def write(name: str, content: bytes) -> None:
@@ -473,7 +477,7 @@ def test_the_step_aborts_after_consecutive_failures(tmp_path: Path, monkeypatch:
     config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=tmp_path)
     registry = TaskRegistry(config, Scratchpad())
     registry.register('pis.tasks')
-    task = registry.build(Spec(**task_spec, max_concurrency=1))  # type: ignore[call-arg]
+    task = registry.build(Spec.model_validate({**task_spec, 'previous': None, 'max_concurrency': 1}))
     assert isinstance(task, ema_product_information.EmaProductInformation)
     task.context.abort = threading.Event()
     asyncio.run(_run(task))
@@ -482,3 +486,241 @@ def test_the_step_aborts_after_consecutive_failures(tmp_path: Path, monkeypatch:
     assert 'in a row' in (task.manifest.failure_reason or '')
     assert not (tmp_path / 'input/ema/manifest.jsonl').exists()
     assert len(attempted) == ema_product_information.MAX_CONSECUTIVE_FAILURES
+
+
+UPDATED = '2026-10-08T12:03:00Z'
+"""A `last_updated_date` as the documents report gives it."""
+
+
+def _previous_row(number: str, url: str, **extra: Any) -> dict[str, Any]:
+    """A previous row in the 2026-12-10 shape: a date-only `documentDate`, no `documentUpdated` or `downloadedAt`."""
+    return {
+        'emaProductNumber': number,
+        'documentUrl': url,
+        'documentDate': '2026-10-08',
+        'pdfPath': f'input/ema/pdf/{number.replace("/", "_")}.pdf',
+        'status': 'downloaded',
+        **extra,
+    }
+
+
+def _write_previous(root: Path, rows: list[dict[str, Any]], pdfs: dict[str, bytes]) -> str:
+    """Write a previous `input/ema` folder (manifest and PDFs by product number) and return its absolute URI."""
+    (root / 'pdf').mkdir(parents=True)
+    (root / 'manifest.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    for number, content in pdfs.items():
+        (root / 'pdf' / f'{number.replace("/", "_")}.pdf').write_bytes(content)
+    return str(root)
+
+
+def _incremental_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    medicines: list[dict[str, Any]],
+    documents: list[dict[str, Any]],
+    previous: str | None,
+    responses: dict[str, list[bytes | Exception]],
+) -> tuple[list[dict[str, Any]], list[str], list[float]]:
+    """Run the shipped step with `previous`; `responses` serves each PDF URL's answers in order.
+
+    Returns the manifest, the PDF URLs fetched in order and the `time.sleep` calls.
+    """
+    task_spec = yaml.safe_load(CONFIG_PATH.read_text())['steps']['side_effects_ema'][0]
+    reports = {
+        task_spec['medicines_url']: json.dumps({'data': medicines}).encode(),
+        task_spec['documents_url']: json.dumps({'data': documents}).encode(),
+    }
+    queues = {url: iter(answers) for url, answers in responses.items()}
+    fetched: list[str] = []
+    sleeps: list[float] = []
+
+    def fake_get(url: str) -> bytes:
+        if url in reports:
+            return reports[url]
+        fetched.append(url)
+        answer = next(queues[url])
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(ema_product_information, '_get', fake_get)
+    monkeypatch.setattr(ema_product_information.time, 'sleep', sleeps.append)
+    work = tmp_path / 'work'
+    config = Config(step='side_effects_ema', steps=['side_effects_ema'], work_path=work)
+    registry = TaskRegistry(config, Scratchpad())
+    registry.register('pis.tasks')
+    task = registry.build(Spec.model_validate({**task_spec, 'previous': previous}))
+    assert isinstance(task, ema_product_information.EmaProductInformation)
+    asyncio.run(_run(task))
+    assert task.manifest.result != Result.FAILURE, task.manifest.failure_reason
+    manifest = [json.loads(line) for line in (work / 'input/ema/manifest.jsonl').read_text().splitlines()]
+    for row in manifest:
+        row['bytes'] = (work / row['pdfPath']).read_bytes() if row['status'] == 'downloaded' else None
+    return manifest, fetched, sleeps
+
+
+def test_carried_forward_matches_url_and_update() -> None:
+    medicines = [_medicine(f'EMEA/H/C/00000{i}') for i in range(1, 6)]
+    documents = [_document(m['ema_product_number'], PI_URL.format(i), updated=UPDATED) for i, m in enumerate(medicines)]
+    rows = select_products(medicines, documents)
+    previous = [
+        _previous_row('EMEA/H/C/000001', PI_URL.format(0)),
+        _previous_row('EMEA/H/C/000002', PI_URL.format(1), documentDate='2026-10-07'),
+        _previous_row('EMEA/H/C/000003', 'https://example.org/old_en.pdf'),
+        _previous_row('EMEA/H/C/000004', PI_URL.format(3), status='failed'),
+        _previous_row('EMEA/H/C/000005', PI_URL.format(4), documentUpdated='2026-10-08T09:00:00Z'),
+    ]
+    assert ema_product_information.carried_forward(rows, previous) == {'EMEA/H/C/000001': previous[0]}
+
+
+def test_carried_forward_compares_document_updated_when_the_previous_row_has_it() -> None:
+    (row,) = select_products(
+        [_medicine('EMEA/H/C/000001')], [_document('EMEA/H/C/000001', PI_URL.format('a'), updated=UPDATED)]
+    )
+    previous = _previous_row('EMEA/H/C/000001', PI_URL.format('a'), documentUpdated=UPDATED, documentDate='2020-01-01')
+    assert ema_product_information.carried_forward([row], [previous]) == {'EMEA/H/C/000001': previous}
+
+
+def test_unchanged_pdf_copied_not_fetched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    number = 'EMEA/H/C/000001'
+    url = PI_URL.format('a')
+    previous = _write_previous(tmp_path / 'previous', [_previous_row(number, url)], {number: b'%PDF-previous'})
+    (row,), fetched, _ = _incremental_run(
+        tmp_path, monkeypatch, [_medicine(number)], [_document(number, url, updated=UPDATED)], previous, {}
+    )
+    assert fetched == []
+    assert (row['status'], row['downloadSource'], row['bytes']) == ('downloaded', 'copied', b'%PDF-previous')
+    assert row['documentUpdated'] == UPDATED
+
+
+def test_changed_date_fetched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    number = 'EMEA/H/C/000001'
+    url = PI_URL.format('a')
+    previous = _write_previous(
+        tmp_path / 'previous', [_previous_row(number, url, documentDate='2026-05-04')], {number: b'%PDF-previous'}
+    )
+    (row,), fetched, _ = _incremental_run(
+        tmp_path,
+        monkeypatch,
+        [_medicine(number)],
+        [_document(number, url, updated=UPDATED)],
+        previous,
+        {url: [b'%PDF-new']},
+    )
+    assert fetched == [url]
+    assert (row['status'], row['downloadSource'], row['bytes']) == ('downloaded', 'fetched', b'%PDF-new')
+
+
+def test_new_product_fetched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sustiva, withdrawn, was not in the 2026-12-10 manifest, which held authorised medicines only."""
+    medicines = [
+        _medicine('EMEA/H/C/000001'),
+        _medicine('EMEA/H/C/000249', status='Withdrawn', name_of_medicine='Sustiva'),
+    ]
+    urls = [PI_URL.format('a'), PI_URL.format('sustiva')]
+    documents = [_document(m['ema_product_number'], u, updated=UPDATED) for m, u in zip(medicines, urls, strict=True)]
+    previous = _write_previous(
+        tmp_path / 'previous', [_previous_row('EMEA/H/C/000001', urls[0])], {'EMEA/H/C/000001': b'%PDF-a'}
+    )
+    manifest, fetched, _ = _incremental_run(
+        tmp_path, monkeypatch, medicines, documents, previous, {urls[1]: [b'%PDF-sustiva']}
+    )
+    assert fetched == [urls[1]]
+    assert [(r['emaProductNumber'], r['downloadSource'], r['bytes']) for r in manifest] == [
+        ('EMEA/H/C/000001', 'copied', b'%PDF-a'),
+        ('EMEA/H/C/000249', 'fetched', b'%PDF-sustiva'),
+    ]
+
+
+def test_copied_pdf_keeps_downloaded_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A copy keeps the previous row's `downloadedAt`, else the previous PDF's mtime; a fetch takes the fetch time."""
+    numbers = ['EMEA/H/C/000001', 'EMEA/H/C/000002', 'EMEA/H/C/000003']
+    urls = [PI_URL.format(i) for i in range(3)]
+    previous = _write_previous(
+        tmp_path / 'previous',
+        [
+            _previous_row(numbers[0], urls[0], documentUpdated=UPDATED, downloadedAt='2026-11-02T08:15:00+00:00'),
+            _previous_row(numbers[1], urls[1]),
+        ],
+        {numbers[0]: b'%PDF-0', numbers[1]: b'%PDF-1'},
+    )
+    mtime = datetime(2026, 12, 10, 14, 30, tzinfo=UTC)
+    blob = tmp_path / 'previous/pdf/EMEA_H_C_000002.pdf'
+    blob.touch()
+
+    os.utime(blob, (mtime.timestamp(), mtime.timestamp()))
+    before = datetime.now(UTC)
+    manifest, _, _ = _incremental_run(
+        tmp_path,
+        monkeypatch,
+        [_medicine(n) for n in numbers],
+        [_document(n, u, updated=UPDATED) for n, u in zip(numbers, urls, strict=True)],
+        previous,
+        {urls[2]: [b'%PDF-2']},
+    )
+    assert [r['downloadSource'] for r in manifest] == ['copied', 'copied', 'fetched']
+    assert manifest[0]['downloadedAt'] == '2026-11-02T08:15:00+00:00'
+    assert datetime.fromisoformat(manifest[1]['downloadedAt']) == mtime
+    assert before <= datetime.fromisoformat(manifest[2]['downloadedAt']) <= datetime.now(UTC)
+
+
+def test_no_previous_fetches_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    numbers = ['EMEA/H/C/000001', 'EMEA/H/C/000002', 'EMEA/H/C/000003']
+    urls = [PI_URL.format(i) for i in range(2)] + ['https://example.org/p3_de.pdf']
+    manifest, fetched, sleeps = _incremental_run(
+        tmp_path,
+        monkeypatch,
+        [_medicine(n) for n in numbers],
+        [_document(n, u, updated=UPDATED) for n, u in zip(numbers, urls, strict=True)],
+        None,
+        {urls[0]: [b'%PDF-0'], urls[1]: [b'%PDF-1']},
+    )
+    assert sorted(fetched) == sorted(urls[:2])
+    assert [(r['status'], r['downloadSource']) for r in manifest] == [
+        ('downloaded', 'fetched'),
+        ('downloaded', 'fetched'),
+        ('skipped_url', None),
+    ]
+    assert all(datetime.fromisoformat(r['downloadedAt']).tzinfo == UTC for r in manifest[:2])
+    assert manifest[2]['downloadedAt'] is None
+    assert sleeps == [], 'no failed row, no second pass'
+
+
+def test_second_pass_retries_failed_rows_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    numbers = ['EMEA/H/C/000001', 'EMEA/H/C/000002', 'EMEA/H/C/000003']
+    urls = [PI_URL.format(i) for i in range(3)]
+    too_many = requests.HTTPError('429', response=_Response(429))  # type: ignore[arg-type]
+    manifest, fetched, sleeps = _incremental_run(
+        tmp_path,
+        monkeypatch,
+        [_medicine(n) for n in numbers],
+        [_document(n, u, updated=UPDATED) for n, u in zip(numbers, urls, strict=True)],
+        None,
+        {urls[0]: [b'%PDF-0'], urls[1]: [too_many, b'%PDF-1'], urls[2]: [too_many, too_many]},
+    )
+    assert sleeps == [ema_product_information.RETRY_PASS_WAIT_SECONDS] == [600]
+    assert [(r['status'], r['downloadSource'], r['bytes']) for r in manifest] == [
+        ('downloaded', 'fetched', b'%PDF-0'),
+        ('downloaded', 'fetched', b'%PDF-1'),
+        ('failed', None, None),
+    ]
+    assert manifest[2]['downloadedAt'] is None
+    assert fetched.count(urls[1]) == 2
+    assert fetched.count(urls[2]) == 2, 'the second pass fetches a failed row once'
+    assert fetched[-2:] == urls[1:], 'the second pass runs after the first'
+
+
+def test_a_missing_previous_pdf_is_fetched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    number = 'EMEA/H/C/000001'
+    url = PI_URL.format('a')
+    previous = _write_previous(tmp_path / 'previous', [_previous_row(number, url)], {})
+    (row,), fetched, _ = _incremental_run(
+        tmp_path,
+        monkeypatch,
+        [_medicine(number)],
+        [_document(number, url, updated=UPDATED)],
+        previous,
+        {url: [b'%PDF']},
+    )
+    assert fetched == [url]
+    assert (row['status'], row['downloadSource'], row['bytes']) == ('downloaded', 'fetched', b'%PDF')

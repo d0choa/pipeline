@@ -1,7 +1,9 @@
 """Fetches EMA's medicines and documents reports and the product information PDFs.
 
 It keeps human medicines that are or were authorised (withdrawn, lapsed, expired, revoked or
-suspended ones too), with their status and authorisation and end dates.
+suspended ones too), with their status and authorisation and end dates. A PDF the previous
+staging version downloaded, at the same URL and update, is copied from it rather than fetched
+again. Downloads that fail are fetched once more, one at a time, after a wait.
 """
 
 import asyncio
@@ -25,6 +27,10 @@ BACKOFF_CAP_SECONDS = 60
 RETRY_AFTER_CAP_SECONDS = 300
 RETRY_AFTER_FLOOR_SECONDS = 1.0
 MAX_CONSECUTIVE_FAILURES = 20
+RETRY_PASS_WAIT_SECONDS = 600
+"""The wait before the second pass over failed downloads, for EMA's throttling to lift."""
+COPY_CONCURRENCY = 16
+"""Simultaneous copies from the previous staging version; EMA is not involved, so more than downloads."""
 TIMEOUT_SECONDS = 120
 ENGLISH_PDF = re.compile(r'[_-]en\.pdf(-\d+)?$')
 """EMA's English PDFs end in `_en.pdf`; some carry a `-en.pdf` variant or a numbered suffix (`_en.pdf-0`)."""
@@ -45,12 +51,15 @@ class EmaProductInformationSpec(Spec):
         - destination (str): The folder, relative to `release_uri`, to write
             `medicines.json`, `documents.json`, `manifest.jsonl` and `pdf/` to.
         - max_concurrency (int): Simultaneous PDF downloads. EMA answers 429 to bursts, so keep it low.
+        - previous (str | None): The absolute URI of the previous staging version's `input/ema`
+            folder, whose unchanged PDFs are copied. None fetches every PDF.
     """
 
     medicines_url: str
     documents_url: str
     destination: str
     max_concurrency: int = 2
+    previous: str | None = None
 
 
 def _pdf_name(ema_product_number: str) -> str:
@@ -168,6 +177,30 @@ def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, A
     return _one_row_per_document(rows, slugs)
 
 
+def _same_document(row: dict[str, Any], previous: dict[str, Any]) -> bool:
+    """Same URL and update; a previous row without `documentUpdated` compares its date-only `documentDate`."""
+    updated = row['documentUpdated']
+    if not updated or row['documentUrl'] != previous.get('documentUrl'):
+        return False
+    if previous.get('documentUpdated'):
+        return updated == previous['documentUpdated']
+    return updated[:10] == previous.get('documentDate')
+
+
+def carried_forward(rows: list[dict[str, Any]], previous: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Map each product number to its previous manifest row if that row was downloaded and its document is unchanged."""
+    by_number = {p['emaProductNumber']: p for p in previous if p.get('status') == 'downloaded'}
+    return {
+        row['emaProductNumber']: by_number[row['emaProductNumber']]
+        for row in rows
+        if row['emaProductNumber'] in by_number and _same_document(row, by_number[row['emaProductNumber']])
+    }
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
 def _retry_after(value: str | None) -> float | None:
     """Seconds to wait from a `Retry-After` header, given as seconds (EMA sends fractions) or an HTTP date."""
     if not value:
@@ -230,10 +263,32 @@ class EmaProductInformation(Task):
     def _download_pdf(self, row: dict[str, Any]) -> None:
         try:
             self._write(f'pdf/{row["pdfPath"]}', _get(row['documentUrl']))
-            row['status'] = 'downloaded'
+            row.update(status='downloaded', downloadSource='fetched', downloadedAt=_now())
         except Exception as e:
             logger.error(f'could not download {row["documentUrl"]}: {e}')
             row['status'] = 'failed'
+
+    def _copy_pdf(self, row: dict[str, Any], previous: dict[str, Any]) -> bool:
+        """Copy the previous version's PDF; it keeps the previous `downloadedAt`, else the previous blob's mtime."""
+        source = StorageHandle(f'{self.spec.previous}/pdf/{row["pdfPath"]}', self.context.config)
+        try:
+            downloaded_at = previous.get('downloadedAt')
+            if downloaded_at is None:
+                mtime = source.stat().mtime
+                downloaded_at = None if mtime is None else datetime.fromtimestamp(mtime, tz=UTC).isoformat()
+            content, _ = source.read()
+            self._write(f'pdf/{row["pdfPath"]}', content)
+        except Exception as e:
+            logger.warning(f'could not copy {source.absolute}, fetching it instead: {e}')
+            return False
+        row.update(status='downloaded', downloadSource='copied', downloadedAt=downloaded_at)
+        return True
+
+    def _previous_rows(self) -> list[dict[str, Any]]:
+        if self.spec.previous is None:
+            return []
+        text, _ = StorageHandle(f'{self.spec.previous}/manifest.jsonl', self.context.config).read_text()
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
 
     @report
     async def run(self) -> Self:
@@ -247,8 +302,21 @@ class EmaProductInformation(Task):
             reports[name] = json.loads(content)['data']
 
         rows = select_products(reports['medicines'], reports['documents'])
+        for row in rows:
+            row.update(downloadSource=None, downloadedAt=None)
         pending = [r for r in rows if r['status'] == 'pending']
-        logger.info(f'{len(rows)} products selected, {len(pending)} PDFs to download')
+        carried = carried_forward(pending, self._previous_rows())
+        copy_semaphore = asyncio.Semaphore(COPY_CONCURRENCY)
+
+        async def copy(row: dict[str, Any]) -> bool:
+            async with copy_semaphore:
+                return await asyncio.to_thread(self._copy_pdf, row, carried[row['emaProductNumber']])
+
+        to_copy = [r for r in pending if r['emaProductNumber'] in carried]
+        copied = await asyncio.gather(*(copy(r) for r in to_copy))
+        copied_numbers = {r['emaProductNumber'] for r, ok in zip(to_copy, copied, strict=True) if ok}
+        pending = [r for r in pending if r['emaProductNumber'] not in copied_numbers]
+        logger.info(f'{len(rows)} products selected, {len(copied_numbers)} PDFs copied, {len(pending)} to download')
 
         semaphore = asyncio.Semaphore(self.spec.max_concurrency)
 
@@ -267,6 +335,12 @@ class EmaProductInformation(Task):
             raise EmaProductInformationError(
                 f'{MAX_CONSECUTIVE_FAILURES} PDF downloads failed in a row, EMA may be blocking this host'
             )
+        failed = [r for r in pending if r['status'] == 'failed']
+        if failed:
+            logger.info(f'{len(failed)} PDFs failed, fetching them again in {RETRY_PASS_WAIT_SECONDS}s')
+            await asyncio.to_thread(time.sleep, RETRY_PASS_WAIT_SECONDS)
+            for row in failed:
+                await asyncio.to_thread(self._download_pdf, row)
 
         for row in rows:
             row['pdfPath'] = f'{self.spec.destination}/pdf/{row["pdfPath"]}'
