@@ -1,4 +1,8 @@
-"""Fetches EMA's medicines and documents reports and the product information PDFs."""
+"""Fetches EMA's medicines and documents reports and the product information PDFs.
+
+It keeps human medicines that are or were authorised (withdrawn, lapsed, expired, revoked or
+suspended ones too), with their status and authorisation and end dates.
+"""
 
 import asyncio
 import json
@@ -22,8 +26,10 @@ RETRY_AFTER_CAP_SECONDS = 300
 RETRY_AFTER_FLOOR_SECONDS = 1.0
 MAX_CONSECUTIVE_FAILURES = 20
 TIMEOUT_SECONDS = 120
-ENGLISH_PDF = re.compile(r'[_-]en\.pdf$')
-"""EMA's English PDFs end in `_en.pdf`; some carry a `-en.pdf` variant."""
+ENGLISH_PDF = re.compile(r'[_-]en\.pdf(-\d+)?$')
+"""EMA's English PDFs end in `_en.pdf`; some carry a `-en.pdf` variant or a numbered suffix (`_en.pdf-0`)."""
+STATUSES = ('Authorised', 'Withdrawn', 'Lapsed', 'Expired', 'Revoked', 'Suspended')
+"""Medicine statuses of medicines that are or were authorised."""
 
 
 class EmaProductInformationError(OtterError):
@@ -59,26 +65,63 @@ def _document_date(value: str) -> date | None:
     return date.fromisoformat(value[:10]) if value else None
 
 
+def _ema_date(value: str) -> date | None:
+    """A medicines report date, `DD/MM/YYYY`; None when empty or malformed."""
+    try:
+        return datetime.strptime(value, '%d/%m/%Y').date() if value else None
+    except ValueError:
+        return None
+
+
+def _epar_slug(medicine_url: str) -> str | None:
+    """The medicine's EPAR page name: the last path part after `/EPAR/`."""
+    _, found, rest = (medicine_url or '').partition('/EPAR/')
+    slug = rest.strip('/').rsplit('/', 1)[-1]
+    return slug if found and slug else None
+
+
+def _file_name(url: str) -> str:
+    return url.rsplit('/', 1)[-1]
+
+
 def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Build the manifest rows, before download, for authorised human medicines with a product information document.
+    """Build the manifest rows, before download, for human medicines in `STATUSES` with a product information document.
+
+    Documents join medicines by product number, stripped of spaces. A medicine with no
+    product information document under its number takes those whose URL file name starts
+    with `{slug}-epar-product-information`, the slug being its EPAR page name.
 
     Rows whose document URL is not an English PDF get `status='skipped_url'`; the rest
     get `status='pending'`. When a product has several documents, an English PDF wins,
-    then the most recently updated.
+    then the most recently updated. `endDate` is the withdrawal, expiry, revocation or
+    lapse date, or the suspension date for a suspended medicine. `documentUpdated` is the
+    document's `last_updated_date` as the report gives it.
     """
+    product_information = [d for d in documents if d.get('type') == 'product-information']
     by_product: dict[str, list[dict[str, Any]]] = {}
-    for d in documents:
-        if d.get('type') == 'product-information':
-            by_product.setdefault(d['ema_product_number'], []).append(d)
+    for d in product_information:
+        by_product.setdefault(d['ema_product_number'].replace(' ', ''), []).append(d)
 
     rows = []
     for m in medicines:
         number = m['ema_product_number']
-        if m.get('category') != 'Human' or m.get('medicine_status') != 'Authorised' or number not in by_product:
+        if m.get('category') != 'Human' or m.get('medicine_status') not in STATUSES:
+            continue
+        candidates = by_product.get(number)
+        if not candidates and (slug := _epar_slug(m.get('medicine_url', ''))):
+            prefix = f'{slug}-epar-product-information'
+            candidates = [d for d in product_information if _file_name(d['document_url']).startswith(prefix)]
+        if not candidates:
             continue
         doc = max(
-            by_product[number],
+            candidates,
             key=lambda d: (bool(ENGLISH_PDF.search(d['document_url'])), d.get('last_updated_date') or ''),
+        )
+        status = m['medicine_status']
+        end_field = (
+            'suspension_of_marketing_authorisation_date'
+            if status == 'Suspended'
+            else 'withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date'
         )
         valid = bool(ENGLISH_PDF.search(doc['document_url']))
         rows.append({
@@ -91,7 +134,11 @@ def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, A
             'biosimilar': m.get('biosimilar') == 'Yes',
             'documentUrl': doc['document_url'],
             'documentDate': _document_date(doc.get('last_updated_date', '')),
+            'documentUpdated': doc.get('last_updated_date') or None,
             'revisionNumber': _revision(m.get('revision_number', '')),
+            'medicineStatus': status,
+            'authorisationDate': _ema_date(m.get('marketing_authorisation_date', '')),
+            'endDate': _ema_date(m.get(end_field, '')),
             'pdfPath': _pdf_name(number),
             'status': 'pending' if valid else 'skipped_url',
         })

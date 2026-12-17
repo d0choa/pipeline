@@ -38,6 +38,10 @@ def _medicine(number: str, category: str = 'Human', status: str = 'Authorised', 
         'generic': 'No',
         'biosimilar': 'Yes',
         'revision_number': '7',
+        'marketing_authorisation_date': '22/11/2018',
+        'withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date': '',
+        'suspension_of_marketing_authorisation_date': '',
+        'medicine_url': f'https://www.ema.europa.eu/en/medicines/human/EPAR/med-{number[-6:]}',
         **extra,
     }
 
@@ -56,7 +60,7 @@ def _document(
 def test_select_products_keeps_authorised_human_with_pi() -> None:
     medicines = [
         _medicine('EMEA/H/C/000001'),
-        _medicine('EMEA/H/C/000002', status='Withdrawn'),
+        _medicine('EMEA/H/C/000002', status='Refused'),
         _medicine('EMEA/V/C/000003', category='Veterinary'),
     ]
     documents = [_document(m['ema_product_number'], PI_URL.format(i)) for i, m in enumerate(medicines)]
@@ -73,7 +77,11 @@ def test_select_products_keeps_authorised_human_with_pi() -> None:
         'biosimilar': True,
         'documentUrl': '',
         'documentDate': date(2026, 5, 4),
+        'documentUpdated': '2026-05-04T10:00:00Z',
         'revisionNumber': 7,
+        'medicineStatus': 'Authorised',
+        'authorisationDate': date(2018, 11, 22),
+        'endDate': None,
         'pdfPath': 'EMEA_H_C_000001.pdf',
         'status': 'pending',
     }
@@ -89,7 +97,7 @@ def test_select_products_filters_bad_urls() -> None:
     numbers = [f'EMEA/H/C/00000{i}' for i in range(1, 5)]
     medicines = [_medicine(n) for n in numbers]
     urls = [
-        'https://example.org/a_en.pdf-0',
+        'https://example.org/a_en.pdf-x',
         'https://example.org/a_en.xls',
         'https://example.org/a_de.pdf',
         'https://example.org/a_en.pdf',
@@ -101,7 +109,7 @@ def test_select_products_filters_bad_urls() -> None:
 def test_select_products_prefers_english_pdf_then_latest() -> None:
     medicines = [_medicine('EMEA/H/C/000001', revision_number='')]
     documents = [
-        _document('EMEA/H/C/000001', 'https://example.org/a_en.pdf-0', updated='2026-09-01T00:00:00Z'),
+        _document('EMEA/H/C/000001', 'https://example.org/a_de.pdf', updated='2026-09-01T00:00:00Z'),
         _document('EMEA/H/C/000001', 'https://example.org/old_en.pdf', updated='2020-01-01T00:00:00Z'),
         _document('EMEA/H/C/000001', 'https://example.org/new-en.pdf', updated='2024-01-01T00:00:00Z'),
     ]
@@ -109,6 +117,117 @@ def test_select_products_prefers_english_pdf_then_latest() -> None:
     assert row['documentUrl'] == 'https://example.org/new-en.pdf'
     assert row['status'] == 'pending'
     assert row['revisionNumber'] is None
+
+
+STATUSES = ('Authorised', 'Withdrawn', 'Lapsed', 'Expired', 'Revoked', 'Suspended')
+
+
+def test_formerly_authorised_kept() -> None:
+    numbers = [f'EMEA/H/C/00000{i}' for i in range(1, len(STATUSES) + 1)]
+    medicines = [_medicine(n, status=s) for n, s in zip(numbers, STATUSES, strict=True)]
+    out = select_products(medicines, [_document(n, PI_URL.format(i)) for i, n in enumerate(numbers)])
+    assert [(r['emaProductNumber'], r['medicineStatus']) for r in out] == list(zip(numbers, STATUSES, strict=True))
+    assert ema_product_information.STATUSES == STATUSES
+
+
+def test_never_authorised_left_out() -> None:
+    statuses = ['Application withdrawn', 'Refused', 'Opinion', 'Withdrawn from rolling review']
+    numbers = [f'EMEA/H/C/00000{i}' for i in range(1, len(statuses) + 1)]
+    medicines = [_medicine(n, status=s) for n, s in zip(numbers, statuses, strict=True)]
+    assert select_products(medicines, [_document(n, PI_URL.format(i)) for i, n in enumerate(numbers)]) == []
+
+
+def test_status_and_dates() -> None:
+    medicines = [
+        _medicine(
+            'EMEA/H/C/000249',
+            status='Withdrawn',
+            name_of_medicine='Sustiva',
+            marketing_authorisation_date='28/05/1999',
+            withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date='01/02/2024',
+        ),
+        _medicine('EMEA/H/C/000001'),
+    ]
+    documents = [
+        _document('EMEA/H/C/000249', PI_URL.format('sustiva')),
+        _document('EMEA/H/C/000001', PI_URL.format('a')),
+    ]
+    sustiva, authorised = select_products(medicines, documents)
+    assert (sustiva['medicineStatus'], sustiva['authorisationDate'], sustiva['endDate']) == (
+        'Withdrawn',
+        date(1999, 5, 28),
+        date(2024, 2, 1),
+    )
+    assert authorised['medicineStatus'] == 'Authorised'
+    assert authorised['endDate'] is None
+
+
+def test_suspended_end_date_from_suspension_field() -> None:
+    medicines = [
+        _medicine(
+            'EMEA/H/C/000001',
+            status='Suspended',
+            withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date='01/02/2024',
+            suspension_of_marketing_authorisation_date='26/09/2024',
+        )
+    ]
+    (row,) = select_products(medicines, [_document('EMEA/H/C/000001', PI_URL.format('a'))])
+    assert row['endDate'] == date(2024, 9, 26)
+
+
+def test_ema_date() -> None:
+    assert ema_product_information._ema_date('28/05/1999') == date(1999, 5, 28)
+    assert ema_product_information._ema_date('') is None
+
+
+def test_trailing_space_in_document_number_joins() -> None:
+    medicines = [_medicine('EMEA/H/C/005679', name_of_medicine='Agamree')]
+    documents = [_document('EMEA/H/C/005679 ', PI_URL.format('agamree'))]
+    (row,) = select_products(medicines, documents)
+    assert row['emaProductNumber'] == 'EMEA/H/C/005679'
+    assert row['documentUrl'] == PI_URL.format('agamree')
+
+
+def test_epar_slug() -> None:
+    assert ema_product_information._epar_slug('https://www.ema.europa.eu/en/medicines/human/EPAR/cimzia') == 'cimzia'
+    assert ema_product_information._epar_slug('https://www.ema.europa.eu/en/medicines/human/EPAR/cimzia/') == 'cimzia'
+    assert ema_product_information._epar_slug('') is None
+
+
+def test_slug_fallback() -> None:
+    medicines = [
+        _medicine(
+            'EMEA/H/C/001037',
+            name_of_medicine='Cimzia',
+            medicine_url='https://www.ema.europa.eu/en/medicines/human/EPAR/cimzia',
+        )
+    ]
+    documents = [
+        _document('EMEA/H/C/000740', PI_URL.format('cimzia')),
+        _document('EMEA/H/C/000740', PI_URL.format('cimzia-0')),
+    ]
+    (row,) = select_products(medicines, documents)
+    assert row['emaProductNumber'] == 'EMEA/H/C/001037'
+    assert row['documentUrl'] == PI_URL.format('cimzia')
+    assert row['pdfPath'] == 'EMEA_H_C_001037.pdf'
+
+
+def test_slug_never_replaces_a_number_match() -> None:
+    medicines = [_medicine('EMEA/H/C/000001', medicine_url='https://www.ema.europa.eu/en/medicines/human/EPAR/med')]
+    documents = [
+        _document('EMEA/H/C/000001', PI_URL.format('own'), updated='2020-01-01T00:00:00Z'),
+        _document('EMEA/H/C/000002', PI_URL.format('med'), updated='2026-09-01T00:00:00Z'),
+    ]
+    (row,) = select_products(medicines, documents)
+    assert row['documentUrl'] == PI_URL.format('own')
+
+
+def test_en_pdf_numbered_suffix_accepted() -> None:
+    url = 'https://www.ema.europa.eu/en/documents/product-information/clopidogrel-ratiopharm-epar-product-information_en.pdf-0'
+    (row,) = select_products(
+        [_medicine('EMEA/H/C/001173', name_of_medicine='Clopidogrel ratiopharm')], [_document('EMEA/H/C/001173', url)]
+    )
+    assert row['status'] == 'pending'
 
 
 def test_side_effects_ema_step_parses() -> None:
