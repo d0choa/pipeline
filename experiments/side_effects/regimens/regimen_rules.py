@@ -17,6 +17,8 @@ import sys
 
 import polars as pl
 from pts.transformers.clinical_mira.side_effects import layers
+from pts.transformers.clinical_mira.side_effects.labels import filled_canonical
+from pts.transformers.clinical_mira.side_effects.terms import event_key
 
 SNAP, OUT, PRODUCT = sys.argv[1], sys.argv[2], sys.argv[3]
 MAIN_PATTERN, MAIN_LABEL = (sys.argv[4], sys.argv[5]) if len(sys.argv) > 5 else (None, None)
@@ -27,8 +29,8 @@ def show(*args: object) -> None:
 
 
 ctx = pl.read_parquet(f'{SNAP}/contexts/data.parquet').filter(pl.col('emaProductNumber') == PRODUCT)
-ctx = ctx.with_columns(termCanonical=layers._filled_canonical())
-KEY = pl.coalesce('termCanonical', 'adverseEvent').map_elements(layers.event_key, return_dtype=pl.String)
+ctx = ctx.with_columns(termCanonical=filled_canonical())
+KEY = pl.coalesce('termCanonical', 'adverseEvent').map_elements(event_key, return_dtype=pl.String)
 
 KEYTRUDA = [  # label-specific grouping; production would canonicalise partners with a model pass
     ('enfortumab', 'with enfortumab vedotin'),

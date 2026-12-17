@@ -1,0 +1,68 @@
+== WIDENING ON THE NAMED PRODUCTS
+shape: (7, 9)
+┌──────────────────────────────────────┬────────────┬────────────┬───────────┬───┬───────────────┬─────────────────┬───────────────┬───────────┐
+│ medicineName                         ┆ partADrops ┆ partBDrops ┆ recovered ┆ … ┆ partBContexts ┆ widenedContexts ┆ rulesOnlyRows ┆ partBRows │
+│ ---                                  ┆ ---        ┆ ---        ┆ ---       ┆   ┆ ---           ┆ ---             ┆ ---           ┆ ---       │
+│ str                                  ┆ u32        ┆ u32        ┆ u32       ┆   ┆ u32           ┆ u32             ┆ u32           ┆ u32       │
+╞══════════════════════════════════════╪════════════╪════════════╪═══════════╪═══╪═══════════════╪═════════════════╪═══════════════╪═══════════╡
+│ Afstyla                              ┆ 2          ┆ 0          ┆ 2         ┆ … ┆ 55            ┆ 1               ┆ 28            ┆ 28        │
+│ Ibrance                              ┆ 13         ┆ 0          ┆ 13        ┆ … ┆ 228           ┆ 11              ┆ 58            ┆ 60        │
+│ Kaftrio                              ┆ 66         ┆ 30         ┆ 36        ┆ … ┆ 157           ┆ 29              ┆ 47            ┆ 47        │
+│ Kalydeco                             ┆ 275        ┆ 116        ┆ 159       ┆ … ┆ 341           ┆ 103             ┆ 44            ┆ 44        │
+│ Keytruda                             ┆ 224        ┆ 25         ┆ 199       ┆ … ┆ 1811          ┆ 72              ┆ 274           ┆ 274       │
+│ Myocet liposomal (previously Myocet) ┆ 0          ┆ 0          ┆ 0         ┆ … ┆ 196           ┆ 0               ┆ 69            ┆ 69        │
+│ Rybelsus                             ┆ 22         ┆ 11         ┆ 11        ┆ … ┆ 97            ┆ 2               ┆ 45            ┆ 45        │
+└──────────────────────────────────────┴────────────┴────────────┴───────────┴───┴───────────────┴─────────────────┴───────────────┴───────────┘
+shape: (1, 6)
+┌────────────┬────────────┬───────────┬─────────────────┬───────────────┬───────────┐
+│ partADrops ┆ partBDrops ┆ recovered ┆ widenedContexts ┆ rulesOnlyRows ┆ partBRows │
+│ ---        ┆ ---        ┆ ---       ┆ ---             ┆ ---           ┆ ---       │
+│ u32        ┆ u32        ┆ u32       ┆ u32             ┆ u32           ┆ u32       │
+╞════════════╪════════════╪═══════════╪═════════════════╪═══════════════╪═══════════╡
+│ 602        ┆ 182        ┆ 420       ┆ 218             ┆ 565           ┆ 567       │
+└────────────┴────────────┴───────────┴─────────────────┴───────────────┴───────────┘
+drops by reason now: {'event_not_in_quote': 182, 'no_quote': 1, 'quote_not_on_page': 3}
+drops by reason in Part A: {'event_not_in_quote': 602, 'no_quote': 1, 'quote_not_on_page': 3}
+new rows (2):
+shape: (2, 5)
+┌──────────────┬─────────────────────────────────────────┬─────────────┬───────────────────┬──────────────┐
+│ medicineName ┆ adverseEvent                            ┆ attribution ┆ frequencyCategory ┆ quoteWidened │
+│ ---          ┆ ---                                     ┆ ---         ┆ ---               ┆ ---          │
+│ str          ┆ str                                     ┆ str         ┆ str               ┆ bool         │
+╞══════════════╪═════════════════════════════════════════╪═════════════╪═══════════════════╪══════════════╡
+│ Ibrance      ┆ Anaemia (laboratory)                    ┆ product     ┆ very common       ┆ true         │
+│ Ibrance      ┆ Blood creatinine increased (laboratory) ┆ product     ┆ very common       ┆ true         │
+└──────────────┴─────────────────────────────────────────┴─────────────┴───────────────────┴──────────────┘
+rules-only rows without a row here (0):
+widened quotes matched to a Part A drop: 35; holding the model quote as one run of text: 22, only word for word: 13
+10 widened quotes:
+- Kalydeco p44 "Transaminase elevations"
+    model quote: the incidence of maximum transaminase (ALT or AST) > 8, > 5 or > 3 × ULN was 3.7%, 3.7% and 8.3% in ivacaftor-treated patients and 1.0%, 1.9% and 8.7% in placebo-treated patients
+    widened:     Description of selected adverse reactions Transaminase elevations During the 48-week placebo-controlled studies 770-102 and 770-103 in patients aged 6 years and older, the incidence of maximum transaminase (ALT or AST) > 8, > 5 or > 3 × ULN was 3.7%, 3.7% and 8.3% in ivacaftor-treated patients and 1.0%, 1.9% and 8.7% in placebo-treated patients, respectively.
+- Keytruda p22 "Immune-mediated colitis"
+    model quote: 6 (0.1%) patients, respectively
+    widened:     In patients with CRC treated with pembrolizumab as monotherapy (n=153), the incidence of colitis was 6.5% (all Grades) with 2.0% Grade 3 and 1.3% Grade 4.
+- Keytruda p22 "Pneumonitis"
+    model quote: 10 (0.3%)
+    widened:     In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.
+- Keytruda p22 "Nephritis"
+    model quote: 19 (0.2%)
+    widened:     Immune-mediated nephritis Nephritis occurred in 37 (0.5%) patients, including Grade 2, 3 or 4 cases in 11 (0.1%), 19 (0.2%) and 2 (< 0.1%) patients, respectively, receiving pembrolizumab as monotherapy.
+- Keytruda p180 "adverse reactions"
+    model quote: in patients with EC were 59% for pembrolizumab combination therapy and 46% for chemotherapy alone
+    widened:     Incidences of Grades 3-5 adverse reactions in patients with NSCLC were 69% for pembrolizumab combination therapy and 61% for chemotherapy alone, in patients with HNSCC were 80% for pembrolizumab combination therapy (chemotherapy or RT with or without chemotherapy), and 79%
+- Keytruda p186 "Colitis"
+    model quote: including Grade 2, 3 or 4 cases in 49 (0.6%), 82 (1.1%) and 6 (0.1%) patients
+    widened:     In patients with CRC treated with pembrolizumab as monotherapy (n=153), the incidence of colitis was 6.5% (all Grades) with 2.0% Grade 3 and 1.3% Grade 4.
+- Keytruda p22 "Colitis"
+    model quote: 2.0% Grade 3 and 1.3% Grade 4
+    widened:     Immune-mediated colitis Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), 82 (1.1%) and 6 (0.1%) patients, respectively, receiving pembrolizumab.
+- Afstyla p7 "FVIII inhibition"
+    model quote: very common (PUPs)*
+    widened:     MedDRA Adverse reaction Frequency System Organ Class uncommon (PTPs)* Blood and lymphatic FVIII inhibition very common system disorders (PUPs)* Immune system disorders Hypersensitivity common Nervous system disorders Dizziness common Paraesthesia common Skin and subcutaneous Rash common tissue disorders Erythema uncommon Pruritus uncommon General disorders and Pyrexia common administration site Injection site pain uncommon conditions Chills uncommon Feeling hot uncommon *Frequency is based on studies with all FVIII products which included patients with severe haemophilia A.
+- Kaftrio p13 "Increased creatine phosphokinase"
+    model quote: In study 445-102, the incidence of maximum creatine phosphokinase >5 × the ULN was 10.4% in IVA/TEZ/ELX- and 5.0% in placebo-treated patients.
+    widened:     Increased creatine phosphokinase In study 445-102, the incidence of maximum creatine phosphokinase >5 × the ULN was 10.4% in IVA/TEZ/ELX- and 5.0% in placebo-treated patients.
+- Kaftrio p14 "Rash"
+    model quote: 4 (9.8%) females and 11 (32.4%) males
+    widened:     Rash While studies in patients above 12 years of age showed an incidence rate of 10.9% (study 445-102), patients between 6 and 11 years of age had an incidence rate of 24.2% (study 445-106).
