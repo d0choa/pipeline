@@ -55,8 +55,41 @@ image, so plan C asks the model for it.
    - **`source` is carried over the same way.** 53% of table contexts (103,590) have `unspecified`. A caption, heading
      or introducing sentence that says post-marketing or clinical trial applies to every row of that table on every
      page.
-   - `table_caption` covers the caption, or else the sentence or heading that introduces the table. Code carries both
-     the treatment and the source along `table_number`, for pages where the model did not.
+   - `table_caption` covers the caption, or else the sentence or heading that introduces the table.
+   - **The regimen comes from anywhere the label states it (David, 2026-12-17), not only the caption.** A sentence often
+     scopes what follows far from the table:
+     - the 4.8 opening ("The safety profile is based on pooled data from 2,500 patients receiving monotherapy");
+     - a subsection heading ("Monotherapy", "Combination with ipilimumab");
+     - a paragraph before or after a table;
+     - a footnote;
+     - a sentence in the row's own prose.
+
+     The page being read may not show it, so:
+     - **Scope statements as their own list.** `SideEffectExtraction` gets `scope_statements: list[{text, treatment,
+       source, applies_to}]`. There is one entry for each sentence, heading or caption on the page that says which
+       treatment or which source the content after it, or a named table, comes from. `applies_to` is a table number,
+       `following text` (until the next heading of the same level) or `section`.
+     - **Code carries them in page order.** A scope applies to the contexts it covers on this page and on the next
+       pages, until a statement at the same level replaces it. Each scope is typed with the regimen typing once.
+     - **Label-level defaults** fill what is still unstated:
+       - the main-regimen read from the 4.8 opening and the tables (`studiedWith`, Part A);
+       - section 4.1's indication (Part B): "as monotherapy" or "in combination with".
+
+       They fill but never override a stated regimen.
+     - **Precedence**, nearest first:
+       1. the context's own text;
+       2. its row's footnote;
+       3. its column header;
+       4. its table's caption or introducing sentence;
+       5. a subsection heading or a following-text scope;
+       6. a section scope (the 4.8 opening);
+       7. the main-regimen read;
+       8. section 4.1.
+
+       The same order applies to `source`.
+     - **Provenance.** Every context records where its treatment and source came from (`treatmentFrom`, `sourceFrom`:
+       row, footnote, column, caption, heading, section, main regimen, 4.1). Each headline is then traceable to the
+       sentence that scoped it, and the readers can check the chain.
    - **Conditions written into the term** move to the fields that exist for them; there is no new field.
      - A patient group goes in `patient_population`: Wegovy "Hypoglycaemia in patients with type 2 diabetes".
      - A co-medication goes in `treatment_description`: Rybelsus "Hypoglycaemia when used with insulin or
@@ -122,7 +155,9 @@ reading.
   - `table_number` on at least 95% of table contexts, and a caption or introducing sentence on at least 90% of
     numbered tables;
   - table contexts with an unstated treatment fall from 83%, and with an unspecified source from 53%;
-  - the six example labels read right by a reader.
+  - the six example labels read right by a reader;
+  - on the reader labels, at least 95% of contexts whose regimen the label states anywhere in 4.8 (or in 4.1) carry
+    it, with the right `treatmentFrom`.
 - At least 90% of footnote marks resolve.
 - On the 1,700-row set, restricted to sample products, the headline is recovered on at least 80%, with a leak
   sample of at most 2 in 40.
