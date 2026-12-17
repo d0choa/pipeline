@@ -446,3 +446,28 @@ round 1):
 - the Afstyla interleaved table and the Kalydeco page-break sentence stay lost.
 
 The recovered count does not move: Ibrance's drops were already all recovered.
+
+## Task 10: dev image and sample run
+
+- Settings: `side_effects_ema_sample` max_compute 0, max_judge 40; `side_effects_ema` max_compute 0, max_judge 550.
+- Image: `pts@v27.3.0rc10.dev15.se-plan-b.d02d965` (opentargets tag workflow run 50107490662). The first tag,
+  `…3309acd`, failed CI: `uv.lock` still carried dev14 (run 50107113401).
+- Run: `side_effects_sample` with pts tasks only, run id `manual__2026-12-17T17:05:25.571514+00:00`, 26 min; every
+  task succeeded and the VM was deleted.
+- Snapshot: `efc671f659fa-pa6250b82` (`gs://side_effects_staging/ema/2026-12-10/side_effects_sample/`).
+- Counts:
+  - 100 products and 559 units, with 0 to compute and no extraction. 2 max_tokens units were replaced by their
+    stored halves.
+  - 99 indication reads: Defitelio has no 4.1 text. 1 hit max_tokens and passed on retry. 12 read as
+    combination only.
+  - 70 main-regimen reads (3 new) and 634 regimen types (36 new).
+  - 685 widened contexts, giving 10 rows with `quoteWidened`.
+  - 116 variant merges.
+  - 8549 summary rows: 8095 product, 344 combination, 54 class, 44 other_product, 12 component.
+  - 1187 judged, 40 of them new (the cap); 603 left unjudged by max_judge.
+- Cost (batch report): $0.273. Sonnet: 40 requests, $0.269. Haiku: 139 requests, $0.004.
+- Columns:
+  - `products` has `pdfSha256` and `downloadedAt` (no nulls), plus `indicationCombinationOnly`, `indicationRegimen`,
+    `indicationPartners` and `indicationReadError`.
+  - The summary has `quoteWidened`.
+  - The entries (`frequencyByPopulation`) have `study` (17 of 11305 set) and `outvoted` (8 true).
