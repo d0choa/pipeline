@@ -192,3 +192,55 @@ def label_key(text: str | None) -> str:
             words.add(last)
         i += 1
     return ' '.join(sorted(words))
+
+
+_COUNT = re.compile(r'\(\s*n\s*=\s*[\d.,\s]+\)', re.IGNORECASE)
+_STUDY = re.compile(r'(?i)\b(?:study|trial)\s+([A-Z]{0,8}-?\d[\w-]*)')
+_JOINER = re.compile(r'\s*(?:/|\+|,|\band\b)\s*')
+_WORD = re.compile(r'[^\W\d_]+')
+
+
+def population_key(text: str | None) -> str:
+    """:py:func:`label_key` of a population or treatment with its patient count ``(n=…)`` removed."""
+    return label_key(None if text is None else _COUNT.sub(' ', text))
+
+
+def _own_name(text: str, at: int, substances: list[str]) -> tuple[str, int] | None:
+    """The substance named or abbreviated (see :py:func:`abbreviates`) at ``at`` in ``text``, and where it ends."""
+    for substance in sorted(substances, key=len, reverse=True):
+        end = at + len(substance)
+        if text.startswith(substance, at) and not text[end : end + 1].isalnum():
+            return substance, end
+    word = _WORD.match(text, at)
+    own = [s for s in substances if word and abbreviates(word[0], s)]
+    return (own[0], word.end()) if word and len(own) == 1 else None
+
+
+def treatment_key(text: str | None, substances: list[str]) -> str:
+    """:py:func:`population_key` of a treatment without the product's own substances that lead it.
+
+    The leading run of own substance names or abbreviations, joined by ``/``, ``+``, ``,`` or ``and``, is dropped, so
+    "pembrolizumab in combination with axitinib" keys as "In combination with axitinib". A wording made only of them
+    ("IVA/TEZ/ELX-treated patients") keys as the substances it names. An own name later in the wording stays.
+    """
+    if text is None:
+        return ''
+    text = _COUNT.sub(' ', unicodedata.normalize('NFKC', text)).casefold().lstrip()
+    named: set[str] = set()
+    end, at = 0, 0
+    while (name := _own_name(text, at, substances)) is not None:
+        named.add(name[0])
+        end = name[1]
+        joiner = _JOINER.match(text, end)
+        if joiner is None:
+            break
+        at = joiner.end()
+    if not named:
+        return label_key(text)
+    return label_key(text[end:]) or ' '.join(sorted(named))
+
+
+def study_of(quote: str | None) -> str | None:
+    """The study or trial id the quote names ("study 445-102"), upper-cased, else None."""
+    match = _STUDY.search(quote or '')
+    return match[1].upper() if match else None

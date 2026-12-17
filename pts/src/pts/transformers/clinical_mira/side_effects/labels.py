@@ -5,7 +5,13 @@ import re
 import polars as pl
 
 from pts.transformers.clinical_mira.side_effects.regimens import canonical_partners, type_regimen
-from pts.transformers.clinical_mira.side_effects.terms import event_key, label_key, severity_scope
+from pts.transformers.clinical_mira.side_effects.terms import (
+    event_key,
+    population_key,
+    severity_scope,
+    study_of,
+    treatment_key,
+)
 
 ATTRIBUTIONS = ('product', 'component', 'combination', 'other_product', 'class')
 """Attribution values, in the order that breaks ties between pages."""
@@ -126,6 +132,17 @@ def _canonical_partners(substances: dict[str, list[str]]) -> pl.Expr:
 
     return pl.struct('emaProductNumber', 'regimenPartners', 'studiedWithPartners').map_elements(
         canonical, return_dtype=pl.List(pl.String), skip_nulls=False
+    )
+
+
+def _treatment_key(substances: dict[str, list[str]]) -> pl.Expr:
+    """``treatmentDescription``'s :py:func:`treatment_key` against the product's own substances."""
+
+    def key(row: dict) -> str:
+        return treatment_key(row['treatmentDescription'], substances.get(row['emaProductNumber'], []))
+
+    return pl.struct('emaProductNumber', 'treatmentDescription').map_elements(
+        key, return_dtype=pl.String, skip_nulls=False
     )
 
 
@@ -374,10 +391,11 @@ def label_contexts(
     Returns:
         pl.DataFrame: ``contexts`` plus ``regimenType``, ``regimenPartners`` (canonical, see
         :py:func:`canonical_partners`), ``isMainRegimen``, ``severityScope``, ``isSubset``, ``isComparator``,
-        ``attribution``, ``populationKey``, ``treatmentKey``, ``eventKey`` (the merge key of the canonical term, filled
-        over every assertion, see :py:func:`filled_canonical`) and ``isShadowed`` (see :py:func:`_shadowed`: such a
-        context keeps its attribution but stays out of the summary); compound table terms re-tagged (see
-        :py:func:`_compound_roles`).
+        ``attribution``, ``populationKey`` (see :py:func:`population_key`), ``treatmentKey`` (see
+        :py:func:`treatment_key`: without the product's own leading substances), ``study`` (the study the quote names,
+        see :py:func:`study_of`), ``eventKey`` (the merge key of the canonical term, filled over every assertion, see
+        :py:func:`filled_canonical`) and ``isShadowed`` (see :py:func:`_shadowed`: such a context keeps its attribution
+        but stays out of the summary); compound table terms re-tagged (see :py:func:`_compound_roles`).
     """
     substances = _substances(products)
     reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
@@ -391,10 +409,11 @@ def label_contexts(
             severityScope=pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False),
             isSubset=subset(),
             isComparator=comparator() | (pl.col('regimenType') == 'comparator'),
-            populationKey=pl.col('patientPopulation').map_elements(label_key, return_dtype=pl.String, skip_nulls=False),
-            treatmentKey=pl.col('treatmentDescription').map_elements(
-                label_key, return_dtype=pl.String, skip_nulls=False
+            populationKey=pl.col('patientPopulation').map_elements(
+                population_key, return_dtype=pl.String, skip_nulls=False
             ),
+            treatmentKey=_treatment_key(substances),
+            study=pl.col('evidenceQuote').map_elements(study_of, return_dtype=pl.String, skip_nulls=True),
         )
         .drop('hasDrugAloneData', 'studiedWithPartners')
         .with_columns(attribution=_attribution(substances))

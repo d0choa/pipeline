@@ -371,6 +371,8 @@ _POPULATION_ENTRY = pl.Struct({
     'severityScope': pl.String,
     'attribution': pl.String,
     'isSubset': pl.Boolean,
+    'study': pl.String,
+    'outvoted': pl.Boolean,
 })
 _ROW_ATTRIBUTION_ORDER = {attribution: rank for rank, attribution in enumerate(ATTRIBUTIONS)}
 
@@ -415,25 +417,35 @@ def _dose_key() -> pl.Expr:
 
 
 def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
-    """One list of frequency entries per product and event: one per population, regimen, severity, attribution, dose.
+    """One list of rate entries per product and event: one per population, study, regimen, severity, attribution, dose.
 
     Every context :py:func:`_voted_pages` keeps but a comparator arm's counts, whatever its attribution, severity or
     page vote (a shadowed context gives none); a subset of patients (``isSubset``) and the contexts that lose their
-    page's vote (``won``) are entries of their own. Labels that differ only in wording share an entry (see
-    :py:func:`label_key` and :py:func:`_regimen_key`), labelled as its most agreed context. The entry with neither
+    page's vote (``outvoted``) are entries of their own, and so are rates of different studies (``study``, the one the
+    quote names). Labels that differ only in wording share an entry (see :py:func:`population_key`,
+    :py:func:`treatment_key` and :py:func:`_regimen_key`), labelled as its most agreed context. The entry with neither
     population nor treatment folds into a labelled one with the same band, percentage, severity, attribution and dose.
+    An ``unstated`` entry folds into an ``alone`` one with the same population and study as well (Kaftrio rash in
+    females, 16.3%, read with and without "IVA/TEZ/ELX-treated patients"). A folded entry lends its agreement when
+    larger.
 
     An all-grades entry's band is its stated word, else the band of its percentage. A severity-restricted entry's band
     is the band of its own percentage only (Ibrance "very common 0.1% (grade 4)" is uncommon), null for 0%; without a
     percentage the entry is dropped.
     """
-    scope = ['severityScope', 'attribution', 'isSubset', 'won', 'doseKey']
-    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'regimenKey', *scope]
+    scope = ['severityScope', 'attribution', 'isSubset', 'outvoted', 'doseKey']
+    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'study', 'regimenKey', *scope]
     value = ['emaProductNumber', 'eventKey', *scope, 'frequencyCategory', 'frequencyPercent']
+    same_population = [*value, 'populationKey', 'study']
     contexts = (
         kept
         .filter(~pl.col('isComparator'))
-        .with_columns(regimenKey=_regimen_key(), doseKey=_dose_key(), derivedRank=_percent_rank(pl.col('belowPercent')))
+        .with_columns(
+            regimenKey=_regimen_key(),
+            doseKey=_dose_key(),
+            derivedRank=_percent_rank(pl.col('belowPercent')),
+            outvoted=~pl.col('won').fill_null(value=False),
+        )
         .sort(
             ['agreement', 'patientPopulation', 'treatmentDescription'],
             descending=[True, False, False],
@@ -443,6 +455,8 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     )
     unlabelled = pl.col('patientPopulation').is_null() & pl.col('treatmentDescription').is_null()
     scoped = (pl.col('severityScope') != 'all').fill_null(value=False)
+    unstated = (pl.col('regimenType') == 'unstated').fill_null(value=False)
+    alone = (pl.col('regimenType') == 'alone').fill_null(value=False)
     return (
         contexts
         .group_by(keys, maintain_order=True)
@@ -474,6 +488,14 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
         .filter(~pl.col('folded'))
         .with_columns(
             agreement=pl.when(unlabelled).then('agreement').otherwise(pl.max_horizontal('agreement', 'bareAgreement'))
+        )
+        .with_columns(
+            folded=unstated & alone.any().over(same_population),
+            unstatedAgreement=pl.col('agreement').filter(unstated).max().over(same_population),
+        )
+        .filter(~pl.col('folded'))
+        .with_columns(
+            agreement=pl.when(alone).then(pl.max_horizontal('agreement', 'unstatedAgreement')).otherwise('agreement')
         )
         .sort(
             ['agreement', 'rank', 'patientPopulation', 'treatmentDescription'],

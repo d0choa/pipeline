@@ -1441,3 +1441,178 @@ def test_row_without_entries_keeps_its_attribution():
 
 def rows_by_event(rows: pl.DataFrame) -> dict[str, dict]:
     return {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+
+
+KALYDECO_IVA_TEZ_ELX = 'ivacaftor/tezacaftor/elexacaftor in combination with ivacaftor'
+KALYDECO_TYPES = {
+    'ivacaftor': ('alone', []),
+    'patients who received ivacaftor': ('alone', []),
+    KALYDECO_IVA_TEZ_ELX: ('combination', ['tezacaftor', 'elexacaftor']),
+}
+STUDY_445_111 = (
+    'During study 445-111 in patients aged 2 to less than 6 years, 15 (20.0%) subjects had at least 1 rash event, '
+    '4 (9.8%) females and 11 (32.4%) males.'
+)
+
+
+def _rash_entries(contexts: list[dict], *, inn: str = 'ivacaftor', **kw) -> list[dict]:
+    rows = summary(contexts, inn=inn, read=kw.pop('read', regimens(alone=True, partners=[])), **kw)
+    return rows_by_event(rows)['Rash']['frequencyByPopulation']
+
+
+def test_kalydeco_males_two_studies_stay_apart():
+    contexts = [
+        ctx('17', 'Rash', smpcId='P1#1', frequencyPercent=32.4, patientPopulation='males', evidenceQuote=STUDY_445_111),
+        ctx(
+            '15',
+            'Rash',
+            smpcId='P1#1',
+            frequencyPercent=5.8,
+            patientPopulation='males',
+            evidenceQuote='The incidence of rash events by patient sex was 5.8% in males (study 445-102)',
+        ),
+    ]
+    entries = _rash_entries(contexts, types=KALYDECO_TYPES)
+    assert sorted((e['frequencyPercent'], e['study']) for e in entries) == [(5.8, '445-102'), (32.4, '445-111')]
+
+
+KAFTRIO = 'ivacaftor;tezacaftor;elexacaftor'
+KAFTRIO_TREATED = 'IVA/TEZ/ELX-treated patients'
+KAFTRIO_FEMALES = (
+    'The incidence of rash events by patient sex was 5.8% in males and 16.3% in females in IVA/TEZ/ELX-treated'
+)
+
+
+def _kaftrio_rash(unstated_percent: float) -> list[dict]:
+    """Kaftrio p13: rash events in females, read once with its treatment and once without."""
+    common = {'smpcId': 'P1#1', 'termCanonical': 'Rash', 'patientPopulation': 'females'}
+    return [
+        ctx(
+            '13',
+            'Rash events',
+            frequencyPercent=16.3,
+            treatmentDescription=KAFTRIO_TREATED,
+            agreement=0.67,
+            evidenceQuote=KAFTRIO_FEMALES,
+            **common,
+        ),
+        ctx('13', 'Rash', frequencyPercent=unstated_percent, agreement=0.33, evidenceQuote=KAFTRIO_FEMALES, **common),
+    ]
+
+
+def _kaftrio_entries(contexts: list[dict]) -> list[dict]:
+    return _rash_entries(
+        contexts,
+        inn=KAFTRIO,
+        read=regimens(alone=False, partners=['ivacaftor']),
+        types={KAFTRIO_TREATED: ('alone', [])},
+    )
+
+
+def test_unstated_entry_folds_into_alone_same_rate():
+    entries = _kaftrio_entries(_kaftrio_rash(16.3))
+    assert [(e['frequencyPercent'], e['regimenType'], e['treatmentDescription'], e['agreement']) for e in entries] == [
+        (16.3, 'alone', KAFTRIO_TREATED, 0.67)
+    ]
+
+
+def test_unstated_entry_with_other_rate_kept():
+    entries = _kaftrio_entries(_kaftrio_rash(13.6))
+    assert sorted((e['frequencyPercent'], e['regimenType']) for e in entries) == [
+        (13.6, 'unstated'),
+        (16.3, 'alone'),
+    ]
+
+
+def test_outvoted_entry_flagged():
+    contexts = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=1.0, page=1),
+        ctx('2', 'Hyperthermia', frequencyWord='very common', agreement=0.33, page=2),
+        ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67, page=2),
+    ])
+    entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
+    assert [(e['frequencyCategory'], e['attribution'], e['outvoted']) for e in entries] == [
+        ('common', 'product', False),
+        ('rare', 'class', False),
+        ('very common', 'product', True),
+    ]
+
+
+def _kalydeco_rash() -> list[dict]:
+    """Kalydeco rash on pages 13-17: the drug alone read with and without its treatment, and the combination."""
+    rash = {'smpcId': 'P1#1', 'termCanonical': 'Rash'}
+    young, older = 'patients aged 2 to less than 6 years', 'patients aged 6 years and older'
+    return [
+        ctx('13', 'Rash', frequencyPercent=11.8, patientPopulation=young, evidenceQuote='rash (11.8%)', **rash),
+        ctx(
+            '13',
+            'Rash',
+            frequencyPercent=11.8,
+            patientPopulation=young,
+            treatmentDescription='ivacaftor',
+            agreement=0.67,
+            evidenceQuote='rash (11.8%)',
+            **rash,
+        ),
+        ctx('13', 'Rash', frequencyPercent=12.8, patientPopulation=older, evidenceQuote='rash (12.8%)', **rash),
+        ctx(
+            '13',
+            'Rash',
+            frequencyPercent=12.8,
+            patientPopulation=older,
+            treatmentDescription='patients who received ivacaftor',
+            agreement=0.33,
+            evidenceQuote='rash (12.8%)',
+            **rash,
+        ),
+        ctx(
+            '14',
+            'Rash',
+            frequencyWord='very common',
+            tableLocation='Table 4, Skin and subcutaneous tissue disorders',
+            evidenceQuote='Rash very common',
+            **rash,
+        ),
+        ctx(
+            '15',
+            'Rash events',
+            frequencyPercent=5.8,
+            patientPopulation='males',
+            treatmentDescription='ivacaftor/tezacaftor/elexacaftor-treated patients',
+            agreement=0.67,
+            evidenceQuote='The incidence of rash events by patient sex was 5.8% in males and 16.3% in females',
+            **rash,
+        ),
+        ctx(
+            '17',
+            'rash',
+            frequencyPercent=32.4,
+            patientPopulation='males aged 2 to less than 6 years',
+            treatmentDescription=KALYDECO_IVA_TEZ_ELX,
+            agreement=0.67,
+            evidenceQuote=STUDY_445_111,
+            **rash,
+        ),
+        ctx(
+            '17',
+            'rash',
+            frequencyPercent=32.4,
+            patientPopulation='males aged 2 to less than 6 years',
+            agreement=0.33,
+            evidenceQuote='15 (20.0%) subjects had at least 1 rash event, 4 (9.8%) females and 11 (32.4%) males.',
+            **rash,
+        ),
+    ]
+
+
+def test_merging_loses_no_rate():
+    entries = _rash_entries(_kalydeco_rash(), types=KALYDECO_TYPES)
+    rates = {(e['frequencyPercent'], e['frequencyCategory'], e['severityScope']) for e in entries}
+    assert rates == {
+        (11.8, 'very common', 'all'),
+        (12.8, 'very common', 'all'),
+        (None, 'very common', 'all'),
+        (5.8, 'common', 'all'),
+        (32.4, 'very common', 'all'),
+    }
+    assert len(entries) < 8  # Part A gave one entry per context
