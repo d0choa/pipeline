@@ -161,9 +161,17 @@ def _sentences(text: str) -> list[str]:
 
 
 def _holds(quote: str, candidate: str) -> bool:
-    """Whether the candidate contains the quote's normalised words as one contiguous run, in order."""
-    quote_words = re.findall(r'\w+', normalise(quote))
-    words = re.findall(r'\w+', normalise(candidate))
+    """Whether the candidate contains the quote as one contiguous run.
+
+    A run of the normalised words, in order, or of the text with hyphens and whitespace dropped (PDF text that fuses
+    words, Ibrance "in1.7% ofpatients").
+    """
+    norm_quote, norm_candidate = normalise(quote), normalise(candidate)
+    squashed = _squash(norm_quote)
+    if squashed and squashed in _squash(norm_candidate):
+        return True
+    quote_words = re.findall(r'\w+', norm_quote)
+    words = re.findall(r'\w+', norm_candidate)
     size = len(quote_words)
     return bool(quote_words) and any(words[i : i + size] == quote_words for i in range(len(words) - size + 1))
 

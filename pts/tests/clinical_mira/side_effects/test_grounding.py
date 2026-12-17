@@ -369,3 +369,18 @@ def test_widen_keytruda_respectively_counts_only_to_their_sentence():
     assert found is not None
     assert found[0].startswith('In patients with NSCLC, pneumonitis occurred in 230 (6.1%)')
     assert 'cHL' not in found[0]
+
+
+IBRANCE_FEBRILE = (
+    'Febrile neutropenia has been reported in 0.9% of patients receiving IBRANCEin combination with fulvestrant and '
+    'in1.7% ofpatients receiving palbociclib in combination with letrozole.'
+)
+
+
+def test_widen_holds_a_quote_whose_page_text_fuses_words():
+    """Ibrance: the PDF text fuses "in1.7% ofpatients"; the quote still holds as one run of squashed text."""
+    quote = 'in 1.7% of patients receiving palbociclib in combination with letrozole'
+    assert widen_quote('Febrile neutropenia', quote, f'Neutropenia was common. {IBRANCE_FEBRILE}') == (
+        IBRANCE_FEBRILE,
+        False,
+    )
