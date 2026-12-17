@@ -16,7 +16,7 @@ import io
 import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -41,7 +41,13 @@ from pts.transformers.clinical_mira.side_effects.labels import active_substances
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
-from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units, pdf_indication
+from pts.transformers.clinical_mira.side_effects.units import (
+    Unit,
+    build_units,
+    half_key,
+    half_units,
+    pdf_indication,
+)
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
@@ -209,17 +215,39 @@ def _with_pdf_versions(summary: pl.DataFrame, versions: pl.DataFrame) -> pl.Data
     )
 
 
+def _records(store_uri: str, revision: str, config: Config) -> pl.DataFrame:
+    """The extraction records at ``revision``."""
+    records = read_records(f'{store_uri.rstrip("/")}/{EXTRACT_MODEL}', config, pl.String())
+    return records.filter(pl.col('model_revision') == revision)
+
+
 def _missing(texts: set[str], store_uri: str, revision: str, config: Config) -> int:
     """The record ``texts`` without an ``ok`` record at ``revision``."""
-    records = read_records(f'{store_uri.rstrip("/")}/{EXTRACT_MODEL}', config, pl.String())
-    done = set(records.filter((pl.col('status') == 'ok') & (pl.col('model_revision') == revision))['text'].to_list())
-    return len(texts - done)
+    records = _records(store_uri, revision, config)
+    return len(texts - set(records.filter(pl.col('status') == 'ok')['text'].to_list()))
 
 
 def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
-    """The first-attempt unit extractions without an ``ok`` record at ``revision``."""
-    texts = {record_text(unit, run) for unit in units for run in range(1, runs + 1)}
-    return _missing(texts, store_uri, revision, config)
+    """The first-attempt unit extractions without an ``ok`` record at ``revision``.
+
+    A unit-run that stopped at ``max_tokens`` counts as done when both its half-page extractions have ``ok`` records:
+    those replace it (see :py:func:`_retry_capped`).
+    """
+    records = _records(store_uri, revision, config)
+    ok = set(records.filter(pl.col('status') == 'ok')['text'].to_list())
+    capped = set(records.filter((pl.col('status') == 'failed') & (pl.col('error') == 'max_tokens'))['text'].to_list())
+
+    def halved(unit: Unit, run: int) -> bool:
+        halves = (record_text(replace(unit, unit_key=half_key(unit.unit_key, n)), run, 3) for n in (1, 2))
+        return record_text(unit, run) in capped and all(text in ok for text in halves)
+
+    pending = {
+        (unit.unit_key, run)
+        for unit in units
+        for run in range(1, runs + 1)
+        if record_text(unit, run) not in ok and not halved(unit, run)
+    }
+    return len(pending)
 
 
 def _retry_flagged(

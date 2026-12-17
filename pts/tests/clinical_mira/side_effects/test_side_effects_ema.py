@@ -543,6 +543,43 @@ def test_capped_unit_run_retried_as_halves(tmp_path: Path) -> None:
     assert metadata['counts']['halved'] == 1
 
 
+def _revision(settings: SideEffectsEmaSettings) -> str:
+    metadata = SIDE_EFFECTS_EMA.metadata(
+        settings.params(), settings.max_products, settings.extract_effort, settings.extract_prompt
+    )
+    return metadata['model_revisions'][SIDE_EFFECTS_EMA.model]
+
+
+def test_capped_unit_with_stored_halves_is_not_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rerun with no client and no workspace: the capped unit-run's halves are stored, so nothing is to compute."""
+    unit, (first, second) = _capped_page()
+    by_text = {
+        extract.record_text(first, 1, 3): _event('headache', 'headache'),
+        extract.record_text(second, 1, 3): _event('vomiting', 'vomiting (3.8% vs 0.2%)'),
+    }
+    _stage_capped(tmp_path, FakeBatches(capped={extract.record_text(unit, 1)}, by_text=by_text))
+    shutil.rmtree(tmp_path / 'side_effects')
+    monkeypatch.delenv('SE_TEST_WORKSPACE', raising=False)
+    settings = _settings(tmp_path, max_compute=0, workspace_id_env='SE_TEST_WORKSPACE')
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    revision = _revision(settings)
+
+    assert module._pending(units, settings.runs, settings.store_uri, revision, _config(tmp_path)) == 0
+    stats = stage_side_effects(
+        _source(tmp_path, [ROWS[1]]), str(tmp_path / 'side_effects'), settings, _config(tmp_path), client=None
+    )
+    assert stats['halved'] == 1
+
+
+def test_capped_unit_without_stored_halves_is_pending(tmp_path: Path) -> None:
+    unit, (first, _) = _capped_page()
+    _stage_capped(tmp_path, FakeBatches(capped={extract.record_text(unit, 1), extract.record_text(first, 1, 3)}))
+    settings = _settings(tmp_path)
+    revision = _revision(settings)
+
+    assert module._pending([unit], settings.runs, settings.store_uri, revision, _config(tmp_path)) == 1
+
+
 def test_half_retry_still_capped_stays_failed(tmp_path: Path) -> None:
     unit, (first, _) = _capped_page()
     batches = FakeBatches(capped={extract.record_text(unit, 1), extract.record_text(first, 1, 3)})

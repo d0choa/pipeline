@@ -443,6 +443,11 @@ def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
     return units
 
 
+def half_key(unit_key: str, n: int) -> str:
+    """The unit key of half ``n`` (1 or 2) of the unit ``unit_key``."""
+    return f'{unit_key}|half={n}'
+
+
 def half_units(unit: Unit) -> tuple[Unit, Unit]:
     """The unit's page cut at its vertical midpoint into two units, each reaching ``HALF_OVERLAP`` past the cut.
 
@@ -463,7 +468,7 @@ def half_units(unit: Unit) -> tuple[Unit, Unit]:
             halves.append(
                 replace(
                     unit,
-                    unit_key=f'{unit.unit_key}|half={n}',
+                    unit_key=half_key(unit.unit_key, n),
                     pdf=_cropped_pdf(source, pages),
                 )
             )
