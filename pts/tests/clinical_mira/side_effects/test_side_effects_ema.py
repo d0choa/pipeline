@@ -1,3 +1,4 @@
+import hashlib
 import itertools
 import json
 import shutil
@@ -782,6 +783,19 @@ def test_rerun_pays_nothing(tmp_path: Path) -> None:
 
 def test_logic_version_is_8() -> None:
     assert SIDE_EFFECTS_EMA.logic_version == 8
+
+
+def test_regimen_and_judge_prompts_are_pinned() -> None:
+    prompts = Path(module.__file__).parent / 'side_effects' / 'prompts'
+    digests = {
+        name: hashlib.sha256((prompts / name).read_bytes()).hexdigest()
+        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt')
+    }
+    assert digests == {
+        'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
+        'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
+        'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
+    }, 'a prompt edit needs a logic_version bump (and new digests here)'
 
 
 def test_unset_workspace_aborts_when_regimen_records_are_missing(
