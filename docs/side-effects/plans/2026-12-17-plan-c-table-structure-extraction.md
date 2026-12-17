@@ -17,7 +17,7 @@ Where a B name has changed by the time this plan runs, follow the code and note 
 **Goal:** Have the extraction keep each table's structure. That is:
 - table number, caption, column header, row footnote marks and the term as written;
 - a list of the page's footnotes;
-- the treatment and source of the table, carried to every row.
+- the treatment and source of every row, wherever the label states them, with where each came from.
 
 The summary then uses them. The plan also widens the EMA intake. It runs a 130-product sample, checks the sample
 gates, and asks David for the full run. **This plan's scope ends at that request.** Stage 5 (the full run) starts
@@ -32,11 +32,16 @@ only with David's approval (D21).
   is split again into quarters.
 - **Structure (pts):** a new module, `side_effects/structure.py`, holds the deterministic parts:
   - the footnote join across pages;
-  - carrying treatment and source along `(smpcId, tableNumber)`;
   - the join of cells cut at a page break;
   - what a footnote says about where a row was seen.
+- **Scopes (pts):** a second new module, `side_effects/scopes.py`, holds label-wide regimen and source.
+  - The model lists each page's scope statements.
+  - Code carries them in page order until a statement at the same level replaces them.
+  - Label-level defaults fill what is left: the main-regimen read and section 4.1.
+  - Each context gets its treatment and source by an 8-level precedence, nearest first. `treatmentFrom` and
+    `sourceFrom` record where each came from.
 - **Summary (pts):**
-  - Regimens are typed with the precedence footnote, then column, then caption, then treatment.
+  - The regimen comes from the precedence's winning text, typed with the existing regimen typing.
   - The headline counts every context that is not combination (Ines), with a safety net per table. This replaces
     D46's block rule.
 - **Run:** one pis run on a new staging version, one sample DAG run, then gates and readers. The full run waits for
@@ -45,8 +50,9 @@ only with David's approval (D21).
 **Tech Stack:** as plan B (Python 3.13, polars, pdfplumber, pypdfium2, Otter, Airflow 3, `anthropic[google-cloud]`,
 `requests` in pis).
 
-**Spec:** `docs/side-effects/design/2026-12-17-part-c-table-structure-extraction-design.md`, as of commit `b849445b`
-(Ines's treatment and source carry-over and headline rule). David's approval of the design is pending together with
+**Spec:** `docs/side-effects/design/2026-12-17-part-c-table-structure-extraction-design.md`, as of commit `6eed91a0`.
+That commit scopes regimen and source from anywhere in the label; it follows `b849445b`, which added Ines's carry-over
+and headline rule. David's approval of the design is pending together with
 this plan. Also read decisions D15–D48 in `docs/side-effects/decision-log.md` (D36 half pages, D44 joined terms, D45
 withdrawn medicines, D46 blocks), the backlog's "Next extraction plan" section, and plan 2e Task 1 (half pages) and
 plan 2d Task 4 (a prompt bump) for the pattern.
@@ -63,7 +69,9 @@ plan 2d Task 4 (a prompt bump) for the pattern.
 - **Budget: $15 of Claude for the sample stage.**
   - The sample extraction is about $8–10, with the judge.
   - The Tecentriq recall check is about $1.50.
-  - Typing the new caption, column and footnote texts is under $0.50.
+  - Typing the new caption, column, footnote and scope texts is under $0.50.
+  - Re-reading section 4.1 with the new `monotherapy_only` field (Task 6) is under $0.20 on the sample. On the full
+    run it is under $1, inside the full run's request.
   - Stop and ask David if the first sample run passes $10, or before anything that would take the plan past $15.
   - Readers run as Claude Code subagents in herdr and are not part of this budget.
 - **Full run: about $70–80, only with David's written approval** (D21), asked with the sample's figures (Task 12).
@@ -75,7 +83,7 @@ plan 2d Task 4 (a prompt bump) for the pattern.
   - The compute change bumps `logic_version` 9 → 10 once, in Task 9: `staged_outputs.SIDE_EFFECTS_EMA`,
     `test_staged_outputs.py` and `test_logic_version_is_*`.
   - `EXTRACT_PROMPT` becomes `extract_v8`. `test_regimen_and_judge_prompts_are_pinned` gains the digest of
-    `extract_v8.txt`.
+    `extract_v8.txt` and the new digest of `indication.txt` (Task 6).
   - The v7 revision stays `efc671f659fab89beef1c6b47bbdfc42a27d193a89f25ab298ad9dd2c02ea5dc`, pinned by a test
     (Task 3).
   - `UNIT_RENDER_VERSION` and `EXTRACT_MAX_TOKENS` (32,000) do not change, so unit keys and judge record texts carry
@@ -85,6 +93,9 @@ plan 2d Task 4 (a prompt bump) for the pattern.
   - Regimen types and severity scopes are unchanged.
   - `source` stays `clinical_trial`, `postmarketing` and `unspecified`.
   - The new `footnoteSays` values are `combination_only`, `component_alone`, `postmarketing` and `not_components`.
+  - `treatmentFrom` and `sourceFrom` are `row`, `footnote`, `column`, `caption`, `heading`, `section`,
+    `main_regimen` and `indication`, or null when nothing states one. `sourceFrom` never takes the last two.
+  - A scope's `applies_to` is a table number, `following text` or `section`.
 - **Never infer from other labels.** A rule reads only the label's own text. A component is never a drug-alone
   context: Akynzeo's "palonosetron alone" stays `component`.
 - **Test data:** wordings from the labels the design names (Capecitabine Accord, Sprycel, Revlimid, Tecentriq,
@@ -112,9 +123,11 @@ plan 2d Task 4 (a prompt bump) for the pattern.
 
 ## Review Focus
 
-1. **A copied-forward PDF keeps the time it was first downloaded.** The copy's blob mtime is the copy time, so
-   `downloadedAt` comes from the manifest and is carried forward (Task 2: `test_copied_pdf_keeps_downloaded_at`;
-   Task 9: `test_downloaded_at_prefers_manifest`).
+1. **A scope stops where the label changes subject, and a default never overrides a stated regimen.** Opdivo's
+   "Monotherapy" heading covers its tables until the "Combination with ipilimumab" heading, not past it. A
+   `studiedWith` or 4.1 default fills only contexts that nothing in 4.8 scopes (Task 6:
+   `test_heading_scope_ends_at_next_heading`, `test_default_never_overrides_stated`). A copied-forward PDF keeps its
+   first download time (Task 2: `test_copied_pdf_keeps_downloaded_at`).
 2. **The v8 schema must not change the v7 revision**, or the stored v7 records and plan B's rebuild stop matching
    (Task 3: `test_v7_revision_unchanged`).
 3. **A footnote mark is joined across pages only by the same, non-null table number.** A context without a table
@@ -245,14 +258,24 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     is overridden to name the drug alone too (design goal 3, with its examples).
   - `SideEffectV8(SideEffect)` with `contexts: list[SideEffectContextV8]`.
   - `Footnote(BaseModel)`: `marker: str`, `text: str`, `table_number: str | None`.
-  - `SideEffectExtractionV8(BaseModel)`: `adverse_events: list[SideEffectV8]`, `footnotes: list[Footnote] = []`.
+  - `ScopeStatement(BaseModel)`:
+    - `text: str`, the sentence, heading or caption as written;
+    - `treatment: str | None`, the treatment it names, as written;
+    - `source: Literal['clinical_trial', 'postmarketing'] | None`;
+    - `applies_to: str`, a table number ("Table 2"), `following text` or `section`.
+  - `SideEffectExtractionV8(BaseModel)`:
+    - `adverse_events: list[SideEffectV8]`;
+    - `footnotes: list[Footnote] = []`;
+    - `scope_statements: list[ScopeStatement] = []`.
   - `extraction_schema(prompt: ExtractPrompt) -> type[BaseModel]`: `SideEffectExtractionV8` for `extract_v8`, else
     `SideEffectExtraction`.
 - Produces, in `extract.py`:
   - `side_effects_revision(model, system_prompt, render_version, effort, max_tokens, schema=SideEffectExtraction)`.
   - `extract_units` validates with and digests `extraction_schema(prompt)`.
-  - `merge_parts(outputs: list[str], schema: type[BaseModel]) -> str` replaces `merge_halves`. It concatenates the
-    events and the footnotes, and drops footnotes repeated with the same `(marker, text, table_number)`.
+  - `merge_parts(outputs: list[str], schema: type[BaseModel]) -> str` replaces `merge_halves`.
+    - It concatenates the events, the footnotes and the scope statements, in part order.
+    - It drops a footnote repeated with the same `(marker, text, table_number)`.
+    - It drops a scope statement repeated with the same `(text, applies_to)`.
 - **The prompt.** `extract_v8.txt` is v7 with these changes:
   - v7's continued-table rule also takes the caption and the table number from the context page.
   - v7's joined-term rule adds: record the cell text before splitting in `term_as_written`.
@@ -264,9 +287,17 @@ plan 2d Task 4 (a prompt bump) for the pattern.
        Akynzeo's "palonosetron alone" as a component, not the product alone;
     3. `source` carried the same way;
     4. `table_caption` covers the introducing sentence or heading;
-    5. conditions written into the term move to `patient_population`, `treatment_description` or `dose`, with the
+    5. **scope statements.** List every sentence, heading or caption on the page that says which treatment or source
+       the text after it, or a named table, comes from. That includes:
+       - the 4.8 opening, as `section`;
+       - a subsection heading such as "Monotherapy" or "Combination with ipilimumab", or a paragraph before or after a
+         table, as `following text`;
+       - a caption or introducing sentence, as its table number.
+
+       List them in page order;
+    6. conditions written into the term move to `patient_population`, `treatment_description` or `dose`, with the
        Wegovy and Rybelsus examples. Timing and setting qualifiers stay;
-    6. the four smaller rules.
+    7. the four smaller rules.
   - The wording is left to the builder; the v7 quote rules stay word for word.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -278,8 +309,11 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     and null structure fields.
   - `test_extract_v8_prompt_rules`: the prompt contains `table_number`, `row_marks`, `term_as_written`, `footnotes`,
     `capecitabine monotherapy`, `SPRYCEL used as single-agent therapy`, `palonosetron alone`, `patient_population`,
-    `retinal photocoagulation` and `Grade ≥ 3 of`, and v7's `The evidence_quote must contain the adverse event term`.
+    `retinal photocoagulation`, `Grade ≥ 3 of`, `scope_statements` and `following text`, and v7's
+    `The evidence_quote must contain the adverse event term`.
   - `test_merge_parts_keeps_footnotes_once`.
+  - `test_merge_parts_keeps_scope_order`: half 1's scope statement comes before half 2's, and a statement both halves
+    give (the overlap) appears once.
   - `test_staged_revision_follows_prompt_schema`: `SIDE_EFFECTS_EMA.revisions(..., prompt='extract_v8')` equals
     `side_effects_revision(..., schema=SideEffectExtractionV8)`.
 - [ ] **Step 2: Run them; they fail.**
@@ -369,24 +403,124 @@ plan 2d Task 4 (a prompt bump) for the pattern.
 - [ ] **Step 2: Run them; they fail. Step 3: implement. Step 4: run the side-effects suite; it passes. Commit**
   `pts: side effects structure columns on contexts and the footnote join across pages`.
 
-### Task 6: Carry treatment and source along the table; join cells cut at a page break
+### Task 6: Scope statements carried in page order, and label-level defaults
 
 **Files:**
-- Modify: `side_effects/structure.py`, `side_effects/layers.py` (`_grounded` calls the cut-cell join on the
-  per-run rows, before grounding splits them into contexts and drops)
-- Test: `test_structure.py`, `test_layers.py`
+- Create: `pts/src/pts/transformers/clinical_mira/side_effects/scopes.py`
+- Modify: `side_effects/indications.py`, `side_effects/prompts/indication.txt` and `side_effects/schemas.py`
+  (`Indication` gains `monotherapy_only`)
+- Test: `pts/tests/clinical_mira/side_effects/test_scopes.py`, `test_indications.py`
 
 **Interfaces:**
+- Consumes: `table_key` and the structure columns (Task 5); `ScopeStatement` (Task 3); plan B's `Indication`,
+  `read_indications` and `merge_indications`.
+- Produces, in `scopes.py`:
+  - `LEVELS = ('row', 'footnote', 'column', 'caption', 'heading', 'section', 'main_regimen', 'indication')`, nearest
+    first. This is the design's precedence list, and Task 7 applies it.
+  - `scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> pl.DataFrame`. It gives one row per
+    `(emaProductNumber, smpcId, page, scopeKey, appliesTo)`, where `scopeKey` is the normalised text. Each row has:
+    - `text`;
+    - `treatment` and `source`, each the mode over the runs;
+    - `agreement`;
+    - `level`: `caption` for a table number, `heading` for `following text`, `section` for `section`;
+    - `tableKey`, for a caption;
+    - `position`: the index of the normalised text in the unit's normalised `page_text`, or 0 when it is not found
+      (taken as the top of the page).
+
+    A statement is kept when at least half of the runs give it.
+  - `carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame`.
+    - **Order.** It orders each `smpcId` by `(page, position)`. A context's position is the index of its
+      `evidenceQuote` in its page text, or the end of the page when the quote is not found.
+    - **Section scope.** The latest `section` statement at or before the context.
+    - **Heading scope.** The latest `heading` statement at or before the context, with no `section` statement after it
+      and before the context. A later heading replaces an earlier one, so a heading covers what follows it until the
+      next one.
+    - **Caption scope.** The context's own `tableCaption`, else a `caption` statement with the context's `tableKey` in
+      the same `smpcId`. When there are several, take the latest before the context, else the first after it (a
+      paragraph after a table).
+
+    It adds, for treatment:
+    - `footnoteText`: the first `rowFootnotes.text`;
+    - `columnText`: the `columnHeader`;
+    - `captionText`, `headingText` and `sectionText`, from the scopes' `treatment`, or the caption's own text.
+
+    It adds `captionSource`, `headingSource` and `sectionSource` from the scopes' `source`. For the model's own
+    `tableCaption`, the source is read by `footnote_says`' post-marketing pattern, or by
+    `clinical (?:trial|stud)` for `clinical_trial`.
+  - `label_defaults(products: pl.DataFrame) -> pl.DataFrame`. It gives one row per product, with:
+    - `mainRegimenText`: `studiedWith` when `hasDrugAloneData` is false. It is null otherwise: drug-alone data beside
+      other regimens do not say which rows are which.
+    - `indicationText`: `indicationRegimen` when `indicationCombinationOnly`, "monotherapy" when
+      `indicationMonotherapyOnly`, else null.
+- Produces, beside plan B's indication read:
+  - `Indication.monotherapy_only: bool = False`: every indication is the drug given alone.
+  - `indication.txt` asks for it. The prompt's digest and revision change, so the 4.1 reads are made again (under $1).
+  - `read_indications` adds `indicationMonotherapyOnly`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_scopes_kept_by_run_majority`: a statement given by one run of three is dropped; one given by two is kept.
+  - `test_section_scope_covers_later_pages`: Sprycel's 4.8 opening on page p covers a context on page p+2.
+  - `test_heading_scope_ends_at_next_heading` (Review Focus 1): Opdivo's "Monotherapy" heading covers Table 18. The
+    "Combination with ipilimumab" heading after it takes over for the next table.
+  - `test_section_statement_ends_heading`.
+  - `test_caption_scope_by_table_number_on_continued_page`: Capecitabine Accord's Table 5 caption,
+    "capecitabine monotherapy", reaches Table 5's rows on the next page.
+  - `test_caption_after_table_applies`: a paragraph after a table that names it.
+  - `test_scope_on_another_smpc_not_carried`.
+  - `test_label_defaults`: Ibrance (no drug-alone data) gets `mainRegimenText`, "with letrozole or fulvestrant", from
+    its `studiedWith`. Keytruda (drug-alone data) gets none. A `monotherapy_only` 4.1 gives "monotherapy".
+  - `test_indication_monotherapy_only`: a fake client's answer reaches `indicationMonotherapyOnly`.
+- [ ] **Step 2: Run them; they fail. Step 3: implement. Step 4: run the side-effects suite; it passes. Commit**
+  `pts: side effects scope statements carried in page order, label-level regimen defaults`.
+
+### Task 7: Precedence, provenance, footnote effects, shared rates, cut cells
+
+**Files:**
+- Modify: `side_effects/structure.py` (`footnote_says`, `join_cut_cells`), `side_effects/regimens.py`
+  (`type_regimens` takes a pairs frame, `regimen_candidate`), `side_effects/labels.py` (`_regimens`,
+  `_attribution`, `label_contexts`), `side_effects/layers.py` (`_grounded` calls the cut-cell join on the per-run
+  rows, before grounding splits them into contexts and drops; `_POPULATION_ENTRY`)
+- Test: `test_structure.py`, `test_regimens.py`, `test_labels.py`, `test_layers.py`
+
+**Interfaces:**
+- Consumes: `abbreviates` and `canonical_partners` (plan B), `rowFootnotes` (Task 5), and Task 6's level columns,
+  `LEVELS` and `label_defaults`.
 - Produces:
-  - `carry_table_fields(contexts: pl.DataFrame) -> pl.DataFrame`, run after `resolve_footnotes`. Within
-    `(emaProductNumber, smpcId, tableKey)`, for non-null `tableKey`:
-    - **The table's treatment** is the commonest non-null `treatmentDescription` among its contexts whose
-      `columnHeader` is null, when at least half of those contexts on one page carry it.
-      - It fills the null `treatmentDescription` of contexts with a null `columnHeader`.
-      - `treatmentCarried: bool` marks them.
-    - **The table's source** is the commonest source other than `unspecified`, when at least half of the table's
-      contexts carry it. It fills `unspecified`, and `sourceCarried: bool` marks them.
-    - A context with its own value keeps it.
+  - `regimen_candidate(text: str | None) -> bool` in `regimens.py`. It is false for:
+    - a frequency band word or a `frequency` heading;
+    - a text whose `severity_scope` is not `other`;
+    - `n = …`, numbers or `%` only;
+    - "system organ class", "adverse reaction(s)" or "MedDRA".
+  - `regimen_texts(contexts: pl.DataFrame) -> pl.DataFrame`: the distinct `(emaProductNumber, text)` pairs of every
+    level's text (Task 6) that pass `regimen_candidate`. Each text is typed once. `type_regimens(pairs, products, …)`
+    types them as it types treatments today. Its record text is unchanged, so stored typings carry over.
+  - `component_alone(text: str, substances: list[str]) -> bool`. It is true on a product with more than one substance
+    when the text names some but not all of them (or `abbreviates` one) with `alone`, `monotherapy` or
+    `single-agent`.
+  - `footnote_says(text: str, substances: list[str]) -> str | None`, tried in this order:
+    1. `not_components` for `not (?:\w+ )?with (?:the )?(?:individual|single|mono)\w* components?`;
+    2. `postmarketing` for `post-?marketing|spontaneous(?:ly)? report|since (?:the )?(?:market|authori)`;
+    3. `component_alone` by `component_alone`;
+    4. `combination_only` when the text types to `combination`;
+    5. else None.
+  - **Precedence, in `label_contexts`.**
+    - **Treatment.** Walk `LEVELS` in order, using the context's `treatmentDescription` for `row`. The first level
+      whose text types to something other than `unstated` or undecided wins.
+      - It sets `regimenType`, `regimenPartners`, `scopedTreatment` (the winning text) and `treatmentFrom` (the
+        level).
+      - When no level wins, the context is `unstated` and `treatmentFrom` is null.
+      - A default (`main_regimen`, `indication`) therefore fills only what nothing in 4.8 states.
+    - **Source.** Walk `row` (the context's `source` unless it is `unspecified`), `footnote` (`footnote_says` gives
+      `postmarketing`), `caption`, `heading`, then `section`. This sets `source` and `sourceFrom`. When no level
+      states a source, it stays `unspecified`, with a null `sourceFrom`.
+    - **Entries.** `treatmentKey` and the rate entries use `scopedTreatment`. Entries gain `treatmentFrom`.
+  - **Footnote effects:** `footnoteSays` is the first non-null `footnote_says` over the context's `rowFootnotes`.
+    - `component_alone`, and any winning text `component_alone` accepts, sets attribution `component`.
+    - `combination_only` sets `combination`, unless it is the main regimen.
+    - `not_components` sets `product`, whatever the regimen.
+  - `sharedRate: bool` on contexts is true when `termAsWritten` is set, its `event_key` differs from the event's, and
+    it matches `labels._COMPOUND`. Entries in `frequencyByPopulation` gain `sharedRate`, `termAsWritten` and
+    `footnotes: list[str]`.
   - `join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame`, on per-run rows that carry an
     `eventIndex` (the event's position in its output). A pair joins when all of these hold:
     1. the fragment is the run's last event of table T on page p;
@@ -405,80 +539,38 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     The continuation row is removed.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `test_capecitabine_table5_monotherapy_carried`: rows of Table 5 on a continued page, with null treatment, take
-    "capecitabine monotherapy".
-  - `test_column_contexts_not_filled`: Tecentriq Table 3's column context keeps its own column treatment and is not
-    filled.
-  - `test_source_carried_from_caption_rows`: the post-marketing table's `unspecified` rows become `postmarketing`.
-  - `test_no_carry_without_table_number`.
-  - `test_own_value_kept`.
-  - `test_rybelsus_gastro_oesophageal_joined`: "Gastro-oesophageal" at the end of page p and "reflux disease" at the
-    start of p+1, same table, give one row "Gastro-oesophageal reflux disease" with the band.
-  - `test_kyinsu_naion_joined`: "Non-arteritic anterior ischaemic" with "optic neuropathy".
-  - `test_no_join_across_different_tables`.
-  - `test_no_join_when_joined_term_not_on_pages`.
-- [ ] **Step 2: Run them; they fail. Step 3: implement. Step 4: run the side-effects suite; it passes. Commit**
-  `pts: side effects carry treatment and source along the table, join cells cut at a page break`.
-
-### Task 7: Typing precedence, footnote provenance, shared rates
-
-**Files:**
-- Modify: `side_effects/structure.py` (`footnote_says`), `side_effects/regimens.py` (`type_regimens` takes a pairs
-  frame, `regimen_candidate`), `side_effects/labels.py` (`_regimens`, `_attribution`, `label_contexts`),
-  `side_effects/layers.py` (`_POPULATION_ENTRY`)
-- Test: `test_structure.py`, `test_regimens.py`, `test_labels.py`, `test_layers.py`
-
-**Interfaces:**
-- Consumes: `abbreviates` and `canonical_partners` (plan B), `rowFootnotes` (Task 5).
-- Produces:
-  - `regimen_candidate(text: str | None) -> bool` in `regimens.py`. It is false for:
-    - a frequency band word or a `frequency` heading;
-    - a text whose `severity_scope` is not `other`;
-    - `n = …`, numbers or `%` only;
-    - "system organ class", "adverse reaction(s)" or "MedDRA".
-  - `regimen_texts(contexts: pl.DataFrame) -> pl.DataFrame`: the distinct `(emaProductNumber, text)` pairs from
-    `treatmentDescription`, `columnHeader`, `tableCaption` and each `rowFootnotes.text` that pass
-    `regimen_candidate`. `type_regimens(pairs, products, …)` types them as it types treatments today; its record text
-    is unchanged, so stored typings carry over.
-  - `component_alone(text: str, substances: list[str]) -> bool`. It is true on a product with more than one substance
-    when the text names some but not all of them (or `abbreviates` one) with `alone`, `monotherapy` or
-    `single-agent`.
-  - `footnote_says(text: str, substances: list[str]) -> str | None`, tried in this order:
-    1. `not_components` for `not (?:\w+ )?with (?:the )?(?:individual|single|mono)\w* components?`;
-    2. `postmarketing` for `post-?marketing|spontaneous(?:ly)? report|since (?:the )?(?:market|authori)`;
-    3. `component_alone` by `component_alone`;
-    4. `combination_only` when the text types to `combination`;
-    5. else None.
-  - **In `label_contexts`:**
-    - The regimen comes from the first source whose typing is not `unstated` or undecided: footnote, column,
-      caption, then treatment. `regimenSource` (`footnote`, `column`, `caption`, `treatment` or null) names it.
-    - `footnoteSays` is the first non-null `footnote_says` over the context's `rowFootnotes`.
-    - `postmarketing` sets `source` to `postmarketing`.
-    - `component_alone`, and any regimen text `component_alone` accepts, sets attribution `component`.
-    - `combination_only` sets `combination`, unless it is the main regimen.
-    - `not_components` sets `product`, whatever the regimen.
-  - `sharedRate: bool` on contexts is true when `termAsWritten` is set, its `event_key` differs from the event's, and
-    it matches `labels._COMPOUND`. Entries in `frequencyByPopulation` gain `sharedRate`, `termAsWritten` and
-    `footnotes: list[str]`.
-
-- [ ] **Step 1: Write the failing tests:**
   - `test_regimen_candidate_skips_bands_and_grades`: `Very common`, `Grade 3-4`, `N=909` and `MedDRA System Organ
     Class` are rejected; "Atezolizumab monotherapy" is accepted.
-  - `test_precedence_footnote_over_column_over_caption`.
-  - `test_tecentriq_column_header_types_alone`.
+  - `test_precedence_nearest_first`: a context with a combination column under an "alone" section scope is
+    `combination`, from `column`.
+  - `test_row_text_beats_caption`: Rybelsus "when used with insulin or sulfonylurea" in a drug-alone table gives
+    `combination`, from `row`.
+  - `test_default_never_overrides_stated` (Review Focus 1): an Ibrance context scoped "monotherapy" by its caption keeps
+    `alone`, from `caption`. An unscoped one gets the main regimen, from `main_regimen`.
+  - `test_indication_default_last`.
+  - `test_source_precedence`: a context with an `unspecified` row source under a post-marketing heading gets
+    `postmarketing`, from `heading`. A row stating `clinical_trial` keeps it, from `row`.
+  - `test_tecentriq_column_header_types_alone`: `treatmentFrom` is `column`.
+  - `test_sprycel_section_sentence_types_alone`: "SPRYCEL used as single-agent therapy" gives `alone`, from
+    `caption` (it introduces Table 5).
   - `test_kaftrio_ivacaftor_monotherapy_footnote_is_component`.
   - `test_akynzeo_palonosetron_alone_is_component` (Review Focus 5): a treatment and a caption saying "palonosetron
     alone" on Akynzeo (netupitant; palonosetron) give `component`, and the row has no headline from them.
   - `test_ultibro_footnote_1_not_components`: "observed with Ultibro Breezhaler, but not with the individual
     components" gives glaucoma and pyrexia `product`, with `footnoteSays` `not_components`.
-  - `test_ultibro_footnote_2_postmarketing`.
+  - `test_ultibro_footnote_2_postmarketing`: `sourceFrom` is `footnote`.
   - `test_kalydeco_combination_only_footnote`.
   - `test_shared_rate_from_term_as_written`: nausea and vomiting from "nausea/vomiting" are `sharedRate`; a plain term
     is not.
   - `test_stored_typings_reused`: typing a stored `treatmentDescription` sends no request.
+  - `test_rybelsus_gastro_oesophageal_joined`: "Gastro-oesophageal" at the end of page p and "reflux disease" at the
+    start of p+1, same table, give one row "Gastro-oesophageal reflux disease" with the band.
+  - `test_kyinsu_naion_joined`: "Non-arteritic anterior ischaemic" with "optic neuropathy".
+  - `test_no_join_across_different_tables`.
+  - `test_no_join_when_joined_term_not_on_pages`.
 - [ ] **Step 2: Run them; they fail. Step 3: implement**, with the docstrings of `label_contexts` and
   `_attribution` updated. **Step 4: run the side-effects suite; it passes. Commit**
-  `pts: side effects type captions, columns and footnotes with precedence; footnote provenance; shared rates (D44)`.
+  `pts: side effects regimen and source by precedence with provenance; footnote effects; shared rates (D44); cut cells`.
 
 ### Task 8: The headline counts every non-combination context
 
@@ -526,24 +618,33 @@ plan 2d Task 4 (a prompt bump) for the pattern.
   - `products` and `summary` gain `medicineStatus`, `authorisationDate` and `endDate`, taken from the manifest; they
     are null when the manifest lacks them.
   - `downloadedAt` is the manifest's when present, else plan B's blob mtime.
-  - The order is: grounding (with the cut-cell join) → `resolve_footnotes` → `carry_table_fields` → regimen reads →
-    `type_regimens(regimen_texts(...))` → `label_contexts` → `summary_frame` → judge.
-  - `contexts` gains the Task 5–7 columns.
+  - The order is:
+    1. grounding, with the cut-cell join;
+    2. `resolve_footnotes`, then `scopes_frame` and `carry_scopes`;
+    3. the main-regimen read and the 4.1 read, then `label_defaults`;
+    4. `type_regimens(regimen_texts(...))`;
+    5. `label_contexts`, which applies the precedence;
+    6. `summary_frame`;
+    7. the judge.
+  - `contexts` gains the Task 5–7 columns, `treatmentFrom` and `sourceFrom` among them. The summary gains
+    `treatmentFrom` and `sourceFrom`, from the context that set the headline.
   - Metadata `counts` gains:
-    - `footnotes`;
+    - `footnotes`, `scope_statements`;
     - `marks`, `marks_resolved`;
-    - `treatment_carried`, `source_carried`;
+    - `treatment_from`, `source_from`: contexts by level, nulls included;
     - `cut_cells_joined`;
     - `quartered`;
     - `capped_unit_runs` (first-pass `max_tokens`).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_products_and_summary_carry_medicine_status`: a Withdrawn Sustiva manifest row.
-  - `test_downloaded_at_prefers_manifest` (Review Focus 1).
+  - `test_downloaded_at_prefers_manifest`: a copied PDF's blob mtime is the copy time, so the manifest's value wins.
+  - `test_summary_headline_traceable`: a summary row's `treatmentFrom` and `sourceFrom` are those of the context that
+    gave its band.
   - `test_structure_counts_in_metadata`.
   - `test_default_prompt_is_v8`.
   - `test_logic_version_is_10`. In `test_staged_outputs.py`, assert 10 and loop over `(6, 7, 8, 9)`.
-  - Add the `extract_v8.txt` digest to `test_regimen_and_judge_prompts_are_pinned`.
+  - Add the `extract_v8.txt` digest and the new `indication.txt` digest to `test_regimen_and_judge_prompts_are_pinned`.
 - [ ] **Step 2: Run them; they fail. Step 3: implement. Step 4: run the pts tests and `make lint-pts`; they pass.
   Commit** `pts: side effects stage the v8 structure, intake columns and counts (logic_version 10)`.
 
@@ -573,7 +674,12 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     Look up Kyinsu's and Onbrez's numbers in the manifest. It fails on a number not in the manifest.
   - `checks.py SAMPLE_SNAP PARTA_SNAP PARTB_SNAP OUT` prints, and writes `OUT/gates.json`:
     - **Fill rates:** `tableNumber` among table contexts; captions among numbered tables; table contexts with a null
-      treatment and with `unspecified` source, beside Part A's and B's on the same products.
+      treatment and with `unspecified` source, beside Part A's and B's on the same products. A treatment from any
+      level counts as stated.
+    - **Provenance:** contexts by `treatmentFrom` and by `sourceFrom`, for each product and overall.
+    - **The scope packets:** for each reader label, 40 contexts (seed 0) drawn from those a scope or default reached
+      (`treatmentFrom` not `row`), plus 10 left `unstated`. Each one shows the term, page, `scopedTreatment`,
+      `treatmentFrom`, `source`, `sourceFrom` and the scope's text. They are written to `OUT/scope-packets/`.
     - **Footnotes:** `marks_resolved / marks`, by product.
     - **The 1,700-row set:** `headline_wait_set(snap)` gives, from Part A, the `product` rows on drug-alone labels
       with a null headline whose own unstated contexts sit in a combination block. Report the share of those, on
@@ -583,7 +689,8 @@ plan 2d Task 4 (a prompt bump) for the pattern.
     - **Rows:** rows gained and lost against Part A and B, by attribution.
 
 - [ ] **Step 1: Write the failing tests:** `test_sample_c_includes_listed_and_sample100`,
-  `test_sample_c_fails_on_unknown_number`, and `test_headline_wait_set` on a small fixture.
+  `test_sample_c_fails_on_unknown_number`, `test_headline_wait_set` on a small fixture, and
+  `test_scope_packets_seeded`.
 - [ ] **Step 2: Implement; the tests pass. Commit** `chore: side effects Part C sample manifest and checks`.
 
 ### Task 11: Intake run, image and the sample run
@@ -629,7 +736,9 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` (memory: `dag.test` s
   - **Fill rates:**
     - `tableNumber` ≥ 0.95 of table contexts;
     - a caption or introducing sentence on ≥ 0.90 of numbered tables;
-    - unstated treatment below 83% and unspecified source below 53% of table contexts.
+    - unstated treatment below 83% and unspecified source below 53% of table contexts;
+    - on the reader labels, at least 95% of contexts whose regimen the label states anywhere in 4.8, or in 4.1,
+      carry it with the right `treatmentFrom` (the readers' ruling in Step 3).
   - **Footnote marks** resolved ≥ 0.90.
   - **The 1,700-row set** on sample products: headline recovered on ≥ 0.80.
   - **Tecentriq** recall per page ≥ 0.95.
@@ -647,6 +756,11 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` (memory: `dag.test` s
     - **Gate:** Kaftrio and Kalydeco attribution ≥ 90% right.
   - **The six example labels:** one reader checks the drug-alone treatment on Capecitabine Accord, Sprycel, Revlimid,
     Tecentriq and Opdivo, and Akynzeo's component.
+  - **The scope chain:** the readers check the scope packets (Task 10) against the rendered pages.
+    - For each context: is the regimen the label states for it there? Does `treatmentFrom` name the sentence,
+      heading, caption, column or footnote that states it?
+    - For each `unstated` context: does the label state a regimen for it anywhere in 4.8 or 4.1?
+    - The share right over the contexts with a stated regimen is the 95% gate. Wrong scopes are listed by level.
   - **Ines's open questions:** the readers rule on them on the sample:
     - pure symptom descriptions as manifestations (#4);
     - `placebo_only` without placebo named;
@@ -660,7 +774,8 @@ Use the `staging-dag-run` skill, with `dag.partial_subset` (memory: `dag.test` s
   - **The research note:** gates, the leak read, the readers, Ines's questions, cost.
   - **Decisions D49 onward**, numbered after plan B's:
     - schema and prompt v8, and the drug-alone treatment;
-    - carrying treatment and source along the table;
+    - scope statements carried in page order, the label-level defaults, the precedence and `treatmentFrom` and
+      `sourceFrom`;
     - the footnote join;
     - the typing precedence and footnote provenance;
     - the headline rule, which replaces D46;
