@@ -941,7 +941,10 @@ def summary_frame(
             .mode()
             .sort()
             .first(),
-            pl.col('termCanonical').drop_nulls().first(),
+            pl.coalesce(
+                pl.col('termCanonical').filter(own_term).drop_nulls().first(),
+                pl.col('termCanonical').drop_nulls().first(),
+            ),
             pl.col('rowAttribution').first().alias('attribution'),
             stated.alias('statedRank'),
             pl.when(postmarketing).then(pl.lit(_NOT_KNOWN)).alias('postmarketingRank'),

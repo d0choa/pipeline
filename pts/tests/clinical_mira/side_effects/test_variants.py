@@ -90,3 +90,14 @@ def test_bilirubin_variants_one_row():
 def test_variant_key_defaults_to_event_key():
     contexts = labelled([ctx('1', 'Nausea'), ctx('2', 'Vomiting')])
     assert contexts['variantKey'].to_list() == contexts['eventKey'].to_list()
+
+
+def test_folded_row_keeps_the_base_canonical_term():
+    rows = [
+        ctx('1', 'infusion-related reaction', termCanonical='infusion-related reaction', agreement=0.6),
+        ctx('2', 'severe infusion-related reactions', termCanonical='severe infusion-related reactions'),
+    ]
+    frame = summary(rows)
+    assert frame.select('adverseEvent', 'termCanonical').rows() == [
+        ('infusion-related reaction', 'infusion-related reaction')
+    ]
