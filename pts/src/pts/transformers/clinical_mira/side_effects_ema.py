@@ -221,25 +221,37 @@ def _records(store_uri: str, revision: str, config: Config) -> pl.DataFrame:
     return records.filter(pl.col('model_revision') == revision)
 
 
-def _missing(texts: set[str], store_uri: str, revision: str, config: Config) -> int:
-    """The record ``texts`` without an ``ok`` record at ``revision``."""
+def _missing(texts: set[str], store_uri: str, revision: str, config: Config, *, capped_done: bool = False) -> int:
+    """The record ``texts`` with no ``ok`` record at ``revision``, nor, if ``capped_done``, a ``max_tokens`` one.
+
+    A record stopped at ``max_tokens`` is final: :py:func:`.extract_units` never sends its text again.
+    """
     records = _records(store_uri, revision, config)
-    return len(texts - set(records.filter(pl.col('status') == 'ok')['text'].to_list()))
+    done = records.filter(pl.col('status') == 'ok')['text'].to_list()
+    if capped_done:
+        done += _capped_texts(records)
+    return len(texts - set(done))
+
+
+def _capped_texts(records: pl.DataFrame) -> list[str]:
+    """The texts of ``records`` stopped at ``max_tokens``."""
+    return records.filter((pl.col('status') == 'failed') & (pl.col('error') == 'max_tokens'))['text'].to_list()
 
 
 def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
     """The first-attempt unit extractions without an ``ok`` record at ``revision``.
 
-    A unit-run that stopped at ``max_tokens`` counts as done when both its half-page extractions have ``ok`` records:
-    those replace it (see :py:func:`_retry_capped`).
+    A unit-run that stopped at ``max_tokens`` counts as done when both its half-page extractions are stored, each
+    ``ok`` or itself stopped at ``max_tokens`` (see :py:func:`_retry_capped`): a capped half is final, and the run
+    keeps its error.
     """
     records = _records(store_uri, revision, config)
     ok = set(records.filter(pl.col('status') == 'ok')['text'].to_list())
-    capped = set(records.filter((pl.col('status') == 'failed') & (pl.col('error') == 'max_tokens'))['text'].to_list())
+    capped = set(_capped_texts(records))
 
     def halved(unit: Unit, run: int) -> bool:
         halves = (record_text(replace(unit, unit_key=half_key(unit.unit_key, n)), run, 3) for n in (1, 2))
-        return record_text(unit, run) in capped and all(text in ok for text in halves)
+        return record_text(unit, run) in capped and all(text in ok or text in capped for text in halves)
 
     pending = {
         (unit.unit_key, run)
@@ -353,7 +365,7 @@ def _retry_capped(
     if not total:
         return extractions, 0
     texts = {record_text(half, run, 3) for run, run_halves in halves.items() for half in run_halves}
-    to_compute = _missing(texts, settings.store_uri, revision, config)
+    to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
     if settings.max_compute is not None and pending + to_compute > settings.max_compute:
         msg = (
             f'{total} unit runs stopped at max_tokens; {to_compute} half-page extractions and {pending} '
