@@ -449,6 +449,39 @@ def entries_section(
         .otherwise(pl.lit('LOST'))
     )
     checked = checked.with_columns(status=status)
+    # a key folding per attribution can keep a row of its own (another attribution's contexts) while its rates fold
+    # into another row: a LOST entry found in that row's entries is kept there
+    split = (
+        contexts
+        .filter(
+            (pl.col('variantKey') != pl.col('eventKey')) & pl.col('attribution').is_not_null() & ~pl.col('isShadowed')
+        )
+        .select('emaProductNumber', pl.col('eventKey').alias('partAKey'), pl.col('variantKey').alias('splitTarget'))
+        .unique()
+    )
+    in_split = (
+        checked
+        .filter(pl.col('status') == 'LOST')
+        .join(split, on=['emaProductNumber', 'partAKey'])
+        .join(
+            loose.rename({'target': 'splitTarget', 'anyScope': 'inSplit'}),
+            on=['emaProductNumber', 'splitTarget', 'frequencyPercent', 'frequencyCategory'],
+            nulls_equal=True,
+        )
+        .select('emaProductNumber', 'partAKey', *ENTRY_VALUE, 'inSplit')
+        .unique()
+    )
+    checked = (
+        checked
+        .join(in_split, on=['emaProductNumber', 'partAKey', *ENTRY_VALUE], how='left', nulls_equal=True)
+        .with_columns(
+            status=pl
+            .when((pl.col('status') == 'LOST') & pl.col('inSplit').fill_null(value=False))
+            .then(pl.lit('in the fold target of its split key (12a)'))
+            .otherwise('status')
+        )
+        .drop('inSplit')
+    )
     show('no-rate-lost check, Part A entries by status:')
     show(checked.group_by('status').len().sort('len', descending=True))
     show('on the 10 reader labels:')
