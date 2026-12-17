@@ -1445,9 +1445,9 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         # abort if more units than this need computing
-        max_compute: 0
+        max_compute: 38000
         # cap on new judge requests per run
-        max_judge: 0
+        max_judge: 2000
         confidence_model: &side_effects_confidence_model
           intercept: -1.793
           agreement: 2.9658
@@ -1472,8 +1472,8 @@ steps:
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
         # Humira and Ganfort, newly located, need 78 unit-runs before their retries and halves
-        max_compute: 0
-        max_judge: 40
+        max_compute: 200
+        max_judge: 600
         confidence_model: *side_effects_confidence_model
   ##################################################################################################
 
