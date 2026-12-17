@@ -1447,7 +1447,7 @@ steps:
         # abort if more units than this need computing
         max_compute: 0
         # cap on new judge requests per run
-        max_judge: 550
+        max_judge: 0
         confidence_model: &side_effects_confidence_model
           intercept: -1.793
           agreement: 2.9658
