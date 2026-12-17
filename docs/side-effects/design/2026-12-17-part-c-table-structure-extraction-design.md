@@ -1,0 +1,118 @@
+# Part C: keep table structure at extraction, sample first, then one full run with the withdrawn medicines
+
+Status: draft for David's approval, 2026-12-17. Follows Part A (D40–D48) and the Part B cut, which David asked for
+on 2026-12-17 ("cut plan B and write plan C with the sample first").
+
+## Why
+
+Five gaps have one cause: the extraction does not keep the table's structure.
+
+| What the extraction loses | What it costs today |
+|---|---|
+| Table number and caption | About 1,700 product rows on drug-alone labels have no headline (D46 falls back to the page) |
+| Row footnote marks | Kaftrio and Kalydeco are about 60% right on attribution (readers, Part A) |
+| Footnotes on the next page | Tecentriq: 129 of 268 recall misses. Ultibro's post-marketing and combination-only marks are lost |
+| Cells cut at a page break | Rybelsus "Gastro-oesophageal" / "reflux disease"; Kyinsu NAION |
+| The term as written when it is split | D44's shared-rate flag would have to be guessed from the quote |
+
+Rebuilding this structure from pdfplumber text after extraction is a heuristic. It is weakest where we need it: on
+scrambled reading order, on continued tables and on footnote pages. The model already sees all of it on the page
+image, so plan C asks the model for it.
+
+## Goals
+
+1. **Schema v8: table structure on every context.** New fields on `SideEffectContext`, each written as the page
+   writes it:
+   - `table_number` ("Table 2"). For a table continued from the context page, give that page's number.
+   - `table_caption`, the table's title. For a continued table, take it from the context page.
+   - `column_header`, the heading of the column the value sits in (the arm, dose, population or grade).
+   - `row_marks`, the footnote markers attached to the row or term (`*`, `†`, `a`, `1`, superscripts), as a list.
+   - `term_as_written`, the cell text before splitting ("nausea/vomiting"). Null when nothing was split.
+
+   `adverse_event` stays without markers, as v7 has it. `table_location` stays, for comparison with v7.
+2. **Footnotes as their own list.** On `SideEffectExtraction`, add `footnotes: list[{marker, text, table_number}]`,
+   one entry per footnote on the page, whether or not any row on the page carries its marker. Code then joins the
+   marks to the footnotes. The join is first within the page, then with the pages before and after it in the same
+   section, by table number and marker. The reader does not need to see the next page.
+3. **Prompt v8** with rules for these fields, and with the v7 rules kept. Two v7 rules change:
+   - "A table continued from the previous page" now also takes the caption and the table number.
+   - The joined-term rule keeps the split and records `term_as_written` (D44).
+4. **Summary, using the new fields.**
+   - The D46 block becomes `(smpcId, table_number)`. A context outside any table stays in its page block.
+   - The caption, the column header and each resolved footnote text are typed with the existing regimen typing
+     (`regimens.type_regimen`, with Haiku where the rules are undecided). Precedence: footnote, then column, then
+     caption, then the context's own `treatment_description`.
+   - A footnote that says where a row was seen sets the context's attribution or source:
+     - combination only;
+     - a component alone;
+     - post-marketing;
+     - "observed with X but not with the individual components".
+   - `sharedRate` comes from `term_as_written` (D44).
+   - Cells cut at a page break: a context whose term ends the page in a table and does not ground on its own is
+     joined to the first row of the same table on the next page. The join happens when both have the same table
+     number and the join grounds.
+5. **Intake for the full run.** These come from the backlog and cost little, so they ride along:
+   - Formerly authorised medicines (D45). The status set is Authorised, Withdrawn, Lapsed, Expired, Revoked and
+     Suspended. `medicineStatus`, `authorisationDate` and `endDate` go to `products` and the summary.
+   - The 31 products the input join drops: strip the number, and fall back to the EPAR slug.
+   - Download retries with a longer wait.
+   - Accept a `_en.pdf-<n>` URL.
+   - Tecvayli: split a capped half-page again, into quarters.
+   - The 006302 SmPC count.
+
+## Sample first
+
+Run on a sample of about 130 products, with the same pipeline, seeds and checks as the earlier reruns:
+
+- the 100-product sample of plans 2a–2e, so the results compare with every earlier rerun;
+- the 10 Part A reader labels;
+- the 8 gold medicines that are still authorised, plus the 3 withdrawn gold medicines, which test the D45 intake
+  (Olanzapine Apotex, Sustiva, Docetaxel Mylan 002317);
+- the other CFTR and footnote-heavy labels: Orkambi, Symkevi, Alyftrek, Tecentriq and Yescarta.
+
+**Cost:** about $8–10, with judging. A plan C budget of $15 covers the sample, a possible second sample, and the
+reading.
+
+**Sample gates** (against the Part A snapshot on the same products):
+- The fill rates: `table_number` on at least 95% of table contexts, and a caption on at least 90% of numbered tables.
+- At least 90% of footnote marks resolve.
+- On the 1,700-row set, restricted to sample products, the headline is recovered on at least 80%, with a leak
+  sample of at most 2 in 40.
+- Kaftrio and Kalydeco attribution, by a reader: at least 90% right.
+- Tecentriq recall per page at least 0.95.
+- OnSIDES and gold precision no worse than Part A (−0.005), and recall no lower.
+- Judge precision no worse than Part A.
+- No product fails at the output cap. The longer output is the main risk: the half and quarter split catches it,
+  and the share of capped pages is reported.
+- A reader pass on the 10 labels, as in Part A.
+
+## Full run
+
+After the sample passes, the full run takes about 1,960 labels: 1,543, plus the 31 recovered, plus about 384
+withdrawn medicines.
+- **Cost:** about $70–80. The last full run cost $55 for 1,543 labels, judging included; v8's output is longer.
+- **Approval:** this needs David's approval under D21. I will ask with the sample's figures.
+- **Gates:** the full-table gates of Part A, against `efc671f659fa-p922902c3`, on the products both runs share.
+  Withdrawn medicines are scored on their own.
+
+## Non-goals
+
+- No change of model or reading approach (Haiku 5.5 on PDF pages, three runs, D15).
+- No FDA work.
+- No mapping changes (plan 3).
+- Nationally authorised EU products stay out.
+
+## Approaches considered
+
+| Approach | Verdict |
+|---|---|
+| Patch from page text after extraction (captions by regex, footnote marks matched by text) | Rejected (David, 2026-12-17). It is fragile on reading order and on continued tables. It needs a leak-sampled rule for each gap. |
+| **Ask the model for the structure; code joins across pages** | **Chosen.** One prompt change fixes five gaps at the source, and code keeps the deterministic parts (joins, typing precedence). |
+| Give the reader the next page too (three-page units) | Rejected for now. It adds about 50% input per unit, and the footnote list plus a code join covers the same case. |
+
+## Left to the builder
+
+- The exact field descriptions and the prompt wording. The quote rules of v7 stay.
+- How the summary records the footnote text (an entry field or a context column).
+- The quarter split depth.
+- The sample manifest, built from the products listed above.
