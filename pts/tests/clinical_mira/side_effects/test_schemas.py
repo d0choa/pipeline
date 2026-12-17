@@ -1,5 +1,7 @@
 from typing import get_args
 
+import pytest
+
 from pts.transformers.clinical_mira.moa.claude import patch_schema
 from pts.transformers.clinical_mira.side_effects.schemas import (
     JudgeVerdict,
@@ -132,3 +134,8 @@ def test_extraction_schema_follows_the_prompt():
     assert extraction_schema('extract_v8') is SideEffectExtractionV8
     for prompt in ('extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7'):
         assert extraction_schema(prompt) is SideEffectExtraction
+
+
+def test_extraction_schema_rejects_an_unknown_prompt():
+    with pytest.raises(ValueError, match='unknown extraction prompt'):
+        extraction_schema('extract_v9')  # type: ignore[arg-type]

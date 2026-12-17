@@ -239,8 +239,8 @@ class SideEffectContextV8(SideEffectContext):
     term_as_written: str | None = Field(
         default=None,
         description=(
-            'The cell or phrase text before it was split into events, as the page writes it, for example '
-            "'nausea/vomiting'. Return null when nothing was split."
+            'The term as the page prints it, whenever adverse_event differs from it: the term was split from a '
+            "joined term (for example 'nausea/vomiting') or a condition was moved to another field. Null otherwise."
         ),
     )
 
@@ -300,7 +300,15 @@ class SideEffectExtractionV8(BaseModel):
 
 def extraction_schema(prompt: ExtractPrompt) -> type[BaseModel]:
     """The response schema of the extraction ``prompt``."""
-    return SideEffectExtractionV8 if prompt == 'extract_v8' else SideEffectExtraction
+    schemas: dict[str, type[BaseModel]] = {
+        **dict.fromkeys(
+            ('extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7'), SideEffectExtraction
+        ),
+        'extract_v8': SideEffectExtractionV8,
+    }
+    if prompt not in schemas:
+        raise ValueError(f'unknown extraction prompt: {prompt!r}')
+    return schemas[prompt]
 
 
 class JudgeVerdict(BaseModel):
