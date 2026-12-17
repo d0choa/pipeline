@@ -134,6 +134,18 @@ def event_key(term: str) -> str:
     return ' '.join(sorted(words))
 
 
+def abbreviates(token: str, substance: str) -> bool:
+    """True when ``token`` of 2-4 letters starts with the substance's first letter and has its letters in order in it.
+
+    IVA abbreviates ivacaftor, ELX elexacaftor; case is ignored.
+    """
+    letters, name = token.casefold(), substance.casefold()
+    if not (2 <= len(letters) <= 4 and letters.isalpha() and name.startswith(letters[0])):
+        return False
+    rest = iter(name[1:])
+    return all(letter in rest for letter in letters[1:])
+
+
 def severity_scope(severity: str | None) -> str:
     """The scope of a rate from its severity wording: ``all``, a grade band, a severity word or ``other``."""
     if severity is None:

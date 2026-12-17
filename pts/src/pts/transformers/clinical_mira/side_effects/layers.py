@@ -6,8 +6,14 @@ import re
 import polars as pl
 
 from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_from_page, widen_quote
-from pts.transformers.clinical_mira.side_effects.labels import ATTRIBUTIONS, family, page_vote
-from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
+from pts.transformers.clinical_mira.side_effects.labels import (
+    ATTRIBUTIONS,
+    canonical_event_key,
+    family,
+    filled_canonical,
+    page_vote,
+)
+from pts.transformers.clinical_mira.side_effects.terms import display_term
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 BANDS = ('very common', 'common', 'uncommon', 'rare', 'very rare', 'not known')
@@ -118,22 +124,6 @@ def units_frame(units: list[Unit]) -> pl.DataFrame:
             'context_page': pl.Int64,
         },
     )
-
-
-def _filled_canonical() -> pl.Expr:
-    """``termCanonical``, or when null the most common one among the product's contexts stating the same event."""
-    stated = pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
-    return pl.col('termCanonical').fill_null(
-        pl.col('termCanonical').drop_nulls().mode().sort().first().over('emaProductNumber', stated)
-    )
-
-
-def _event_key() -> pl.Expr:
-    """The merge key of the canonical term, or of the stated one when there is none.
-
-    Fill ``termCanonical`` with :py:func:`_filled_canonical` first, so a context without one keys with the others.
-    """
-    return pl.coalesce('termCanonical', 'adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
 
 
 def _ground(row: dict) -> dict:
@@ -250,8 +240,8 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
     grounded = (
         grounded_all
         .filter(pl.col('dropReason').is_null())
-        .with_columns(termCanonical=_filled_canonical())
-        .with_columns(eventKey=_event_key())
+        .with_columns(termCanonical=filled_canonical())
+        .with_columns(eventKey=canonical_event_key())
         .with_columns(
             pl.col(c).str.strip_chars().str.to_lowercase().fill_null('').alias(f'{c}Key')
             for c in (
@@ -427,11 +417,11 @@ def _dose_key() -> pl.Expr:
 def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     """One list of frequency entries per product and event: one per population, regimen, severity, attribution, dose.
 
-    Every context but a comparator arm's counts, whatever its attribution, severity or page vote; a subset of patients
-    (``isSubset``) and the contexts that lose their page's vote (``won``) are entries of their own. Labels that differ
-    only in wording share an entry (see :py:func:`label_key` and :py:func:`_regimen_key`), labelled as its most agreed
-    context. The entry with neither population nor treatment folds into a labelled one with the same band, percentage,
-    severity, attribution and dose.
+    Every context :py:func:`_voted_pages` keeps but a comparator arm's counts, whatever its attribution, severity or
+    page vote (a shadowed context gives none); a subset of patients (``isSubset``) and the contexts that lose their
+    page's vote (``won``) are entries of their own. Labels that differ only in wording share an entry (see
+    :py:func:`label_key` and :py:func:`_regimen_key`), labelled as its most agreed context. The entry with neither
+    population nor treatment folds into a labelled one with the same band, percentage, severity, attribution and dose.
     """
     scope = ['severityScope', 'attribution', 'isSubset', 'won', 'doseKey']
     keys = ['emaProductNumber', 'eventKey', 'populationKey', 'regimenKey', *scope]
@@ -494,20 +484,19 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
 def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     """The contexts that state a side effect, with ``pageAttribution``, ``rowAttribution`` and ``won``.
 
-    Contexts without attribution (not side effects) stay out. On each product, SmPC, page and event the vote of
-    :py:func:`page_vote` sets the page's attribution; ``won`` marks the contexts of the winning family. Only those
-    count for the row and its headline; the others still give rate entries and another regimen's band. The canonical
-    term is filled over every assertion, so the vote and the rows share one event key.
+    Contexts without attribution (not side effects) and shadowed ones (``isShadowed``, an ``unstated`` context beside
+    a regimen-typed table column of the same event) stay out: no vote, no row, no entry. On each product, SmPC, page
+    and ``eventKey`` (set by :py:func:`label_contexts`) the vote of :py:func:`page_vote` sets the page's attribution;
+    ``won`` marks the contexts of the winning family. Only those count for the row and its headline; the others still
+    give rate entries and another regimen's band. ``termCanonical`` is filled over every context, as for the event
+    key, before any leaves.
 
     The row is ``product`` when any page is; otherwise the attribution of the most pages, ties in the order
     ``component``, ``combination``, ``other_product``, ``class``.
     """
     page = ['emaProductNumber', 'smpcId', 'page', 'eventKey']
-    keyed = (
-        contexts
-        .with_columns(termCanonical=_filled_canonical())
-        .with_columns(eventKey=_event_key())
-        .filter(pl.col('attribution').is_not_null())
+    keyed = contexts.with_columns(termCanonical=filled_canonical()).filter(
+        pl.col('attribution').is_not_null() & ~pl.col('isShadowed')
     )
     votes = page_vote(keyed, page)
     rows = (
@@ -705,11 +694,11 @@ def confidence_features(summary: pl.DataFrame, contexts: pl.DataFrame) -> pl.Dat
     """The summary rows' ``emaProductNumber`` and ``eventKey`` and their numeric :py:data:`CONFIDENCE_FEATURES`.
 
     ``quoteFromPage`` is true when any context of the row has a page quote; ``eventKey`` is taken from the rows, or
-    derived as :py:func:`_voted_pages` does when a table lacks it.
+    derived as :py:func:`label_contexts` does when a table lacks it.
     """
     keys = ['emaProductNumber', 'eventKey']
-    rows = summary if 'eventKey' in summary.columns else summary.with_columns(eventKey=_event_key())
-    stated = contexts if 'eventKey' in contexts.columns else contexts.with_columns(eventKey=_event_key())
+    rows = summary if 'eventKey' in summary.columns else summary.with_columns(eventKey=canonical_event_key())
+    stated = contexts if 'eventKey' in contexts.columns else contexts.with_columns(eventKey=canonical_event_key())
     if 'quoteFromPage' not in stated.columns:
         stated = stated.with_columns(quoteFromPage=pl.lit(value=False))
     quoted = stated.group_by(keys).agg(pl.col('quoteFromPage').fill_null(value=False).any())

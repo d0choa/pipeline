@@ -1121,26 +1121,31 @@ def test_unstated_context_in_a_combination_table_does_not_vote():
     assert _headline(row) == ('product', None, None)
 
 
-def test_unstated_context_votes_in_a_table_with_alone_and_combination_columns():
+def _two_column_table(combination_event: str) -> list[dict]:
     table = 'Table 2, Blood and lymphatic system disorders'
-    row = _capecitabine_row(
-        [
-            _capecitabine(13, 'Neutropenia', frequencyWord='common', tableLocation=table),
-            _capecitabine(
-                13,
-                'Neutropenia',
-                frequencyWord='very common',
-                tableLocation=table,
-                treatmentDescription=CAPECITABINE_COMBINATION,
-                agreement=0.33,
-            ),
-            _capecitabine(
-                13, frequencyWord='common', tableLocation=table, treatmentDescription='capecitabine monotherapy'
-            ),
-        ],
-        'Neutropenia',
-    )
+    return [
+        _capecitabine(13, 'Neutropenia', frequencyWord='common', tableLocation=table),
+        _capecitabine(
+            13,
+            combination_event,
+            frequencyWord='very common',
+            tableLocation=table,
+            treatmentDescription=CAPECITABINE_COMBINATION,
+            agreement=0.33,
+        ),
+        _capecitabine(13, frequencyWord='common', tableLocation=table, treatmentDescription='capecitabine monotherapy'),
+    ]
+
+
+def test_unstated_context_votes_in_a_table_with_alone_and_combination_columns():
+    row = _capecitabine_row(_two_column_table('Anaemia'), 'Neutropenia')
     assert _headline(row) == ('product', 'common', None)
+
+
+def test_unstated_context_beside_its_event_s_combination_column_does_not_vote():
+    # the same event in a regimen-typed column of the table: the unstated cell is that column read without its treatment
+    row = _capecitabine_row(_two_column_table('Neutropenia'), 'Neutropenia')
+    assert _headline(row) == ('combination', 'very common', CAPECITABINE_COMBINATION)
 
 
 def test_bandless_unstated_context_outside_a_combination_table_takes_the_combination_band():

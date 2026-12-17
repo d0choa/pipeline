@@ -520,3 +520,123 @@ def test_keytruda_either_or_column_scoped_with_or():
     contexts = [ctx('17', 'Proteinuria', frequencyWord='very common', treatmentDescription=column)]
     row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
     assert (row['attribution'], row['frequencyCategoryRegimen']) == ('combination', 'with axitinib or lenvatinib')
+
+
+KAFTRIO = 'ivacaftor;tezacaftor;elexacaftor'
+KAFTRIO_READ = regimens(alone=False, studied_with='with ivacaftor', partners=['ivacaftor'])
+KAFTRIO_COMBINATION = 'IVA/TEZ/ELX in combination with IVA'
+
+
+def test_kaftrio_main_regimen_with_iva_is_product():
+    contexts = [
+        ctx(
+            '9',
+            'Headache',
+            frequencyWord='very common',
+            treatmentDescription=KAFTRIO_COMBINATION,
+            tableLocation='Table 3, Nervous system disorders',
+        )
+    ]
+    types = {KAFTRIO_COMBINATION: ('combination', ['iva'])}
+    r = labelled(contexts, inn=KAFTRIO, read=KAFTRIO_READ, types=types).row(0, named=True)
+    assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == (['ivacaftor'], True, 'product')
+
+
+ENDOCRINE = 'palbociclib in combination with endocrine therapy'
+
+
+@pytest.mark.parametrize('partner', ['endocrine', 'endocrine therapy'])
+def test_endocrine_therapy_covers_letrozole_and_fulvestrant(partner):
+    contexts = [ctx('9', 'Neutropenia', frequencyPercent=80.6, treatmentDescription=ENDOCRINE)]
+    types = {ENDOCRINE: ('combination', [partner])}
+    r = labelled(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == (
+        ['fulvestrant', 'letrozole'],
+        True,
+        'product',
+    )
+    row = summary(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'very common',
+        None,
+    )
+
+
+def test_class_word_without_main_partners_kept():
+    contexts = [ctx('9', 'Neutropenia', frequencyPercent=80.6, treatmentDescription=ENDOCRINE)]
+    types = {ENDOCRINE: ('combination', ['endocrine therapy'])}
+    r = labelled(contexts, inn='palbociclib', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['regimenPartners'], r['attribution']) == (
+        'combination',
+        ['endocrine therapy'],
+        'combination',
+    )
+
+
+AXITINIB_OR_LENVATINIB = 'In combination with axitinib or lenvatinib'
+
+
+def _keytruda_181(**kw) -> dict:
+    return ctx('2', 'urinary tract infection', smpcId='P1#2', page=181, frequencyWord='very common', **kw)
+
+
+def test_keytruda_repeated_smpc_unstated_does_not_vote():
+    # Keytruda's second SmPC, page 181: the axitinib or lenvatinib column, and the same cell read without its treatment
+    contexts = [
+        _keytruda_181(
+            treatmentDescription=AXITINIB_OR_LENVATINIB,
+            tableLocation='Table 2, axitinib or lenvatinib column, Very common row',
+            agreement=0.33,
+        ),
+        _keytruda_181(
+            tableLocation=f'Table 2 | Infections and infestations | Very common | {AXITINIB_OR_LENVATINIB}',
+            agreement=0.33,
+        ),
+    ]
+    shadowed = labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list()
+    assert shadowed == [False, True]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'combination',
+        'very common',
+        'with axitinib or lenvatinib',
+    )
+    entries = {(e['regimenType'], e['attribution']) for e in row['frequencyByPopulation']}
+    assert ('unstated', 'product') not in entries
+
+
+def test_kalydeco_marked_row_is_combination():
+    # Kalydeco page 14: "Flatulence† common", the dagger marking a reaction seen with ivacaftor/tezacaftor/elexacaftor
+    table = 'Table 4, Gastrointestinal disorders'
+    contexts = [
+        ctx(
+            '14',
+            'Flatulence',
+            frequencyWord='common',
+            treatmentDescription='ivacaftor in combination with ivacaftor/tezacaftor/elexacaftor',
+            tableLocation=table,
+            agreement=0.33,
+            evidenceQuote='Flatulence† common',
+        ),
+        ctx(
+            '14',
+            'Flatulence',
+            frequencyWord='common',
+            tableLocation=table,
+            agreement=0.33,
+            evidenceQuote='Flatulence† common',
+        ),
+    ]
+    row = summary(contexts, inn='ivacaftor', read=ALONE_READ).row(0, named=True)
+    assert row['attribution'] == 'combination'
+
+
+def test_unstated_beside_prose_regimen_still_votes():
+    contexts = [
+        _keytruda_181(treatmentDescription=AXITINIB_OR_LENVATINIB, agreement=0.33),
+        _keytruda_181(tableLocation='Table 2 | Infections and infestations | Very common', agreement=0.33),
+    ]
+    assert labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list() == [False, False]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
