@@ -13,7 +13,7 @@ from pts.transformers.clinical_mira.side_effects.labels import (
     filled_canonical,
     page_vote,
 )
-from pts.transformers.clinical_mira.side_effects.terms import display_term
+from pts.transformers.clinical_mira.side_effects.terms import display_term, severity_scope
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 BANDS = ('very common', 'common', 'uncommon', 'rare', 'very rare', 'not known')
@@ -433,7 +433,9 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
 
     An all-grades entry's band is its stated word, else the band of its percentage. A severity-restricted entry's band
     is the band of its own percentage only (Ibrance "very common 0.1% (grade 4)" is uncommon), null for 0%; without a
-    percentage the entry is dropped.
+    percentage the entry is dropped. A context whose scope comes from a folded ``severe`` or ``serious`` prefix (see
+    :py:func:`.variants.variant_keys`) states its word for the scoped event itself, so that word is its band when it
+    has no percentage (Truxima "serious viral infection", rare, folded into "viral infections").
     """
     scope = ['severityScope', 'attribution', 'isSubset', 'outvoted', 'doseKey']
     keys = ['emaProductNumber', 'eventKey', 'populationKey', 'study', 'regimenKey', *scope, 'rateKey']
@@ -449,6 +451,11 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
             derivedRank=_percent_rank(pl.col('belowPercent')),
             outvoted=~pl.col('won').fill_null(value=False),
             rateKey=pl.coalesce(pl.col('frequencyPercent').cast(pl.String), pl.format('band {}', 'rank')),
+            ownWord=(pl.col('severityScope') == 'all')
+            | (
+                pl.col('severityScope')
+                != pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False)
+            ),
         )
         .sort(
             ['agreement', 'patientPopulation', 'treatmentDescription'],
@@ -477,9 +484,18 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
             pl.col('derivedRank').min(),
         )
         .join(
-            _weighted_rank(contexts, keys, 'statedRank'), on=keys, how='left', nulls_equal=True, maintain_order='left'
+            _weighted_rank(contexts.filter('ownWord'), keys, 'statedRank'),
+            on=keys,
+            how='left',
+            nulls_equal=True,
+            maintain_order='left',
         )
-        .with_columns(rank=pl.when(scoped).then('derivedRank').otherwise(pl.coalesce('statedRank', 'derivedRank')))
+        .with_columns(
+            rank=pl
+            .when(scoped)
+            .then(pl.coalesce('derivedRank', 'statedRank'))
+            .otherwise(pl.coalesce('statedRank', 'derivedRank'))
+        )
         .filter(pl.col('rank').is_not_null() | (scoped & pl.col('frequencyPercent').is_not_null()))
         .with_columns(
             frequencyCategory=pl.col('rank').replace_strict(
