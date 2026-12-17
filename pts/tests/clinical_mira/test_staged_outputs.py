@@ -615,8 +615,8 @@ def test_side_effects_tag_follows_the_extraction_model_and_logic_version() -> No
     other_model = dataclasses.replace(SIDE_EFFECTS_EMA, model='claude-sonnet-5-5').release_tag()
 
     assert other_model[:12] != SIDE_EFFECTS_EMA.release_tag()[:12]
-    assert SIDE_EFFECTS_EMA.logic_version == 9
-    for version in (6, 7, 8):
+    assert SIDE_EFFECTS_EMA.logic_version == 10
+    for version in (6, 7, 8, 9):
         other = dataclasses.replace(SIDE_EFFECTS_EMA, logic_version=version).release_tag()
         assert other != SIDE_EFFECTS_EMA.release_tag()
         assert other[:12] == SIDE_EFFECTS_EMA.release_tag()[:12]
