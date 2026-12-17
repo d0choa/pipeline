@@ -498,8 +498,9 @@ def test_summary_assertion_majority():
     ])
     assert summary(minority)['attribution'].to_list() == ['class']
     assert summary(minority)['frequencyCategory'].to_list() == [None]
+    # the product's own rate keeps the row its own (without it, its only entry would make the row other_product)
     tied = frame([
-        ctx('1', 'Hyperthermia', agreement=0.5),
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.5),
         ctx('1', 'Hyperthermia', assertion='other_product', frequencyWord='rare', agreement=0.5),
     ])
     assert summary(tied)['attribution'].to_list() == ['product']
@@ -1195,9 +1196,9 @@ def test_block_is_the_named_table_on_its_smpc(location, smpc, votes):
 @pytest.mark.parametrize(
     ('combination_location', 'votes'),
     [
-        # a table named mid-string is not read as that table: the context's block is its page
+        # a table named mid-string is not read as that table: the context's block is its page's table contexts
         (CAPECITABINE_TABLE_6, True),
-        (None, False),
+        ('Blood and lymphatic system disorders, Very Common All grades', False),
     ],
 )
 def test_table_named_mid_string_falls_back_to_the_page_block(combination_location, votes):
@@ -1219,3 +1220,193 @@ def test_table_named_mid_string_falls_back_to_the_page_block(combination_locatio
         'Constipation',
     )
     assert row['frequencyCategory'] == ('very common' if votes else None)
+
+
+def test_rybelsus_p9_table_votes_beside_prose_combination():
+    # Rybelsus p9: the table without a name and the prose under it are two blocks of the page
+    row = summary(
+        [
+            ctx(
+                '9',
+                'Flatulence',
+                frequencyWord='common',
+                tableLocation='Gastrointestinal disorders row; Common column',
+                evidenceQuote='Flatulence',
+            ),
+            ctx(
+                '9',
+                'Hypoglycaemia',
+                frequencyPercent=0.1,
+                severity='severe',
+                treatmentDescription='with sulfonylurea',
+                evidenceQuote='Severe hypoglycaemia was primarily observed when semaglutide was used with a',
+            ),
+        ],
+        inn='semaglutide',
+        read=regimens(alone=True, partners=[]),
+        types={'with sulfonylurea': ('combination', ['sulfonylurea'])},
+    )
+    flatulence = rows_by_event(row)['Flatulence']
+    assert _headline(flatulence) == ('product', 'common', None)
+
+
+KALYDECO_TABLE_4 = 'Table 4, Nervous system disorders'
+KALYDECO_COMBINATION = 'ivacaftor in combination with ivacaftor/tezacaftor/elexacaftor'
+
+
+def _kalydeco(contexts: list[dict]) -> dict:
+    """Kalydeco p13-14: Table 4 holds rows marked as seen with the combination (Flatulence on p14)."""
+    marked = ctx(
+        '14',
+        'Flatulence',
+        smpcId='P1#1',
+        frequencyWord='common',
+        treatmentDescription=KALYDECO_COMBINATION,
+        tableLocation='Table 4, Gastrointestinal disorders',
+        evidenceQuote='Flatulence common',
+    )
+    return rows_by_event(
+        summary(
+            [marked, *contexts],
+            inn='ivacaftor',
+            read=regimens(alone=True, partners=[]),
+            types={
+                KALYDECO_COMBINATION: ('combination', ['ivacaftor', 'tezacaftor', 'elexacaftor']),
+                'ivacaftor monotherapy': ('alone', []),
+            },
+        )
+    )
+
+
+def _kalydeco_dizziness() -> list[dict]:
+    return [
+        ctx(
+            '13',
+            'Dizziness',
+            smpcId='P1#1',
+            frequencyPercent=9.2,
+            treatmentDescription='ivacaftor monotherapy',
+            evidenceQuote='dizziness (9.2%)',
+        ),
+        ctx(
+            '13',
+            'Dizziness',
+            smpcId='P1#1',
+            frequencyWord='very common',
+            tableLocation=KALYDECO_TABLE_4,
+            evidenceQuote='Dizziness very common',
+        ),
+    ]
+
+
+def test_kalydeco_dizziness_stated_table_band_wins():
+    row = _kalydeco(_kalydeco_dizziness())['Dizziness']
+    assert _headline(row) == ('product', 'very common', None)
+    assert row['frequencyCategorySource'] == 'stated'
+    assert row['evidenceQuote'] == 'Dizziness very common'
+
+
+def test_stated_table_band_not_taken_from_event_combination_block():
+    combination = ctx(
+        '14',
+        'Dizziness',
+        smpcId='P1#1',
+        frequencyWord='common',
+        treatmentDescription=KALYDECO_COMBINATION,
+        tableLocation=KALYDECO_TABLE_4,
+        evidenceQuote='Dizziness common',
+    )
+    row = _kalydeco([*_kalydeco_dizziness(), combination])['Dizziness']
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'derived'
+
+
+def test_kalydeco_monotherapy_row_without_primary_stays_null():
+    # D46: a table holding the combination's rows gives no band to a row with no drug-alone rate (Part C's captions)
+    ear_pain = ctx(
+        '14',
+        'Ear pain',
+        smpcId='P1#1',
+        frequencyWord='common',
+        tableLocation='Table 4, Ear and labyrinth disorders',
+        evidenceQuote='Ear pain common',
+    )
+    row = _kalydeco([ear_pain])['Ear pain']
+    assert _headline(row) == ('product', None, None)
+    assert row['frequencyCategorySource'] is None
+
+
+IBRANCE_TABLE_4 = 'Table 4, Investigations, Very common'
+
+
+def _ibrance_alt(grade_4_percent: float) -> list[tuple]:
+    rows = summary(
+        [
+            ctx(
+                '11',
+                'ALT increased',
+                frequencyWord='very common',
+                frequencyPercent=10.6,
+                severity='all grades',
+                tableLocation=IBRANCE_TABLE_4,
+            ),
+            ctx(
+                '11',
+                'ALT increased',
+                frequencyWord='very common',
+                frequencyPercent=grade_4_percent,
+                severity='grade 4',
+                tableLocation=IBRANCE_TABLE_4,
+                agreement=0.67,
+            ),
+        ],
+        inn='palbociclib',
+    )
+    row = rows.row(0, named=True)
+    assert row['frequencyCategory'] == 'very common'
+    return [(e['severityScope'], e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']]
+
+
+def test_ibrance_grade4_entry_band_from_own_percent():
+    # Ibrance Table 4: "ALT increased 92 (10.6) 18 (2.1) 1 (0.1)" under the very common heading
+    assert _ibrance_alt(0.1) == [('all', 'very common', 10.6), ('grade 4', 'uncommon', 0.1)]
+    # a stated 0% gives no band, and the entry keeps its rate
+    assert _ibrance_alt(0.0) == [('all', 'very common', 10.6), ('grade 4', None, 0.0)]
+
+
+def test_scoped_entry_without_percent_is_dropped():
+    row = summary([
+        ctx('11', 'ALT increased', frequencyWord='very common', frequencyPercent=10.6),
+        ctx('11', 'ALT increased', frequencyWord='very common', severity='grade 4', agreement=0.67),
+    ]).row(0, named=True)
+    assert [e['severityScope'] for e in row['frequencyByPopulation']] == ['all']
+
+
+AFSTYLA_QUOTE = 'may in some cases progress to severe anaphylaxis (including shock)'
+
+
+def test_afstyla_anaphylaxis_is_class():
+    row = summary([
+        ctx('7', 'Anaphylaxis', agreement=0.33, evidenceQuote=AFSTYLA_QUOTE),
+        ctx(
+            '7',
+            'anaphylaxis',
+            assertion='class_effect',
+            frequencyWord='rare',
+            agreement=0.33,
+            evidenceQuote=AFSTYLA_QUOTE,
+        ),
+    ]).row(0, named=True)
+    assert [e['attribution'] for e in row['frequencyByPopulation']] == ['class']
+    assert _headline(row) == ('class', None, None)
+    assert row['frequencyCategorySource'] is None
+
+
+def test_row_without_entries_keeps_its_attribution():
+    row = summary([ctx('7', 'Anaphylaxis', evidenceQuote=AFSTYLA_QUOTE)]).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
+    assert row['attribution'] == 'product'
+
+
+def rows_by_event(rows: pl.DataFrame) -> dict[str, dict]:
+    return {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
