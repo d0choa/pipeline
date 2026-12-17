@@ -35,12 +35,19 @@ MIN_JUDGED = 5
 
 
 def _groups(summary: pl.DataFrame) -> dict[str, pl.Expr]:
-    """The summary rows each ``judgeReason`` group stands for; no ``prose_only`` without ``tableContext``."""
-    agreed = pl.col('agreement') >= 1
-    groups = {'sample': agreed, 'disagreement': pl.col('agreement') < 1}
+    """The summary rows each ``judgeReason`` group stands for.
+
+    ``widened`` (only with ``quoteWidened``) takes the widened rows, which the other groups exclude; no
+    ``prose_only`` without ``tableContext``.
+    """
+    widened = pl.col('quoteWidened').fill_null(False) if 'quoteWidened' in summary.columns else pl.lit(False)
+    agreed = (pl.col('agreement') >= 1) & ~widened
+    groups = {'sample': agreed, 'disagreement': (pl.col('agreement') < 1) & ~widened}
     if 'tableContext' in summary.columns and 'frequencyCategory' in summary.columns:
         prose = agreed & (pl.col('tableContext') == False) & pl.col('frequencyCategory').is_null()  # noqa: E712
         groups = {'sample': agreed & ~prose, 'prose_only': prose, 'disagreement': groups['disagreement']}
+    if 'quoteWidened' in summary.columns:
+        groups = {'widened': widened, **groups}
     return groups
 
 
@@ -56,8 +63,9 @@ def _norm(text: str) -> str:
 def weighted_precision(summary: pl.DataFrame) -> dict[str, float]:
     """Judged precision, each ``judgeReason`` group weighted by the summary rows it stands for.
 
-    ``disagreement`` stands for every row with ``agreement < 1``, ``prose_only`` for the agreed rows with no
-    ``tableContext`` and no ``frequencyCategory`` and ``sample`` for the other agreed ones (a summary without
+    ``widened`` stands for the rows with ``quoteWidened`` (a summary without that column has no ``widened`` group).
+    Of the others, ``disagreement`` stands for every row with ``agreement < 1``, ``prose_only`` for the agreed rows
+    with no ``tableContext`` and no ``frequencyCategory`` and ``sample`` for the other agreed ones (a summary without
     ``tableContext`` has no ``prose_only`` group, and ``sample`` stands for every agreed row). Rows
     with a ``judgeError`` or no verdict are not judged. A group without judged rows makes its share, and the
     totals, ``nan``.
@@ -232,7 +240,11 @@ def _judge(summary: pl.DataFrame, metadata: dict[str, Any] | None) -> dict[str, 
     verdicts = summary.filter(pl.col('judgeVerdict').is_not_null())['judgeVerdict'].value_counts()
     result['verdicts'] = dict(verdicts.iter_rows())
     result['errors'] = summary.filter(pl.col('judgeError').is_not_null()).height
-    result['precision_too_few'] = any(result[f'{g}_n_judged'] < MIN_JUDGED for g in _groups(summary))
+    result['precision_too_few'] = any(
+        result[f'{g}_n_judged'] < MIN_JUDGED
+        for g in _groups(summary)
+        if g != 'widened' or summary.filter(pl.col('quoteWidened').fill_null(False)).height
+    )
     if metadata and 'judge' in metadata:
         result['run'] = metadata['judge']
     return result

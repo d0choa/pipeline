@@ -34,6 +34,10 @@ SECTION_START_AFTER_SENTENCE = re.compile(r'^(?:.*[.!?]\s+)?4\.8\.?\s+Undesirabl
 # loose matches on pdfium text, to choose the pages pdfplumber reads: an extra page costs only time
 SMPC_START_ANYWHERE = re.compile(r'1\.\s*NAME\s+OF\s+THE\s+MEDICINAL\s+PRODUCT', re.IGNORECASE)
 SECTION_START_ANYWHERE = re.compile(r'4\.8\.?\s*Undesirable', re.IGNORECASE)
+INDICATION_START = re.compile(r'^4\.1\.?\s+Therapeutic\s+indications', re.IGNORECASE)
+INDICATION_END = re.compile(r'^4\.2\.?\s+Posology', re.IGNORECASE)
+MAX_INDICATION_PAGES = 15  # the first SmPC's 4.1 sits within its first pages
+MAX_INDICATION_CHARS = 6000
 
 type Line = tuple[int, float, str]  # page index, top in points from the page top, text
 type Box = tuple[float, float, float, float]  # left, bottom, right, top in PDF points
@@ -176,6 +180,42 @@ def _pdfium_lines(source: pdfium.PdfDocument, index: int, *, tops: bool = False)
         textpage.close()
 
 
+def _indication_span(lines: Sequence[Line]) -> tuple[int, int | None] | None:
+    """The index of the line starting 4.1 and of the line starting 4.2 after it (None: not yet read), or None."""
+    joined = [
+        f'{text} {lines[i + 1][2]}' if i + 1 < len(lines) and lines[i + 1][0] == page else text
+        for i, (page, _, text) in enumerate(lines)
+    ]
+    start = next((i for i, text in enumerate(joined) if INDICATION_START.match(text)), None)
+    if start is None:
+        return None
+    return start, next((i for i in range(start + 1, len(lines)) if INDICATION_END.match(joined[i])), None)
+
+
+def pdf_indication(pdf: bytes) -> str | None:
+    """The normalised text of the first SmPC's 4.1 (Therapeutic indications), from its heading to the 4.2 heading.
+
+    Read on pdfium's lines, page by page until the 4.2 heading or ``MAX_INDICATION_PAGES`` pages, and cut at
+    ``MAX_INDICATION_CHARS``. A heading counts only at the start of a line, alone or joined to the next line of its
+    page. None when no 4.1 heading does.
+    """
+    source = pdfium.PdfDocument(pdf)
+    lines: list[Line] = []
+    span = None
+    try:
+        for index in range(min(len(source), MAX_INDICATION_PAGES)):
+            lines.extend(_pdfium_lines(source, index))
+            span = _indication_span(lines)
+            if span is not None and span[1] is not None:
+                break
+    finally:
+        source.close()
+    if span is None:
+        return None
+    start, end = span
+    return normalise(' '.join(text for _, _, text in lines[start:end]))[:MAX_INDICATION_CHARS]
+
+
 def pages_to_read(lines: Sequence[Line], page_count: int) -> set[int] | None:
     """The pages pdfplumber must read to locate every 4.8 that ``lines`` (pdfium's, in text order) suggests.
 
@@ -266,8 +306,10 @@ def _find_sections(doc: pdfplumber.PDF, source: pdfium.PdfDocument) -> list[Sect
     located = None
     if chosen is not None:
         located = locate(_plumber_lines(doc, sorted(chosen)))
-        if not located or len(located) < len(locate(loose)) or not all(
-            _read_whole(section, chosen, page_count) for section in located
+        if (
+            not located
+            or len(located) < len(locate(loose))
+            or not all(_read_whole(section, chosen, page_count) for section in located)
         ):
             logger.debug(f'{len(chosen)} pages located {len(located)} sections short or open; reading all')
             located = None
@@ -401,6 +443,11 @@ def build_units(pdf: bytes, ema_product_number: str) -> list[Unit]:
     return units
 
 
+def half_key(unit_key: str, n: int) -> str:
+    """The unit key of half ``n`` (1 or 2) of the unit ``unit_key``."""
+    return f'{unit_key}|half={n}'
+
+
 def half_units(unit: Unit) -> tuple[Unit, Unit]:
     """The unit's page cut at its vertical midpoint into two units, each reaching ``HALF_OVERLAP`` past the cut.
 
@@ -421,7 +468,7 @@ def half_units(unit: Unit) -> tuple[Unit, Unit]:
             halves.append(
                 replace(
                     unit,
-                    unit_key=f'{unit.unit_key}|half={n}',
+                    unit_key=half_key(unit.unit_key, n),
                     pdf=_cropped_pdf(source, pages),
                 )
             )

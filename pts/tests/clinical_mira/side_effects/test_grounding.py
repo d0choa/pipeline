@@ -1,4 +1,10 @@
-from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise, quote_from_page
+from pts.transformers.clinical_mira.side_effects.grounding import (
+    _holds,
+    ground,
+    normalise,
+    quote_from_page,
+    widen_quote,
+)
 
 PAGE = 'Adverse reactions. Very common: nausea, vomiting, diarrhoea. Common: dizziness'
 
@@ -257,3 +263,138 @@ def test_ground_dotted_v7_quote():
 def test_quote_from_page_finds_plural_term():
     found = quote_from_page('Contusions', 'Haemorrhages', 'Haemorrhages includes contusion and purpura.')
     assert found == ('Haemorrhages includes contusion and purpura.', False)
+
+
+KEYTRUDA_PNEUMONITIS = (
+    'In patients with NSCLC, pneumonitis occurred in 230 (6.1%), including Grade 2, 3, 4 or 5 cases in\n'
+    '103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively. In patients with locally advanced or\n'
+    'metastatic NSCLC, pneumonitis occurred in 8.9% with a history of prior thoracic radiation. In patients\n'
+    'with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in\n'
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+KEYTRUDA_CHL = (
+    'In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in '
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+CHL_QUOTE = 'ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148)'
+IBRANCE_TABLE = (
+    'General disorders and administration site conditions\nVery common\n'
+    'Fatigue 362 (41.5) 23 (2.6) 2 (0.2)\nAsthenia 118 (13.5) 14 (1.6) 1 (0.1)\nPyrexia 115 (13.2) 1 (0.1) 0 (0.0)\n'
+    'Investigations\nVery common\nALT increased 92 (10.6) 18 (2.1) 1 (0.1)'
+)
+
+
+def test_widen_to_sentence():
+    assert ground('Pneumonitis', CHL_QUOTE, KEYTRUDA_PNEUMONITIS) == ('event_not_in_quote', False)
+    assert widen_quote('Pneumonitis', CHL_QUOTE, KEYTRUDA_PNEUMONITIS) == (KEYTRUDA_CHL, False)
+
+
+def test_widen_to_table_row():
+    found = widen_quote('ALT increased', '92 (10.6) 18 (2.1) 1 (0.1)', IBRANCE_TABLE)
+    assert found == ('ALT increased 92 (10.6) 18 (2.1) 1 (0.1)', False)
+
+
+def test_widen_never_crosses_sentence():
+    page = '103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively. Colitis occurred in 158 (2.1%) patients.'
+    assert widen_quote('Colitis', '17 (0.4%) and 10 (0.3%), respectively', page) is None
+
+
+def test_widen_tries_every_occurrence():
+    assert widen_quote('Pyrexia', '1 (0.1)', IBRANCE_TABLE) == ('Pyrexia 115 (13.2) 1 (0.1) 0 (0.0)', False)
+
+
+def test_widen_none_when_quote_not_on_page():
+    assert widen_quote('Pneumonitis', 'occurred in 324 (4.2%) patients', KEYTRUDA_PNEUMONITIS) is None
+
+
+def test_widen_on_context_page_flags_it():
+    found = widen_quote(
+        'Pneumonitis', CHL_QUOTE, 'Colitis occurred in 158 (2.1%) patients.', context_text=KEYTRUDA_PNEUMONITIS
+    )
+    assert found == (KEYTRUDA_CHL, True)
+
+
+def test_widen_respects_max_length():
+    cases = ', '.join(['143 (1.9%), 81 (1.1%), 19 (0.2%) and 9 (0.1%) patients'] * 12)
+    page = f'Pneumonitis occurred in 324 (4.2%) patients, including Grade 2, 3, 4 or 5 cases in {cases}, respectively.'
+    assert '\n' not in page and len(page) > 600
+    assert widen_quote('Pneumonitis', '19 (0.2%) and 9 (0.1%) patients', page) is None
+
+
+def test_widen_refuses_a_row_without_the_quote():
+    assert widen_quote('Fatigue', '1 (0.1)', IBRANCE_TABLE) is None
+
+
+def test_widen_never_joins_table_rows():
+    assert widen_quote('Fatigue', '14 (1.6)', IBRANCE_TABLE) is None
+    assert widen_quote('Pyrexia', '118 (13.5)', IBRANCE_TABLE) is None
+
+
+def test_widen_prefers_the_sentence_to_a_line_cut_mid_sentence():
+    page = (
+        'Immune-mediated colitis\n'
+        'Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), 82 (1.1%) and\n'
+        '6 (0.1%) patients, respectively, receiving pembrolizumab. The median time to onset of colitis was\n'
+        '4.3 months (range: 2 days to 24.3 months).'
+    )
+    sentence = (
+        'Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), 82 (1.1%) and '
+        '6 (0.1%) patients, respectively, receiving pembrolizumab.'
+    )
+    assert widen_quote('Colitis', 'including Grade 2, 3 or 4 cases in 49 (0.6%)', page) == (sentence, False)
+
+
+def test_widen_joins_a_hyphenated_line_without_a_space():
+    page = 'In patients with cHL, the incidence of pneumonitis (all Grades) was 5.2% for immune-\nmediated cases.'
+    assert widen_quote('Pneumonitis', 'was 5.2% for immune-mediated cases', page) == (
+        'In patients with cHL, the incidence of pneumonitis (all Grades) was 5.2% for immune-mediated cases.',
+        False,
+    )
+
+
+KEYTRUDA_COLITIS = (
+    'Immune-mediated colitis Colitis occurred in 158 (2.1%) patients, including Grade 2, 3 or 4 cases in 49 (0.6%), '
+    '82 (1.1%) and 6 (0.1%) patients, respectively, receiving pembrolizumab. The median time to onset of colitis was '
+    '4.3 months (range: 2 days to 24.3 months). In patients with CRC treated with pembrolizumab as monotherapy '
+    '(n=153), the incidence of colitis was 6.5% (all Grades) with 2.0% Grade 3 and 1.3% Grade 4.'
+)
+
+
+def test_widen_needs_the_quote_as_one_run_of_words():
+    """Keytruda p22: every word of the quote is in the first colitis sentence, but not in that order."""
+    crc = (
+        'In patients with CRC treated with pembrolizumab as monotherapy (n=153), the incidence of colitis was 6.5% '
+        '(all Grades) with 2.0% Grade 3 and 1.3% Grade 4.'
+    )
+    assert widen_quote('Colitis', '2.0% Grade 3 and 1.3% Grade 4', KEYTRUDA_COLITIS) == (crc, False)
+
+
+def test_widen_keytruda_respectively_counts_only_to_their_sentence():
+    """Keytruda p22: "10 (0.3%), respectively" widens to the NSCLC sentence that holds it, never the cHL one."""
+    found = widen_quote('Pneumonitis', '10 (0.3%), respectively', KEYTRUDA_PNEUMONITIS)
+    assert found is not None
+    assert found[0].startswith('In patients with NSCLC, pneumonitis occurred in 230 (6.1%)')
+    assert 'cHL' not in found[0]
+
+
+IBRANCE_FEBRILE = (
+    'Febrile neutropenia has been reported in 0.9% of patients receiving IBRANCEin combination with fulvestrant and '
+    'in1.7% ofpatients receiving palbociclib in combination with letrozole.'
+)
+
+
+def test_widen_holds_a_quote_whose_page_text_fuses_words():
+    """Ibrance: the PDF text fuses "in1.7% ofpatients"; the quote still holds as one run of squashed text."""
+    quote = 'in 1.7% of patients receiving palbociclib in combination with letrozole'
+    assert widen_quote('Febrile neutropenia', quote, f'Neutropenia was common. {IBRANCE_FEBRILE}') == (
+        IBRANCE_FEBRILE,
+        False,
+    )
+
+
+def test_holds_a_squashed_quote_only_on_number_edges():
+    """A short numeric quote is not held by a longer number: "10 (0.3%)" in "110 (0.3%)", "1.0%" in "11.0%"."""
+    assert not _holds('10 (0.3%), respectively', 'occurred in 110 (0.3%), respectively, of patients')
+    assert not _holds('1.0% Grade 3', 'with 11.0% Grade 3 events')
+    assert _holds('10 (0.3%), respectively', 'occurred in 10 (0.3%), respectively, of patients')
+    assert _holds('in 1.7% of patients receiving palbociclib', IBRANCE_FEBRILE)

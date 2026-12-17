@@ -4,8 +4,15 @@ import re
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.regimens import type_regimen
-from pts.transformers.clinical_mira.side_effects.terms import event_key, label_key, severity_scope
+from pts.transformers.clinical_mira.side_effects.regimens import canonical_partners, type_regimen
+from pts.transformers.clinical_mira.side_effects.terms import (
+    event_key,
+    population_key,
+    severity_scope,
+    study_of,
+    treatment_key,
+)
+from pts.transformers.clinical_mira.side_effects.variants import variant_keys
 
 ATTRIBUTIONS = ('product', 'component', 'combination', 'other_product', 'class')
 """Attribution values, in the order that breaks ties between pages."""
@@ -37,11 +44,31 @@ NO_TYPES = pl.DataFrame(
 """No typing pass: a treatment the rules leave undecided is ``unstated``."""
 
 _REGIMEN = pl.Struct({'regimenType': pl.String, 'regimenPartners': pl.List(pl.String)})
+_COLUMN_TYPES = ('alone', 'combination', 'sequence', 'pooled')
+"""Regimen types a table context states as a column of its own."""
 
 
 def active_substances(inn: str | None) -> list[str]:
     """The product's active substances: ``inn`` split on ``;`` and `` / ``, stripped and lower-cased."""
     return [s.strip().lower() for s in _INN_SPLIT.split(inn or '') if s.strip()]
+
+
+def filled_canonical() -> pl.Expr:
+    """``termCanonical``, or when null the most common one among the product's contexts stating the same event."""
+    stated = pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+    return pl.col('termCanonical').fill_null(
+        pl.col('termCanonical').drop_nulls().mode().sort().first().over('emaProductNumber', stated)
+    )
+
+
+def canonical_event_key(canonical: pl.Expr | None = None) -> pl.Expr:
+    """The merge key of the canonical term, or of the stated one when there is none.
+
+    ``canonical`` defaults to ``termCanonical``; pass :py:func:`filled_canonical`, or fill ``termCanonical`` with it
+    first, so a context without one keys with the others.
+    """
+    term = pl.col('termCanonical') if canonical is None else canonical
+    return pl.coalesce(term, 'adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
 
 
 def comparator() -> pl.Expr:
@@ -94,12 +121,71 @@ def _regimens(contexts: pl.DataFrame, substances: dict[str, list[str]], typed: p
     ).unnest('regimen')
 
 
+def _canonical_partners(substances: dict[str, list[str]]) -> pl.Expr:
+    """``regimenPartners`` matched against the product's substances and ``studiedWithPartners``.
+
+    See :py:func:`canonical_partners`.
+    """
+
+    def canonical(row: dict) -> list[str]:
+        own = substances.get(row['emaProductNumber'], [])
+        return canonical_partners(row['regimenPartners'] or [], own, row['studiedWithPartners'])
+
+    return pl.struct('emaProductNumber', 'regimenPartners', 'studiedWithPartners').map_elements(
+        canonical, return_dtype=pl.List(pl.String), skip_nulls=False
+    )
+
+
+def _treatment_key(substances: dict[str, list[str]]) -> pl.Expr:
+    """``treatmentDescription``'s :py:func:`treatment_key` against the product's own substances."""
+
+    def key(row: dict) -> str:
+        return treatment_key(row['treatmentDescription'], substances.get(row['emaProductNumber'], []))
+
+    return pl.struct('emaProductNumber', 'treatmentDescription').map_elements(
+        key, return_dtype=pl.String, skip_nulls=False
+    )
+
+
+def _shadowed() -> pl.Expr:
+    """True for an ``unstated`` context whose product, SmPC, page and row key also hold a regimen-typed table context.
+
+    The table context states a column of its own (:py:data:`_COLUMN_TYPES`), so the ``unstated`` one is most likely the
+    same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows. It must
+    state a rate for a side effect: a negated or placebo-only typed context, or one without a band or percentage,
+    shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool"). It must be at
+    least as agreed as the ``unstated`` one: one run typing a cell the other two read unstated shadows nothing
+    (Thiotepa Riemser's conditioning combination, 0.33 against 0.67).
+    """
+    rated = pl.col('frequencyWord').is_not_null() | pl.col('frequencyPercent').is_not_null()
+    side_effect = pl.col('assertion').is_not_null() & ~pl.col('assertion').is_in(NOT_SIDE_EFFECTS)
+    column = pl.col('tableLocation').is_not_null() & pl.col('regimenType').is_in(_COLUMN_TYPES) & rated & side_effect
+    page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')
+    best_column = pl.col('agreement').filter(column).max().over(page)
+    return ((pl.col('regimenType') == 'unstated') & (best_column >= pl.col('agreement'))).fill_null(value=False)
+
+
+def _main_is_own(substances: dict[str, list[str]]) -> pl.Expr:
+    """True when the product's ``studiedWithPartners`` are all its own substances (Kaftrio "with ivacaftor")."""
+
+    def own(row: dict) -> bool:
+        main = row['studiedWithPartners'] or []
+        return bool(main) and set(main) <= set(substances.get(row['emaProductNumber'], []))
+
+    return pl.struct('emaProductNumber', 'studiedWithPartners').map_elements(
+        own, return_dtype=pl.Boolean, skip_nulls=False
+    )
+
+
 def _main_regimen() -> pl.Expr:
     """True for the label's main regimen: the drug alone when the label has drug-alone data, else ``studiedWith``.
 
     A context matches ``studiedWith`` when its partners are some or all of the main regimen's partners (Ibrance "with
     fulvestrant" of "with letrozole or fulvestrant") or include them all (Thalidomide "with melphalan and prednisone or
-    dexamethasone"). False everywhere when the read returned nothing.
+    dexamethasone"). Partners are canonical first (see :py:func:`canonical_partners`): Ibrance "with endocrine therapy"
+    is its main regimen. When the main regimen's partners are all the product's own substances (``mainIsOwn``), a
+    combination whose partners are all its own too (none left once they are stripped) is the main regimen: Kaftrio's
+    "IVA/TEZ/ELX in combination with IVA". False everywhere when the read returned nothing.
     """
     partners = pl.col('regimenPartners')
     main = pl.col('studiedWithPartners')
@@ -108,7 +194,7 @@ def _main_regimen() -> pl.Expr:
         (partners.list.len() > 0)
         & (main.list.len() > 0)
         & ((overlap == partners.list.len()) | (overlap == main.list.len()))
-    )
+    ) | (pl.col('mainIsOwn') & (pl.col('regimenType') == 'combination') & (partners.list.len() == 0))
     alone = pl.col('hasDrugAloneData')
     return (
         pl
@@ -173,7 +259,7 @@ def page_vote(contexts: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
     A page the observed family wins is ``product`` when its best ``product`` context is at least as agreed as its best
     ``combination`` one, or a ``product`` context is the drug alone or the main regimen; else ``combination``. So a
     drug-alone column beside a combination column keeps the page the product's, and a stray context without a
-    treatment does not.
+    treatment does not. The caller leaves out the contexts that take no part in the vote (``isShadowed``).
     """
     order = {family: rank for rank, family in enumerate(_FAMILY_ORDER)}
     product = pl.col('attribution') == 'product'
@@ -325,9 +411,15 @@ def label_contexts(
             ``regimenPartners``), for the treatments the rules leave undecided.
 
     Returns:
-        pl.DataFrame: ``contexts`` plus ``regimenType``, ``regimenPartners``, ``isMainRegimen``, ``severityScope``,
-        ``isSubset``, ``isComparator``, ``attribution``, ``populationKey`` and ``treatmentKey``; compound table terms
-        re-tagged (see :py:func:`_compound_roles`).
+        pl.DataFrame: ``contexts`` plus ``regimenType``, ``regimenPartners`` (canonical, see
+        :py:func:`canonical_partners`), ``isMainRegimen``, ``severityScope``, ``isSubset``, ``isComparator``,
+        ``attribution``, ``populationKey`` (see :py:func:`population_key`), ``treatmentKey`` (see
+        :py:func:`treatment_key`: without the product's own leading substances), ``study`` (the study the quote names,
+        see :py:func:`study_of`), ``eventKey`` (the merge key of the canonical term, filled over every assertion, see
+        :py:func:`filled_canonical`), ``variantKey`` (the row key it folds into within its final attribution, see
+        :py:func:`variant_keys`, whose ``severe`` or ``serious`` prefix may scope ``severityScope``) and ``isShadowed``
+        (see :py:func:`_shadowed`: such a context keeps its attribution but stays out of the summary); compound table
+        terms re-tagged (see :py:func:`_compound_roles`).
     """
     substances = _substances(products)
     reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
@@ -335,16 +427,22 @@ def label_contexts(
         _regimens(_compound_roles(contexts), substances, typed)
         .join(reads, on='emaProductNumber', how='left', maintain_order='left')
         .with_columns(
+            regimenPartners=_canonical_partners(substances),
+            eventKey=canonical_event_key(filled_canonical()),
+            mainIsOwn=_main_is_own(substances),
+        )
+        .with_columns(
             isMainRegimen=_main_regimen(),
             severityScope=pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False),
             isSubset=subset(),
             isComparator=comparator() | (pl.col('regimenType') == 'comparator'),
-            populationKey=pl.col('patientPopulation').map_elements(label_key, return_dtype=pl.String, skip_nulls=False),
-            treatmentKey=pl.col('treatmentDescription').map_elements(
-                label_key, return_dtype=pl.String, skip_nulls=False
+            populationKey=pl.col('patientPopulation').map_elements(
+                population_key, return_dtype=pl.String, skip_nulls=False
             ),
+            treatmentKey=_treatment_key(substances),
+            study=pl.col('evidenceQuote').map_elements(study_of, return_dtype=pl.String, skip_nulls=True),
         )
-        .drop('hasDrugAloneData', 'studiedWithPartners')
+        .drop('hasDrugAloneData', 'studiedWithPartners', 'mainIsOwn')
         .with_columns(attribution=_attribution(substances))
     )
-    return _parent_attribution(labelled)
+    return variant_keys(_parent_attribution(labelled)).with_columns(isShadowed=_shadowed())

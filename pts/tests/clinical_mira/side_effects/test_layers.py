@@ -1,4 +1,5 @@
 import json
+import math
 
 import polars as pl
 import pytest
@@ -218,7 +219,8 @@ def test_summary_not_known_does_not_outvote_a_stated_band():
         ])
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'rare'
-    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['rare']
+    # two different bands are two rates: each keeps an entry
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['not known', 'rare']
     only = summary([ctx('1', frequencyWord='not known', source='postmarketing')]).row(0, named=True)
     assert only['frequencyCategory'] == 'not known'
 
@@ -229,7 +231,7 @@ def test_summary_category_weighs_a_band_by_its_maximum_agreement():
     ]
     row = summary(split).row(0, named=True)
     assert row['frequencyCategory'] == 'common'
-    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common', 'very common']
 
 
 def test_summary_population_entry_weighs_bands_by_maximum_agreement():
@@ -244,7 +246,10 @@ def test_summary_population_entry_weighs_bands_by_maximum_agreement():
         for i in (1, 2, 3)
     ]
     entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
-    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [('adults', 'common')]
+    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [
+        ('adults', 'common'),
+        ('adults', 'very common'),
+    ]
 
 
 def test_summary_entry_carries_the_prefix_of_its_percent():
@@ -332,7 +337,8 @@ def test_patients_who_had_another_reaction_are_a_subset_entry():
 def test_summary_frequency_by_population_derives_from_highest_percent():
     row = summary([ctx('1', frequencyPercent=12.0), ctx('2', frequencyPercent=0.5)]).row(0, named=True)
     assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [
-        ('very common', 12.0)
+        ('very common', 12.0),
+        ('uncommon', 0.5),
     ]
     assert row['frequencyCategory'] == 'very common'
 
@@ -498,8 +504,9 @@ def test_summary_assertion_majority():
     ])
     assert summary(minority)['attribution'].to_list() == ['class']
     assert summary(minority)['frequencyCategory'].to_list() == [None]
+    # the product's own rate keeps the row its own (without it, its only entry would make the row other_product)
     tied = frame([
-        ctx('1', 'Hyperthermia', agreement=0.5),
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=0.5),
         ctx('1', 'Hyperthermia', assertion='other_product', frequencyWord='rare', agreement=0.5),
     ])
     assert summary(tied)['attribution'].to_list() == ['product']
@@ -858,6 +865,56 @@ def test_summary_quote_prefers_a_model_quote_at_equal_agreement():
     assert row['evidenceQuote'] == 'z model quote'
 
 
+KEYTRUDA_PAGE = (
+    'In patients with NSCLC, pneumonitis occurred in 230 (6.1%), including Grade 2, 3, 4 or 5 cases in\n'
+    '103 (2.7%), 63 (1.7%), 17 (0.4%) and 10 (0.3%), respectively. In patients\n'
+    'with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in\n'
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+CHL_QUOTE = 'ranged from 5.2% to 10.8% for cHL patients in KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148)'
+CHL_SENTENCE = (
+    'In patients with cHL, the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8% for cHL patients in '
+    'KEYNOTE-087 (n=210) and KEYNOTE-204 (n=148), respectively.'
+)
+CHL_MODEL_QUOTE = 'the incidence of pneumonitis (all Grades) ranged from 5.2% to 10.8%'
+
+
+def test_event_not_in_quote_widened_is_kept():
+    contexts, dropped = layers([row('key-1-3', 1, [event('Pneumonitis', CHL_QUOTE)])], [unit(text=KEYTRUDA_PAGE)])
+    assert dropped.height == 0
+    r = contexts.row(0, named=True)
+    assert contexts.height == 1 and r['evidenceQuote'] == CHL_SENTENCE
+    assert r['quoteWidened'] is True and r['quoteFromPage'] is False
+
+
+def test_widened_context_merge_prefers_model_quote():
+    runs = [
+        row('key-1-3', 1, [event('Pneumonitis', CHL_MODEL_QUOTE)]),
+        row('key-1-3', 2, [event('Pneumonitis', CHL_QUOTE)]),
+        row('key-1-3', 3, [event('Pneumonitis', CHL_QUOTE)]),
+    ]
+    contexts, dropped = layers(runs, [unit(text=KEYTRUDA_PAGE)])
+    assert dropped.height == 0 and contexts.height == 1
+    assert contexts['evidenceQuote'].to_list() == [CHL_MODEL_QUOTE]
+    assert contexts['quoteWidened'].to_list() == [False]
+
+
+def test_summary_quote_widened_only_when_every_context_is():
+    mixed = summary(
+        frame([
+            ctx('1', frequencyWord='common', quoteWidened=True),
+            ctx('2', frequencyWord='common', quoteWidened=False),
+        ])
+    )
+    assert mixed['quoteWidened'].to_list() == [False]
+    widened = summary(frame([ctx('1', frequencyWord='common', quoteWidened=True), ctx('2', quoteWidened=True)]))
+    assert widened['quoteWidened'].to_list() == [True]
+
+
+def test_summary_of_contexts_without_quote_widened():
+    assert summary(frame([ctx('1', frequencyWord='common')]))['quoteWidened'].to_list() == [False]
+
+
 PARENT = 'Hypersensitivity or allergic reactions'
 
 
@@ -949,6 +1006,17 @@ def test_higher_agreement_raises_confidence():
     )
     by_event = dict(rows.select('adverseEvent', 'confidence').iter_rows())
     assert by_event['Nausea'] > by_event['Headache']
+
+
+def test_confidence_counts_the_folded_contexts():
+    """A page quote of "Aminotransferase increased", folded into the ALT row, counts for that row."""
+    model = {'intercept': 0.0, 'quoteFromPage': 1.0}
+    rows = summary(
+        [ctx('1', 'ALT increased', quoteFromPage=False), ctx('2', 'Aminotransferase increased', quoteFromPage=True)],
+        confidence_model=model,
+    )
+    assert rows['adverseEvent'].to_list() == ['ALT increased']
+    assert rows['confidence'][0] == pytest.approx(1 / (1 + math.exp(-1.0)))
 
 
 TALZENNA_POOLED = 'patients receiving talazoparib in these clinical studies'
@@ -1071,26 +1139,33 @@ def test_unstated_context_in_a_combination_table_does_not_vote():
     assert _headline(row) == ('product', None, None)
 
 
-def test_unstated_context_votes_in_a_table_with_alone_and_combination_columns():
+def _two_column_table(combination_event: str) -> list[dict]:
     table = 'Table 2, Blood and lymphatic system disorders'
-    row = _capecitabine_row(
-        [
-            _capecitabine(13, 'Neutropenia', frequencyWord='common', tableLocation=table),
-            _capecitabine(
-                13,
-                'Neutropenia',
-                frequencyWord='very common',
-                tableLocation=table,
-                treatmentDescription=CAPECITABINE_COMBINATION,
-                agreement=0.33,
-            ),
-            _capecitabine(
-                13, frequencyWord='common', tableLocation=table, treatmentDescription='capecitabine monotherapy'
-            ),
-        ],
-        'Neutropenia',
-    )
+    return [
+        _capecitabine(13, 'Neutropenia', frequencyWord='common', tableLocation=table),
+        _capecitabine(
+            13,
+            combination_event,
+            frequencyWord='very common',
+            tableLocation=table,
+            treatmentDescription=CAPECITABINE_COMBINATION,
+            agreement=0.33,
+        ),
+        _capecitabine(13, frequencyWord='common', tableLocation=table, treatmentDescription='capecitabine monotherapy'),
+    ]
+
+
+def test_unstated_context_votes_in_a_table_with_alone_and_combination_columns():
+    row = _capecitabine_row(_two_column_table('Anaemia'), 'Neutropenia')
     assert _headline(row) == ('product', 'common', None)
+
+
+def test_unstated_context_beside_its_event_s_combination_column_does_not_vote():
+    # the same event in a regimen-typed column of the table: the unstated cell is that column read without its treatment
+    # (as agreed as the column, so it is shadowed)
+    unstated, *columns = _two_column_table('Neutropenia')
+    row = _capecitabine_row([unstated | {'agreement': 0.33}, *columns], 'Neutropenia')
+    assert _headline(row) == ('combination', 'very common', CAPECITABINE_COMBINATION)
 
 
 def test_bandless_unstated_context_outside_a_combination_table_takes_the_combination_band():
@@ -1142,7 +1217,7 @@ def test_block_is_the_named_table_on_its_smpc(location, smpc, votes):
     [
         # a table named mid-string is not read as that table: the context's block is its page
         (CAPECITABINE_TABLE_6, True),
-        (None, False),
+        ('Blood and lymphatic system disorders, Very Common All grades', False),
     ],
 )
 def test_table_named_mid_string_falls_back_to_the_page_block(combination_location, votes):
@@ -1164,3 +1239,463 @@ def test_table_named_mid_string_falls_back_to_the_page_block(combination_locatio
         'Constipation',
     )
     assert row['frequencyCategory'] == ('very common' if votes else None)
+
+
+def test_rybelsus_p9_unnamed_table_shares_its_page_block_with_prose_combination():
+    # Rybelsus p9: a table without a name is its page's block, with the prose under it (Part A; plan C's captions)
+    row = summary(
+        [
+            ctx(
+                '9',
+                'Flatulence',
+                frequencyWord='common',
+                tableLocation='Gastrointestinal disorders row; Common column',
+                evidenceQuote='Flatulence',
+            ),
+            ctx(
+                '9',
+                'Hypoglycaemia',
+                frequencyPercent=0.1,
+                severity='severe',
+                treatmentDescription='with sulfonylurea',
+                evidenceQuote='Severe hypoglycaemia was primarily observed when semaglutide was used with a',
+            ),
+        ],
+        inn='semaglutide',
+        read=regimens(alone=True, partners=[]),
+        types={'with sulfonylurea': ('combination', ['sulfonylurea'])},
+    )
+    flatulence = rows_by_event(row)['Flatulence']
+    assert _headline(flatulence) == ('product', None, None)
+
+
+KALYDECO_TABLE_4 = 'Table 4, Nervous system disorders'
+KALYDECO_COMBINATION = 'ivacaftor in combination with ivacaftor/tezacaftor/elexacaftor'
+
+
+def _kalydeco(contexts: list[dict]) -> dict:
+    """Kalydeco p13-14: Table 4 holds rows marked as seen with the combination (Flatulence on p14)."""
+    marked = ctx(
+        '14',
+        'Flatulence',
+        smpcId='P1#1',
+        frequencyWord='common',
+        treatmentDescription=KALYDECO_COMBINATION,
+        tableLocation='Table 4, Gastrointestinal disorders',
+        evidenceQuote='Flatulence common',
+    )
+    return rows_by_event(
+        summary(
+            [marked, *contexts],
+            inn='ivacaftor',
+            read=regimens(alone=True, partners=[]),
+            types={
+                KALYDECO_COMBINATION: ('combination', ['ivacaftor', 'tezacaftor', 'elexacaftor']),
+                'ivacaftor monotherapy': ('alone', []),
+            },
+        )
+    )
+
+
+def _kalydeco_dizziness() -> list[dict]:
+    return [
+        ctx(
+            '13',
+            'Dizziness',
+            smpcId='P1#1',
+            frequencyPercent=9.2,
+            treatmentDescription='ivacaftor monotherapy',
+            evidenceQuote='dizziness (9.2%)',
+        ),
+        ctx(
+            '13',
+            'Dizziness',
+            smpcId='P1#1',
+            frequencyWord='very common',
+            tableLocation=KALYDECO_TABLE_4,
+            evidenceQuote='Dizziness very common',
+        ),
+    ]
+
+
+def test_kalydeco_dizziness_table_of_combination_rows_gives_no_band():
+    # Table 4 holds the combination's marked rows: its band does not vote; the monotherapy percent derives it (Part A)
+    row = _kalydeco(_kalydeco_dizziness())['Dizziness']
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'derived'
+    assert row['evidenceQuote'] == 'dizziness (9.2%)'
+
+
+def test_kalydeco_dizziness_beside_its_combination_row_derives_its_band():
+    combination = ctx(
+        '14',
+        'Dizziness',
+        smpcId='P1#1',
+        frequencyWord='common',
+        treatmentDescription=KALYDECO_COMBINATION,
+        tableLocation=KALYDECO_TABLE_4,
+        evidenceQuote='Dizziness common',
+    )
+    row = _kalydeco([*_kalydeco_dizziness(), combination])['Dizziness']
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'derived'
+
+
+def test_kalydeco_monotherapy_row_without_primary_stays_null():
+    # D46: a table holding the combination's rows gives no band to a row with no drug-alone rate (Part C's captions)
+    ear_pain = ctx(
+        '14',
+        'Ear pain',
+        smpcId='P1#1',
+        frequencyWord='common',
+        tableLocation='Table 4, Ear and labyrinth disorders',
+        evidenceQuote='Ear pain common',
+    )
+    row = _kalydeco([ear_pain])['Ear pain']
+    assert _headline(row) == ('product', None, None)
+    assert row['frequencyCategorySource'] is None
+
+
+IBRANCE_TABLE_4 = 'Table 4, Investigations, Very common'
+
+
+def _ibrance_alt(grade_4_percent: float) -> list[tuple]:
+    rows = summary(
+        [
+            ctx(
+                '11',
+                'ALT increased',
+                frequencyWord='very common',
+                frequencyPercent=10.6,
+                severity='all grades',
+                tableLocation=IBRANCE_TABLE_4,
+            ),
+            ctx(
+                '11',
+                'ALT increased',
+                frequencyWord='very common',
+                frequencyPercent=grade_4_percent,
+                severity='grade 4',
+                tableLocation=IBRANCE_TABLE_4,
+                agreement=0.67,
+            ),
+        ],
+        inn='palbociclib',
+    )
+    row = rows.row(0, named=True)
+    assert row['frequencyCategory'] == 'very common'
+    return [(e['severityScope'], e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']]
+
+
+def test_ibrance_grade4_entry_band_from_own_percent():
+    # Ibrance Table 4: "ALT increased 92 (10.6) 18 (2.1) 1 (0.1)" under the very common heading
+    assert _ibrance_alt(0.1) == [('all', 'very common', 10.6), ('grade 4', 'uncommon', 0.1)]
+    # a stated 0% gives no band, and the entry keeps its rate
+    assert _ibrance_alt(0.0) == [('all', 'very common', 10.6), ('grade 4', None, 0.0)]
+
+
+def test_scoped_entry_without_percent_is_dropped():
+    row = summary([
+        ctx('11', 'ALT increased', frequencyWord='very common', frequencyPercent=10.6),
+        ctx('11', 'ALT increased', frequencyWord='very common', severity='grade 4', agreement=0.67),
+    ]).row(0, named=True)
+    assert [e['severityScope'] for e in row['frequencyByPopulation']] == ['all']
+
+
+AFSTYLA_QUOTE = 'may in some cases progress to severe anaphylaxis (including shock)'
+
+
+def test_afstyla_anaphylaxis_is_class():
+    row = summary([
+        ctx('7', 'Anaphylaxis', agreement=0.33, evidenceQuote=AFSTYLA_QUOTE),
+        ctx(
+            '7',
+            'anaphylaxis',
+            assertion='class_effect',
+            frequencyWord='rare',
+            agreement=0.33,
+            evidenceQuote=AFSTYLA_QUOTE,
+        ),
+    ]).row(0, named=True)
+    assert [e['attribution'] for e in row['frequencyByPopulation']] == ['class']
+    assert _headline(row) == ('class', None, None)
+    assert row['frequencyCategorySource'] is None
+
+
+def test_afstyla_severe_anaphylaxis_is_class():
+    # the stored Afstyla p7 contexts: every one severe, so the class "rare" rate gives no entry of its own
+    row = summary([
+        ctx('7', 'Anaphylaxis', severity='severe', agreement=0.33, evidenceQuote=AFSTYLA_QUOTE),
+        ctx(
+            '7',
+            'anaphylaxis',
+            assertion='class_effect',
+            frequencyWord='rare',
+            severity='severe',
+            agreement=0.33,
+            evidenceQuote=AFSTYLA_QUOTE,
+        ),
+        ctx(
+            '7', 'anaphylaxis', assertion='class_effect', severity='severe', agreement=0.33, evidenceQuote=AFSTYLA_QUOTE
+        ),
+    ]).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
+    assert _headline(row) == ('class', None, None)
+    assert row['frequencyCategorySource'] is None
+
+
+def test_row_with_an_own_rate_stays_product():
+    # an own severe rate keeps the row the product's, though only the class rate states a band
+    row = summary([
+        ctx('7', 'Anaphylaxis', severity='severe', frequencyPercent=0.5, agreement=0.33, evidenceQuote=AFSTYLA_QUOTE),
+        ctx('7', 'anaphylaxis', assertion='class_effect', frequencyWord='rare', agreement=0.33),
+    ]).row(0, named=True)
+    assert row['attribution'] == 'product'
+
+
+def test_row_without_entries_keeps_its_attribution():
+    row = summary([ctx('7', 'Anaphylaxis', evidenceQuote=AFSTYLA_QUOTE)]).row(0, named=True)
+    assert row['frequencyByPopulation'] == []
+    assert row['attribution'] == 'product'
+
+
+def rows_by_event(rows: pl.DataFrame) -> dict[str, dict]:
+    return {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+
+
+KALYDECO_IVA_TEZ_ELX = 'ivacaftor/tezacaftor/elexacaftor in combination with ivacaftor'
+KALYDECO_TYPES = {
+    'ivacaftor': ('alone', []),
+    'patients who received ivacaftor': ('alone', []),
+    KALYDECO_IVA_TEZ_ELX: ('combination', ['tezacaftor', 'elexacaftor']),
+}
+STUDY_445_111 = (
+    'During study 445-111 in patients aged 2 to less than 6 years, 15 (20.0%) subjects had at least 1 rash event, '
+    '4 (9.8%) females and 11 (32.4%) males.'
+)
+
+
+def _rash_entries(contexts: list[dict], *, inn: str = 'ivacaftor', **kw) -> list[dict]:
+    rows = summary(contexts, inn=inn, read=kw.pop('read', regimens(alone=True, partners=[])), **kw)
+    return rows_by_event(rows)['Rash']['frequencyByPopulation']
+
+
+def test_kalydeco_males_two_studies_stay_apart():
+    contexts = [
+        ctx('17', 'Rash', smpcId='P1#1', frequencyPercent=32.4, patientPopulation='males', evidenceQuote=STUDY_445_111),
+        ctx(
+            '15',
+            'Rash',
+            smpcId='P1#1',
+            frequencyPercent=5.8,
+            patientPopulation='males',
+            evidenceQuote='The incidence of rash events by patient sex was 5.8% in males (study 445-102)',
+        ),
+    ]
+    entries = _rash_entries(contexts, types=KALYDECO_TYPES)
+    assert sorted((e['frequencyPercent'], e['study']) for e in entries) == [(5.8, '445-102'), (32.4, '445-111')]
+
+
+KAFTRIO = 'ivacaftor;tezacaftor;elexacaftor'
+KAFTRIO_TREATED = 'IVA/TEZ/ELX-treated patients'
+KAFTRIO_FEMALES = (
+    'The incidence of rash events by patient sex was 5.8% in males and 16.3% in females in IVA/TEZ/ELX-treated'
+)
+
+
+def _kaftrio_rash(unstated_percent: float) -> list[dict]:
+    """Kaftrio p13: rash events in females, read once with its treatment and once without."""
+    common = {'smpcId': 'P1#1', 'termCanonical': 'Rash', 'patientPopulation': 'females'}
+    return [
+        ctx(
+            '13',
+            'Rash events',
+            frequencyPercent=16.3,
+            treatmentDescription=KAFTRIO_TREATED,
+            agreement=0.67,
+            evidenceQuote=KAFTRIO_FEMALES,
+            **common,
+        ),
+        ctx('13', 'Rash', frequencyPercent=unstated_percent, agreement=0.33, evidenceQuote=KAFTRIO_FEMALES, **common),
+    ]
+
+
+def _kaftrio_entries(contexts: list[dict]) -> list[dict]:
+    return _rash_entries(
+        contexts,
+        inn=KAFTRIO,
+        read=regimens(alone=False, partners=['ivacaftor']),
+        types={KAFTRIO_TREATED: ('alone', [])},
+    )
+
+
+def test_unstated_entry_folds_into_alone_same_rate():
+    entries = _kaftrio_entries(_kaftrio_rash(16.3))
+    assert [(e['frequencyPercent'], e['regimenType'], e['treatmentDescription'], e['agreement']) for e in entries] == [
+        (16.3, 'alone', KAFTRIO_TREATED, 0.67)
+    ]
+
+
+def test_unstated_entry_with_other_rate_kept():
+    entries = _kaftrio_entries(_kaftrio_rash(13.6))
+    assert sorted((e['frequencyPercent'], e['regimenType']) for e in entries) == [
+        (13.6, 'unstated'),
+        (16.3, 'alone'),
+    ]
+
+
+def test_outvoted_entry_flagged():
+    contexts = frame([
+        ctx('1', 'Hyperthermia', frequencyWord='common', agreement=1.0, page=1),
+        ctx('2', 'Hyperthermia', frequencyWord='very common', agreement=0.33, page=2),
+        ctx('2', 'Hyperthermia', assertion='class_effect', frequencyWord='rare', agreement=0.67, page=2),
+    ])
+    entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
+    assert [(e['frequencyCategory'], e['attribution'], e['outvoted']) for e in entries] == [
+        ('common', 'product', False),
+        ('rare', 'class', False),
+        ('very common', 'product', True),
+    ]
+
+
+def _kalydeco_rash() -> list[dict]:
+    """Kalydeco rash on pages 13-17: the drug alone read with and without its treatment, and the combination."""
+    rash = {'smpcId': 'P1#1', 'termCanonical': 'Rash'}
+    young, older = 'patients aged 2 to less than 6 years', 'patients aged 6 years and older'
+    return [
+        ctx('13', 'Rash', frequencyPercent=11.8, patientPopulation=young, evidenceQuote='rash (11.8%)', **rash),
+        ctx(
+            '13',
+            'Rash',
+            frequencyPercent=11.8,
+            patientPopulation=young,
+            treatmentDescription='ivacaftor',
+            agreement=0.67,
+            evidenceQuote='rash (11.8%)',
+            **rash,
+        ),
+        ctx('13', 'Rash', frequencyPercent=12.8, patientPopulation=older, evidenceQuote='rash (12.8%)', **rash),
+        ctx(
+            '13',
+            'Rash',
+            frequencyPercent=12.8,
+            patientPopulation=older,
+            treatmentDescription='patients who received ivacaftor',
+            agreement=0.33,
+            evidenceQuote='rash (12.8%)',
+            **rash,
+        ),
+        ctx(
+            '14',
+            'Rash',
+            frequencyWord='very common',
+            tableLocation='Table 4, Skin and subcutaneous tissue disorders',
+            evidenceQuote='Rash very common',
+            **rash,
+        ),
+        ctx(
+            '15',
+            'Rash events',
+            frequencyPercent=5.8,
+            patientPopulation='males',
+            treatmentDescription='ivacaftor/tezacaftor/elexacaftor-treated patients',
+            agreement=0.67,
+            evidenceQuote='The incidence of rash events by patient sex was 5.8% in males and 16.3% in females',
+            **rash,
+        ),
+        ctx(
+            '17',
+            'rash',
+            frequencyPercent=32.4,
+            patientPopulation='males aged 2 to less than 6 years',
+            treatmentDescription=KALYDECO_IVA_TEZ_ELX,
+            agreement=0.67,
+            evidenceQuote=STUDY_445_111,
+            **rash,
+        ),
+        ctx(
+            '17',
+            'rash',
+            frequencyPercent=32.4,
+            patientPopulation='males aged 2 to less than 6 years',
+            agreement=0.33,
+            evidenceQuote='15 (20.0%) subjects had at least 1 rash event, 4 (9.8%) females and 11 (32.4%) males.',
+            **rash,
+        ),
+    ]
+
+
+def test_merging_loses_no_rate():
+    entries = _rash_entries(_kalydeco_rash(), types=KALYDECO_TYPES)
+    rates = {(e['frequencyPercent'], e['frequencyCategory'], e['severityScope']) for e in entries}
+    assert rates == {
+        (11.8, 'very common', 'all'),
+        (12.8, 'very common', 'all'),
+        (None, 'very common', 'all'),
+        (5.8, 'common', 'all'),
+        (32.4, 'very common', 'all'),
+    }
+    assert len(entries) < 8  # Part A gave one entry per context
+
+
+RYBREVANT_LAZERTINIB = 'Rybrevant in combination with lazertinib'
+RYBREVANT_EITHER_FORM = 'Rybrevant (either intravenous or subcutaneous form) in combination with lazertinib'
+
+
+def test_two_rates_under_one_merged_key_stay_two_entries():
+    """Rybrevant rash: 89% and 87% with lazertinib, whose wordings share one entry key, keep both rates."""
+    contexts = [
+        ctx('12', 'Rash', frequencyPercent=89.0, treatmentDescription=RYBREVANT_LAZERTINIB, evidenceQuote='rash 89%'),
+        ctx('37', 'Rash', frequencyPercent=87.0, treatmentDescription=RYBREVANT_EITHER_FORM, evidenceQuote='rash 87%'),
+    ]
+    entries = _rash_entries(
+        contexts,
+        inn='amivantamab',
+        types={
+            RYBREVANT_LAZERTINIB: ('combination', ['lazertinib']),
+            RYBREVANT_EITHER_FORM: ('combination', ['lazertinib']),
+        },
+    )
+    assert sorted(e['frequencyPercent'] for e in entries) == [87.0, 89.0]
+
+
+def test_word_only_entry_folds_into_same_band_percent():
+    contexts = [
+        ctx('1', frequencyPercent=25.0, patientPopulation='adults', agreement=0.67),
+        ctx('2', frequencyWord='very common', patientPopulation='adults', agreement=1.0),
+    ]
+    entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
+    assert [(e['frequencyPercent'], e['frequencyCategory'], e['agreement']) for e in entries] == [
+        (25.0, 'very common', 1.0)
+    ]
+
+
+def test_libtayo_arthritis_two_column_groups_keep_the_part_a_headline():
+    """Libtayo p14 Table 2: monotherapy group "Uncommon 0.9 0.2", combination with chemotherapy group "Common 1.0 0".
+
+    The groups read without their treatment vote as the drug's own and tie; the higher band wins, as in Part A. The
+    column-group header that would part them is plan C's.
+    """
+    quote = 'Arthritis Uncommon 0.9 0.2 Common 1.0 0'
+    cells = [
+        ('Uncommon', 0.9, 'group 1, first numeric column'),
+        ('Uncommon', 0.2, 'group 1, second numeric column'),
+        ('Common', 1.0, 'group 2, first numeric column'),
+        ('Common', 0.0, 'group 2, second numeric column'),
+    ]
+    contexts = [
+        ctx(
+            '1',
+            'Arthritis',
+            page=14,
+            frequencyWord=word,
+            frequencyPercent=percent,
+            tableLocation=location,
+            agreement=0.67,
+            evidenceQuote=quote,
+        )
+        for word, percent, location in cells
+    ]
+    row = summary(contexts, inn='cemiplimab', read=regimens(alone=True, partners=[])).row(0, named=True)
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'stated'

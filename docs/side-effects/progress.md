@@ -70,3 +70,33 @@ Notes: `research/prior-art-and-benchmarks.md`, `research/label-sources.md`,
   keeps). Default view: OnSIDES recall −0.027, all of it held by non-product rows. 4,102 headlines lost against the
   baseline, each with a reason. `research/2026-12-16-part-a-rebuild.md`.
 - Readers for 10 labels prepared; their reports are pending.
+
+## 2026-12-17 — Part B rebuilt and scored
+
+- **Part B rebuilt the full run from the stored extractions, with no extraction computed.** It added:
+  - widened quotes;
+  - the readers' voting rules;
+  - a 4.1 indication read;
+  - PDF version fields;
+  - entry keys with rate, study and `outvoted`;
+  - term variants folded within a label.
+- **Result: snapshot `efc671f659fa-p14e16e13` (logic v10).** It has 114,056 summary rows plus 255 rejected (product
+  110,177, combination 2,576, other_product 785, class 553, component 220).
+- **Run 1 (v9, `pffc5462b`) failed four gates:** lost rates on severe and serious folds, cross-attribution folds,
+  Thiotepa Riemser moved by a minority typed reading, and the judge at 0.9776. The four 12a fixes and the agreement
+  rule for shadowing followed. A rerun at v9 was refused by the write-once check, so logic_version became 10 (D57).
+- **Gates on v10:**
+  - rows and entries pass (no Part A rate lost);
+  - OnSIDES recall is at most −0.0009, within a −0.005 tolerance;
+  - the judge is 0.9827 like for like (95% 0.978–0.987);
+  - the widened read has 0 failures in 40;
+  - gold percent-union precision is −0.0070 (2 false positives among about 150), accepted by the controller's ruling
+    under David's "don't stop unless widely off" (D58). David has not yet confirmed this.
+- **Readers:**
+  - Keytruda and Afstyla: 99.3% of rows have the right attribution and headline;
+  - Ibrance: 60 of 60 right;
+  - Kalydeco attribution: 39 of 44 right, against about 61% in Part A;
+  - Rybelsus attribution: 45 of 45 right.
+  - The findings not fixed are in the backlog for plan C.
+- **Claude:** $7.31 of the $12 budget.
+- **Decisions:** D49–D58. Note: `research/2026-12-17-part-b-rebuild.md`.

@@ -58,21 +58,31 @@ def _is_prose_only(summary: pl.DataFrame) -> pl.Expr:
 
 
 def select_for_judging(
-    summary: pl.DataFrame, sample_share: float = 0.05, seed: int = 0, prose_share: float = 0.5
+    summary: pl.DataFrame,
+    sample_share: float = 0.05,
+    seed: int = 0,
+    prose_share: float = 0.5,
+    widened_share: float = 0.15,
 ) -> pl.DataFrame:
-    """Select the rows to judge: disagreements, then seeded shares of the prose-only and the other agreed rows.
+    """Select the rows to judge: a seeded share of the widened rows, disagreements, and shares of the agreed ones.
 
-    Every row with ``agreement < 1``, a seeded ``prose_share`` of the prose-only agreed rows and a seeded
-    ``sample_share`` of the other agreed rows. A prose-only row is agreed, has no ``tableContext`` and no
-    ``frequencyCategory``; a summary without ``tableContext`` has none.
+    A row with ``quoteWidened`` is in the ``widened`` stratum and in no other: a seeded ``widened_share`` of those rows,
+    agreed or not. Of the other rows, every one with ``agreement < 1``, a seeded ``prose_share`` of the prose-only
+    agreed rows and a seeded ``sample_share`` of the rest of the agreed rows. A prose-only row is agreed, has no
+    ``tableContext`` and no ``frequencyCategory``; a summary without ``tableContext`` has none. A summary without
+    ``quoteWidened`` has no widened rows.
 
     Returns:
-        pl.DataFrame: The selected rows in the order of ``summary``, with ``judgeReason`` (``disagreement``,
-        ``prose_only`` or ``sample``).
+        pl.DataFrame: The selected rows in the order of ``summary``, with ``judgeReason`` (``widened``,
+        ``disagreement``, ``prose_only`` or ``sample``).
     """
-    indexed = summary.with_row_index('_row').with_columns(_is_prose_only(summary).alias('_prose'))
-    prose = indexed.filter(pl.col('_prose'))
-    other = indexed.filter((pl.col('agreement') >= 1) & ~pl.col('_prose'))
+    widened = pl.col('quoteWidened').fill_null(False) if 'quoteWidened' in summary.columns else pl.lit(False)
+    indexed = summary.with_row_index('_row').with_columns(
+        widened.alias('_widened'), _is_prose_only(summary).alias('_prose')
+    )
+    rest = indexed.filter(~pl.col('_widened'))
+    prose = rest.filter(pl.col('_prose'))
+    other = rest.filter((pl.col('agreement') >= 1) & ~pl.col('_prose'))
 
     def draw(frame: pl.DataFrame, share: float) -> pl.DataFrame:
         return frame.sample(n=round(frame.height * share), seed=seed) if frame.height else frame
@@ -80,12 +90,15 @@ def select_for_judging(
     return (
         pl
         .concat([
-            indexed.filter(pl.col('agreement') < 1).with_columns(pl.lit('disagreement').alias('judgeReason')),
+            draw(indexed.filter(pl.col('_widened')), widened_share).with_columns(
+                pl.lit('widened').alias('judgeReason')
+            ),
+            rest.filter(pl.col('agreement') < 1).with_columns(pl.lit('disagreement').alias('judgeReason')),
             draw(prose, prose_share).with_columns(pl.lit('prose_only').alias('judgeReason')),
             draw(other, sample_share).with_columns(pl.lit('sample').alias('judgeReason')),
         ])
         .sort('_row')
-        .drop('_row', '_prose')
+        .drop('_row', '_widened', '_prose')
     )
 
 
@@ -134,9 +147,9 @@ def cap_judging(
     """Keep rows of ``selected`` so that at most ``max_requests`` judge requests are sent.
 
     Rows with a stored ``ok`` judgement (or no units) cost no request and are all kept. Of the rest, a seeded random
-    order comes first for the ``round(max_requests * sample_reserve)`` reserved rows of ``sample`` (the larger half) and
-    ``prose_only``, a short group's remainder going to the other; then the ``disagreement`` rows, then the rest,
-    truncated to the cap.
+    order comes first for the ``widened`` rows, then for the ``round(max_requests * sample_reserve)`` reserved rows of
+    ``sample`` (the larger half) and ``prose_only``, a short group's remainder going to the other; then the
+    ``disagreement`` rows, then the rest, truncated to the cap.
 
     Returns:
         pl.DataFrame: The kept rows in the order of ``selected``; ``selected`` itself when ``max_requests`` is None
@@ -155,7 +168,7 @@ def cap_judging(
         return selected
     rng = random.Random(seed)
     groups: dict[str, list[int]] = {}
-    for reason in ('disagreement', 'sample', 'prose_only'):
+    for reason in ('widened', 'disagreement', 'sample', 'prose_only'):
         groups[reason] = [i for i in costly if rows[i]['judgeReason'] == reason]
         rng.shuffle(groups[reason])
     reserve = round(max_requests * sample_reserve)
@@ -163,7 +176,8 @@ def cap_judging(
     take_prose = min(len(groups['prose_only']), reserve - take_sample)
     take_sample = min(len(groups['sample']), reserve - take_prose)
     ordered = (
-        groups['sample'][:take_sample]
+        groups['widened']
+        + groups['sample'][:take_sample]
         + groups['prose_only'][:take_prose]
         + groups['disagreement']
         + groups['sample'][take_sample:]

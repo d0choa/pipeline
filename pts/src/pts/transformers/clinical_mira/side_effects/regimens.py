@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from pts.transformers.clinical_mira.side_effects.extract import run_records
 from pts.transformers.clinical_mira.side_effects.schemas import MainRegimen, RegimenType, load_prompt
+from pts.transformers.clinical_mira.side_effects.terms import abbreviates
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
 from pts.transformers.clinical_mira.staged_outputs import schema_digest
 
@@ -105,6 +106,16 @@ NAME = re.compile(
     r'^[a-z][a-z0-9-]{2,}( (vedotin|deruxtecan|tesirine|mafodotin|ozogamicin|tiuxetan|pegol|alfa|beta))?$'
 )
 SPLIT = re.compile(r',|/|\band\b|\bor\b|\bplus\b|\+')
+_AROMATASE_INHIBITORS = frozenset({'letrozole', 'anastrozole', 'exemestane'})
+_ENDOCRINE = _AROMATASE_INHIBITORS | {'fulvestrant', 'tamoxifen'}
+PARTNER_CLASSES: dict[str, frozenset[str]] = {
+    'endocrine therapy': _ENDOCRINE,
+    'endocrine': _ENDOCRINE,
+    'hormonal therapy': _ENDOCRINE,
+    'aromatase inhibitor': _AROMATASE_INHIBITORS,
+    'aromatase inhibitors': _AROMATASE_INHIBITORS,
+}
+"""Class words the labels write for a partner (Ibrance "endocrine therapy"), to their member drugs."""
 
 
 def canonical_partner(name: str) -> str:
@@ -115,6 +126,26 @@ def canonical_partner(name: str) -> str:
     while (stripped := TRAILING.sub('', text)) != text:
         text = stripped
     return text
+
+
+def canonical_partners(partners: list[str], substances: list[str], main: list[str] | None) -> list[str]:
+    """Sorted, unique partners, matched against the product's substances and its main regimen's partners ``main``.
+
+    A token that :py:func:`abbreviates` exactly one of ``substances`` becomes it (Kaftrio IVA is ivacaftor); a class
+    word of :py:data:`PARTNER_CLASSES` becomes the members it shares with ``main``, or stays when it shares none. Any
+    other partner is unchanged.
+    """
+    names: set[str] = set()
+    for partner in partners:
+        own = [s for s in substances if abbreviates(partner, s)]
+        members = PARTNER_CLASSES.get(partner, frozenset()) & set(main or [])
+        if len(own) == 1:
+            names.add(own[0])
+        elif members:
+            names |= members
+        else:
+            names.add(partner)
+    return sorted(names)
 
 
 def _partners(treatment: str, substances: list[str]) -> list[str] | None:
@@ -195,7 +226,14 @@ def _substances(inn: str | None) -> list[str]:
     return [s.strip().lower() for s in INN_SPLIT.split(inn or '') if s.strip()]
 
 
-def regimen_revision(model: str, system_prompt: str, response_model: type[BaseModel]) -> str:
+def regimen_revision(
+    model: str,
+    system_prompt: str,
+    response_model: type[BaseModel],
+    *,
+    effort: str = REGIMEN_EFFORT,
+    max_tokens: int = REGIMEN_MAX_TOKENS,
+) -> str:
     """The sha256 hex of what shapes an answer: the schema digest, prompt, model, effort and token cap."""
     document = json.dumps(
         {
@@ -203,8 +241,8 @@ def regimen_revision(model: str, system_prompt: str, response_model: type[BaseMo
             'prompt': system_prompt,
             'model': model,
             'render_version': UNIT_RENDER_VERSION,
-            'effort': REGIMEN_EFFORT,
-            'max_tokens': REGIMEN_MAX_TOKENS,
+            'effort': effort,
+            'max_tokens': max_tokens,
         },
         sort_keys=True,
     )

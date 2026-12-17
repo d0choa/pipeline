@@ -520,3 +520,237 @@ def test_keytruda_either_or_column_scoped_with_or():
     contexts = [ctx('17', 'Proteinuria', frequencyWord='very common', treatmentDescription=column)]
     row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
     assert (row['attribution'], row['frequencyCategoryRegimen']) == ('combination', 'with axitinib or lenvatinib')
+
+
+KAFTRIO = 'ivacaftor;tezacaftor;elexacaftor'
+KAFTRIO_READ = regimens(alone=False, studied_with='with ivacaftor', partners=['ivacaftor'])
+KAFTRIO_COMBINATION = 'IVA/TEZ/ELX in combination with IVA'
+
+
+def test_kaftrio_main_regimen_with_iva_is_product():
+    contexts = [
+        ctx(
+            '9',
+            'Headache',
+            frequencyWord='very common',
+            treatmentDescription=KAFTRIO_COMBINATION,
+            tableLocation='Table 3, Nervous system disorders',
+        )
+    ]
+    types = {KAFTRIO_COMBINATION: ('combination', ['iva'])}
+    r = labelled(contexts, inn=KAFTRIO, read=KAFTRIO_READ, types=types).row(0, named=True)
+    assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == (['ivacaftor'], True, 'product')
+
+
+def test_kaftrio_combination_with_own_substance_only_is_main_regimen():
+    """The typing pass strips own substances: "IVA/TEZ/ELX in combination with IVA" types as a combination of none."""
+    contexts = [ctx('9', 'Headache', frequencyWord='very common', treatmentDescription=KAFTRIO_COMBINATION)]
+    types = {KAFTRIO_COMBINATION: ('combination', [])}
+    r = labelled(contexts, inn=KAFTRIO, read=KAFTRIO_READ, types=types).row(0, named=True)
+    assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == ([], True, 'product')
+
+
+def test_own_substance_only_combination_not_main_when_main_names_another_drug():
+    contexts = [ctx('9', 'Neutropenia', frequencyWord='very common', treatmentDescription=ENDOCRINE)]
+    types = {ENDOCRINE: ('combination', [])}
+    r = labelled(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
+
+
+ENDOCRINE = 'palbociclib in combination with endocrine therapy'
+
+
+@pytest.mark.parametrize('partner', ['endocrine', 'endocrine therapy'])
+def test_endocrine_therapy_covers_letrozole_and_fulvestrant(partner):
+    contexts = [ctx('9', 'Neutropenia', frequencyPercent=80.6, treatmentDescription=ENDOCRINE)]
+    types = {ENDOCRINE: ('combination', [partner])}
+    r = labelled(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == (
+        ['fulvestrant', 'letrozole'],
+        True,
+        'product',
+    )
+    row = summary(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'very common',
+        None,
+    )
+
+
+def test_class_word_without_main_partners_kept():
+    contexts = [ctx('9', 'Neutropenia', frequencyPercent=80.6, treatmentDescription=ENDOCRINE)]
+    types = {ENDOCRINE: ('combination', ['endocrine therapy'])}
+    r = labelled(contexts, inn='palbociclib', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['regimenPartners'], r['attribution']) == (
+        'combination',
+        ['endocrine therapy'],
+        'combination',
+    )
+
+
+AXITINIB_OR_LENVATINIB = 'In combination with axitinib or lenvatinib'
+
+
+def _keytruda_181(**kw) -> dict:
+    return ctx('2', 'urinary tract infection', smpcId='P1#2', page=181, frequencyWord='very common', **kw)
+
+
+def test_keytruda_repeated_smpc_unstated_does_not_vote():
+    # Keytruda's second SmPC, page 181: the axitinib or lenvatinib column, and the same cell read without its treatment
+    contexts = [
+        _keytruda_181(
+            treatmentDescription=AXITINIB_OR_LENVATINIB,
+            tableLocation='Table 2, axitinib or lenvatinib column, Very common row',
+            agreement=0.33,
+        ),
+        _keytruda_181(
+            tableLocation=f'Table 2 | Infections and infestations | Very common | {AXITINIB_OR_LENVATINIB}',
+            agreement=0.33,
+        ),
+    ]
+    shadowed = labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list()
+    assert shadowed == [False, True]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'combination',
+        'very common',
+        'with axitinib or lenvatinib',
+    )
+    entries = {(e['regimenType'], e['attribution']) for e in row['frequencyByPopulation']}
+    assert ('unstated', 'product') not in entries
+
+
+def test_kalydeco_marked_row_is_combination():
+    # Kalydeco page 14: "Flatulence† common", the dagger marking a reaction seen with ivacaftor/tezacaftor/elexacaftor
+    table = 'Table 4, Gastrointestinal disorders'
+    contexts = [
+        ctx(
+            '14',
+            'Flatulence',
+            frequencyWord='common',
+            treatmentDescription='ivacaftor in combination with ivacaftor/tezacaftor/elexacaftor',
+            tableLocation=table,
+            agreement=0.33,
+            evidenceQuote='Flatulence† common',
+        ),
+        ctx(
+            '14',
+            'Flatulence',
+            frequencyWord='common',
+            tableLocation=table,
+            agreement=0.33,
+            evidenceQuote='Flatulence† common',
+        ),
+    ]
+    assert labelled(contexts, inn='ivacaftor', read=ALONE_READ)['isShadowed'].to_list() == [False, True]
+    row = summary(contexts, inn='ivacaftor', read=ALONE_READ).row(0, named=True)
+    assert row['attribution'] == 'combination'
+
+
+def test_better_agreed_typed_context_shadows():
+    contexts = [
+        _keytruda_181(
+            treatmentDescription=AXITINIB_OR_LENVATINIB,
+            tableLocation='Table 2, axitinib or lenvatinib column, Very common row',
+            agreement=0.67,
+        ),
+        _keytruda_181(
+            tableLocation=f'Table 2 | Infections and infestations | Very common | {AXITINIB_OR_LENVATINIB}',
+            agreement=0.33,
+        ),
+    ]
+    assert labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list() == [False, True]
+
+
+THIOTEPA_CONDITIONING = 'conditioning treatment including thiotepa'
+
+
+def test_thiotepa_riemser_less_agreed_typed_cell_shadows_nothing():
+    # Thiotepa Riemser page 10: one run reads the cell as the conditioning combination, two runs as unstated
+    contexts = [
+        ctx(
+            '10',
+            'Abdominal pain',
+            frequencyWord='very common',
+            treatmentDescription=THIOTEPA_CONDITIONING,
+            tableLocation='Gastrointestinal disorders; Very common column',
+            agreement=0.33,
+        ),
+        ctx(
+            '10',
+            'Abdominal pain',
+            frequencyWord='very common',
+            tableLocation='Gastrointestinal disorders / Very common',
+            agreement=0.67,
+        ),
+    ]
+    types = {THIOTEPA_CONDITIONING: ('combination', [])}
+    labels = labelled(contexts, inn='thiotepa', read=ALONE_READ, types=types)
+    assert labels.select('regimenType', 'isShadowed').rows() == [('combination', False), ('unstated', False)]
+    assert summary(contexts, inn='thiotepa', read=ALONE_READ, types=types)['attribution'].to_list() == ['product']
+
+
+def test_unstated_beside_prose_regimen_still_votes():
+    contexts = [
+        _keytruda_181(treatmentDescription=AXITINIB_OR_LENVATINIB, agreement=0.33),
+        _keytruda_181(tableLocation='Table 2 | Infections and infestations | Very common', agreement=0.33),
+    ]
+    assert labelled(contexts, inn=KEYTRUDA, read=ALONE_READ)['isShadowed'].to_list() == [False, False]
+    row = summary(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+LIBTAYO_POOL = 'monotherapy pool (n=1281)'
+LIBTAYO_FOOTNOTE = (
+    'Pancreatitis (acute pancreatitis and immune-mediated pancreatitis) was not observed in the studies included in '
+    'the monotherapy pool'
+)
+
+
+def _libtayo_15() -> list[dict]:
+    """Libtayo page 15: footnote t read as negated, with and without its pool, and as observed without a rate."""
+    common = {'smpcId': 'P1#1', 'page': 15, 'agreement': 0.33}
+    return [
+        ctx(
+            '1',
+            'Pancreatitis',
+            assertion='negated',
+            treatmentDescription=LIBTAYO_POOL,
+            tableLocation='footnote t',
+            evidenceQuote=f'{LIBTAYO_FOOTNOTE} (n=1281)',
+            **common,
+        ),
+        ctx(
+            '1',
+            'Pancreatitis',
+            assertion='negated',
+            tableLocation='footnote t',
+            evidenceQuote=LIBTAYO_FOOTNOTE,
+            **common,
+        ),
+        ctx('1', 'Pancreatitis', evidenceQuote=f't. {LIBTAYO_FOOTNOTE}', **common),
+        ctx(
+            '1',
+            'immune-mediated pancreatitis',
+            eventRole='manifestation',
+            parentEvent='Pancreatitis',
+            evidenceQuote='Pancreatitis (acute pancreatitis and immune-mediated pancreatitis)',
+            **common,
+        ),
+    ]
+
+
+def test_typed_context_without_a_rate_shadows_nothing():
+    types = {LIBTAYO_POOL: ('alone', [])}
+    contexts = labelled(_libtayo_15(), inn='cemiplimab', read=ALONE_READ, types=types)
+    assert contexts['isShadowed'].to_list() == [False, False, False, False]
+    rows = summary(_libtayo_15(), inn='cemiplimab', read=ALONE_READ, types=types)
+    # immune-mediated pancreatitis folds into the pancreatitis row, which stays
+    assert rows.select('eventKey', 'attribution').rows() == [('pancreatitis', 'product')]
+
+
+def test_negated_typed_context_with_a_rate_shadows_nothing():
+    rated = [c | {'frequencyWord': 'uncommon'} if c['assertion'] == 'negated' else c for c in _libtayo_15()]
+    contexts = labelled(rated, inn='cemiplimab', read=ALONE_READ, types={LIBTAYO_POOL: ('alone', [])})
+    assert not contexts['isShadowed'].any()

@@ -12,12 +12,15 @@ from otter.config.model import Config
 
 from pts.transformers.clinical_mira.side_effects import extract
 from pts.transformers.clinical_mira.side_effects.regimens import (
+    PARTNER_CLASSES,
     canonical_partner,
+    canonical_partners,
     read_main_regimens,
     type_regimen,
     type_regimens,
 )
 from pts.transformers.clinical_mira.side_effects.schemas import load_prompt
+from pts.transformers.clinical_mira.side_effects.terms import abbreviates
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
 
@@ -422,3 +425,64 @@ def test_alternative_beside_another_drug_is_left_to_the_typing_pass(text, substa
 def test_alone_and_combination_cues_alone_are_unchanged():
     assert type_regimen('monotherapy', ['nivolumab']) == ('alone', [])
     assert type_regimen('in combination with ipilimumab', ['nivolumab']) == ('combination', ['ipilimumab'])
+
+
+KAFTRIO = ['ivacaftor', 'tezacaftor', 'elexacaftor']
+
+
+def test_iva_is_ivacaftor():
+    assert canonical_partners(['iva'], KAFTRIO, ['ivacaftor']) == ['ivacaftor']
+
+
+@pytest.mark.parametrize(
+    ('token', 'substance', 'expected'),
+    [
+        ('iva', 'ivacaftor', True),
+        ('IVA', 'ivacaftor', True),
+        ('elx', 'elexacaftor', True),
+        ('tez', 'tezacaftor', True),
+        # the first letter must be the substance's
+        ('tez', 'ivacaftor', False),
+        # the letters in the name's order
+        ('avi', 'ivacaftor', False),
+        # 2-4 letters only
+        ('i', 'ivacaftor', False),
+        ('ivacaf', 'ivacaftor', False),
+        ('i-a', 'ivacaftor', False),
+    ],
+)
+def test_abbreviates(token, substance, expected):
+    assert abbreviates(token, substance) is expected
+
+
+def test_abbreviation_only_of_own_substances():
+    assert canonical_partners(['tez'], ['ivacaftor'], None) == ['tez']
+
+
+def test_partners_keep_other_names_sorted_and_unique():
+    assert canonical_partners(['tez', 'elx', 'elexacaftor', 'dexamethasone'], KAFTRIO, None) == [
+        'dexamethasone',
+        'elexacaftor',
+        'tezacaftor',
+    ]
+
+
+@pytest.mark.parametrize('word', ['endocrine', 'endocrine therapy', 'hormonal therapy'])
+def test_class_word_becomes_the_main_regimen_s_members(word):
+    assert canonical_partners([word], ['palbociclib'], ['fulvestrant', 'letrozole']) == ['fulvestrant', 'letrozole']
+
+
+def test_aromatase_inhibitors_are_not_fulvestrant():
+    main = ['anastrozole', 'fulvestrant', 'letrozole']
+    assert canonical_partners(['aromatase inhibitors', 'fulvestrant'], ['abemaciclib'], main) == main
+    assert canonical_partners(['aromatase inhibitor'], ['ribociclib'], ['fulvestrant']) == ['aromatase inhibitor']
+
+
+@pytest.mark.parametrize('main', [None, [], ['dexamethasone']])
+def test_class_word_sharing_no_member_with_the_main_regimen_stays(main):
+    assert canonical_partners(['endocrine'], ['palbociclib'], main) == ['endocrine']
+
+
+def test_partner_classes_hold_the_aromatase_inhibitors():
+    assert PARTNER_CLASSES['aromatase inhibitors'] == frozenset({'letrozole', 'anastrozole', 'exemestane'})
+    assert PARTNER_CLASSES['endocrine therapy'] >= {'fulvestrant', 'tamoxifen', 'letrozole'}

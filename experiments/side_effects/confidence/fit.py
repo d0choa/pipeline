@@ -162,9 +162,9 @@ def label_rows(summary, manifest, vocab, bench, label_text, root):
 def main() -> None:
     snap, manifest, vocab, bench, label_text, out = map(Path, sys.argv[1:7])
     root = Path(sys.argv[7]) if len(sys.argv) > 7 else HERE.parents[2] / 'work/side-effects/raw/safety2_archive/safety2'
-    from pts.transformers.clinical_mira.side_effects.layers import _event_key
+    from pts.transformers.clinical_mira.side_effects.labels import canonical_event_key
 
-    summary = pl.read_parquet(snap / 'summary' / 'data.parquet').with_columns(eventKey=_event_key())
+    summary = pl.read_parquet(snap / 'summary' / 'data.parquet').with_columns(eventKey=canonical_event_key())
     contexts = pl.read_parquet(snap / 'contexts' / 'data.parquet')
     features = confidence_features(summary, contexts)
     keys = ['emaProductNumber', 'eventKey']

@@ -15,6 +15,7 @@ import argparse
 from pathlib import Path
 
 import polars as pl
+from pts.transformers.clinical_mira.side_effects.labels import canonical_event_key, filled_canonical
 from pts.transformers.clinical_mira.side_effects.layers import summary_frame
 from pts.transformers.clinical_mira.side_effects.terms import event_key
 
@@ -112,6 +113,12 @@ def main() -> None:
     pl.Config.set_fmt_str_lengths(60)
     pl.Config.set_tbl_width_chars(200)
     contexts = pl.read_parquet(args.out / 'contexts.parquet')
+    if 'isShadowed' not in contexts.columns:  # a rebuild before Part B: nothing shadowed, the event key as labelled
+        contexts = contexts.with_columns(
+            isShadowed=pl.lit(value=False),
+            eventKey=canonical_event_key(filled_canonical()),
+            study=pl.lit(None, pl.String),
+        )
     summary = pl.read_parquet(args.out / 'summary.parquet')
     stored = pl.read_parquet(args.snap / 'summary' / 'data.parquet')
     products = (

@@ -1,0 +1,75 @@
+== WIDENING ON THE NAMED PRODUCTS
+shape: (7, 9)
+┌──────────────────────────────────────┬────────────┬────────────┬───────────┬───┬───────────────┬─────────────────┬───────────────┬───────────┐
+│ medicineName                         ┆ partADrops ┆ partBDrops ┆ recovered ┆ … ┆ partBContexts ┆ widenedContexts ┆ rulesOnlyRows ┆ partBRows │
+│ ---                                  ┆ ---        ┆ ---        ┆ ---       ┆   ┆ ---           ┆ ---             ┆ ---           ┆ ---       │
+│ str                                  ┆ u32        ┆ u32        ┆ u32       ┆   ┆ u32           ┆ u32             ┆ u32           ┆ u32       │
+╞══════════════════════════════════════╪════════════╪════════════╪═══════════╪═══╪═══════════════╪═════════════════╪═══════════════╪═══════════╡
+│ Afstyla                              ┆ 2          ┆ 2          ┆ 0         ┆ … ┆ 54            ┆ 0               ┆ 28            ┆ 28        │
+│ Ibrance                              ┆ 13         ┆ 0          ┆ 13        ┆ … ┆ 228           ┆ 11              ┆ 58            ┆ 60        │
+│ Kaftrio                              ┆ 66         ┆ 30         ┆ 36        ┆ … ┆ 157           ┆ 29              ┆ 47            ┆ 47        │
+│ Kalydeco                             ┆ 275        ┆ 138        ┆ 137       ┆ … ┆ 331           ┆ 93              ┆ 44            ┆ 44        │
+│ Keytruda                             ┆ 224        ┆ 25         ┆ 199       ┆ … ┆ 1811          ┆ 72              ┆ 274           ┆ 274       │
+│ Myocet liposomal (previously Myocet) ┆ 0          ┆ 0          ┆ 0         ┆ … ┆ 196           ┆ 0               ┆ 69            ┆ 69        │
+│ Rybelsus                             ┆ 22         ┆ 11         ┆ 11        ┆ … ┆ 97            ┆ 2               ┆ 45            ┆ 45        │
+└──────────────────────────────────────┴────────────┴────────────┴───────────┴───┴───────────────┴─────────────────┴───────────────┴───────────┘
+shape: (1, 6)
+┌────────────┬────────────┬───────────┬─────────────────┬───────────────┬───────────┐
+│ partADrops ┆ partBDrops ┆ recovered ┆ widenedContexts ┆ rulesOnlyRows ┆ partBRows │
+│ ---        ┆ ---        ┆ ---       ┆ ---             ┆ ---           ┆ ---       │
+│ u32        ┆ u32        ┆ u32       ┆ u32             ┆ u32           ┆ u32       │
+╞════════════╪════════════╪═══════════╪═════════════════╪═══════════════╪═══════════╡
+│ 602        ┆ 206        ┆ 396       ┆ 207             ┆ 565           ┆ 567       │
+└────────────┴────────────┴───────────┴─────────────────┴───────────────┴───────────┘
+drops by reason now: {'event_not_in_quote': 206, 'no_quote': 1, 'quote_not_on_page': 3}
+drops by reason in Part A: {'event_not_in_quote': 602, 'no_quote': 1, 'quote_not_on_page': 3}
+new rows (2):
+shape: (2, 5)
+┌──────────────┬─────────────────────────────────────────┬─────────────┬───────────────────┬──────────────┐
+│ medicineName ┆ adverseEvent                            ┆ attribution ┆ frequencyCategory ┆ quoteWidened │
+│ ---          ┆ ---                                     ┆ ---         ┆ ---               ┆ ---          │
+│ str          ┆ str                                     ┆ str         ┆ str               ┆ bool         │
+╞══════════════╪═════════════════════════════════════════╪═════════════╪═══════════════════╪══════════════╡
+│ Ibrance      ┆ Anaemia (laboratory)                    ┆ product     ┆ very common       ┆ true         │
+│ Ibrance      ┆ Blood creatinine increased (laboratory) ┆ product     ┆ very common       ┆ true         │
+└──────────────┴─────────────────────────────────────────┴─────────────┴───────────────────┴──────────────┘
+rules-only rows without a row here (0):
+widened contexts: 34; with a Part A drop of their event and page: 34; holding that drop's quote as one run of words: 34 (34 also as one run of characters); holding none of the drops' quotes: 0
+shape: (0, 4)
+┌──────────────────┬──────┬──────────────┬───────────────┐
+│ emaProductNumber ┆ page ┆ adverseEvent ┆ evidenceQuote │
+│ ---              ┆ ---  ┆ ---          ┆ ---           │
+│ str              ┆ i64  ┆ str          ┆ str           │
+╞══════════════════╪══════╪══════════════╪═══════════════╡
+└──────────────────┴──────┴──────────────┴───────────────┘
+10 widened quotes, each with the drop it holds:
+- Kalydeco p14 "Transaminase elevations"
+    model quote: 1.0%, 1.9% and 8.7% in
+    widened:     Description of selected adverse reactions Transaminase elevations During the 48-week placebo-controlled studies 770-102 and 770-103 of ivacaftor as monotherapy in patients aged 6 years and older, the incidence of maximum transaminase (ALT or AST) > 8, > 5 or > 3 × ULN was 3.7%, 3.7% and 8.3% in ivacaftor-treated patients and 1.0%, 1.9% and 8.7% in 14
+- Kalydeco p15 "Rash events"
+    model quote: and 4.8% in males and 8.3% in females in placebo-treated patients
+    widened:     The incidence of rash events by patient sex was 5.8% in males and 16.3% in females in ivacaftor/tezacaftor/elexacaftor-treated patients and 4.8% in males and 8.3% in females in placebo-treated patients.
+- Kalydeco p46 "Transaminase elevations"
+    model quote: 1 to < 12 months 24 8.3% (2) 4.2% (1) 4.2% (1)
+    widened:     Table 5: Transaminase elevations in patients aged 1 month to < 12 years treated with ivacaftor as monotherapy n % of Patients % of Patients % of Patients > 3 × ULN > 5 × ULN > 8 × ULN 6 to < 12 years 40 15.0% (6) 2.5% (1) 2.5% (1) 2 to < 6 years 34 14.7% (5) 14.7% (5) 14.7% (5) 12 to < 24 months 18 27.8% (5) 11.1% (2) 11.1% (2) 1 to < 12 months 24 8.3% (2) 4.2% (1) 4.2% (1) Ivacaftor in a combination regimen with tezacaftor/ivacaftor The safety of tezacaftor/ivacaftor in combination with ivacaftor was evaluated in 124 patients between 6 to less than 12 years of age.
+- Keytruda p22 "Hepatitis"
+    model quote: 8 (0.1%) patients, respectively
+    widened:     Immune-mediated hepatitis Hepatitis occurred in 80 (1.0%) patients, including Grade 2, 3 or 4 cases in 12 (0.2%), 55 (0.7%) and 8 (0.1%) patients, respectively, receiving pembrolizumab.
+- Keytruda p22 "Immune-mediated colitis"
+    model quote: with 2.0% Grade 3 and 1.3% Grade 4
+    widened:     In patients with CRC treated with pembrolizumab as monotherapy (n=153), the incidence of colitis was 6.5% (all Grades) with 2.0% Grade 3 and 1.3% Grade 4.
+- Keytruda p22 "Immune-mediated nephritis"
+    model quote: 2 (< 0.1%) patients, respectively, receiving pembrolizumab as monotherapy
+    widened:     Immune-mediated nephritis Nephritis occurred in 37 (0.5%) patients, including Grade 2, 3 or 4 cases in 11 (0.1%), 19 (0.2%) and 2 (< 0.1%) patients, respectively, receiving pembrolizumab as monotherapy.
+- Keytruda p186 "Nephritis"
+    model quote: with 0.8% Grade 3 and 0.4% Grade 4
+    widened:     In patients with non-squamous NSCLC treated with pembrolizumab in combination with pemetrexed and platinum chemotherapy (n=488), the incidence of nephritis was 1.4% (all Grades) with 0.8% Grade 3 and 0.4% Grade 4.
+- Keytruda p187 "Hyperthyroidism"
+    model quote: including Grade 2 or 3 cases in 108 (1.4%)
+    widened:     Hyperthyroidism occurred in 394 (5.2%) patients, including Grade 2 or 3 cases in 108 (1.4%) and 9 (0.1%) patients, respectively, receiving pembrolizumab.
+- Ibrance p11 "Anaemia (laboratory)"
+    model quote: Anaemia 80.1 5.6 N/A 42.1 2.3 N/A
+    widened:     Laboratory abnormalities observed in pooleddataset from 3 randomised studies (N=872) IBRANCEplus letrozole or Comparator arms* fulvestrant Laboratory All Grade 3 Grade 4 All Grade 3 Grade 4 abnormalities grades % % grades % % % % WBC decreased 97.4 41.8 1.0 26.2 0.2 0.2 Neutrophils decreased 95.6 57.5 11.7 17.0 0.9 0.6 Blood creatinine increased 95.5 1.6 0.3 86.8 0.0 0.0 Anaemia 80.1 5.6 N/A 42.1 2.3 N/A Platelets decreased 65.2 1.8 0.5 13.2 0.2 0.0 11
+- Kaftrio p13 "Increased creatine phosphokinase"
+    model quote: In study 445-102, the incidence of maximum creatine phosphokinase >5 × the ULN was 10.4% in IVA/TEZ/ELX- and 5.0% in placebo-treated patients.
+    widened:     Increased creatine phosphokinase In study 445-102, the incidence of maximum creatine phosphokinase >5 × the ULN was 10.4% in IVA/TEZ/ELX- and 5.0% in placebo-treated patients.

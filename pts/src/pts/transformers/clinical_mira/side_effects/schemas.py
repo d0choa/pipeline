@@ -217,6 +217,16 @@ class RegimenType(BaseModel):
     partners: list[str] = Field(description='Lower-case names of the other drugs given with the product; else empty.')
 
 
-def load_prompt(name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type']) -> str:
+class Indication(BaseModel):
+    """Whether a label's section 4.1 indicates the medicine only in combination, and with what."""
+
+    combination_only: bool = Field(
+        description='True when every indication is in combination with other named drugs; false when any is not.'
+    )
+    regimen: str | None = Field(description='When combination_only, the regimen as "with" and its partners; else null.')
+    partners: list[str] = Field(description='When combination_only, the names of the partner drugs; else empty.')
+
+
+def load_prompt(name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type', 'indication']) -> str:
     """Return a packaged system prompt."""
     return (resources.files(PROMPTS_PACKAGE) / f'{name}.txt').read_text(encoding='utf-8')

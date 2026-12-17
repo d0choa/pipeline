@@ -1,6 +1,14 @@
 import pytest
 
-from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key, label_key, severity_scope
+from pts.transformers.clinical_mira.side_effects.terms import (
+    display_term,
+    event_key,
+    label_key,
+    population_key,
+    severity_scope,
+    study_of,
+    treatment_key,
+)
 
 
 @pytest.mark.parametrize(
@@ -150,3 +158,65 @@ def test_variant_table_never_joins_two_tests():
 )
 def test_severity_scope(raw, scope):
     assert severity_scope(raw) == scope
+
+
+KEYTRUDA = ['pembrolizumab']
+KAFTRIO = ['ivacaftor', 'tezacaftor', 'elexacaftor']
+
+
+@pytest.mark.parametrize(
+    ('a', 'b'),
+    [
+        ('MPT (n = 124)', 'MPT'),
+        ('recurrent or metastatic HNSCC (n=909)', 'recurrent or metastatic HNSCC'),
+        ('patients with recurrent or metastatic HNSCC (N=909)', 'recurrent or metastatic HNSCC'),
+        ('patients treated with axitinib or lenvatinib (n=1 456)', 'patients treated with axitinib or lenvatinib'),
+    ],
+)
+def test_population_key_strips_n(a, b):
+    assert population_key(a) == population_key(b)
+    assert treatment_key(a, []) == treatment_key(b, [])
+
+
+def test_population_key_of_none_is_empty():
+    assert population_key(None) == ''
+
+
+def test_treatment_key_drops_own_drug_name():
+    assert treatment_key('pembrolizumab in combination with axitinib or lenvatinib', KEYTRUDA) == treatment_key(
+        'In combination with axitinib or lenvatinib', KEYTRUDA
+    )
+    assert treatment_key('pembrolizumab with axitinib', KEYTRUDA) != treatment_key('with lenvatinib', KEYTRUDA)
+    assert treatment_key('with axitinib', KEYTRUDA) != treatment_key('with lenvatinib', KEYTRUDA)
+
+
+def test_treatment_key_keeps_own_drug_name_mid_text():
+    # only a leading run of own names drops: "per" abbreviates pembrolizumab but is not one here
+    assert treatment_key('dosed per protocol', KEYTRUDA) == label_key('dosed per protocol')
+    assert treatment_key('chemotherapy followed by pembrolizumab', KEYTRUDA) == label_key(
+        'chemotherapy followed by pembrolizumab'
+    )
+
+
+def test_treatment_key_drops_own_abbreviations():
+    assert treatment_key('IVA/TEZ/ELX-treated patients', KAFTRIO) == treatment_key('IVA/TEZ/ELX', KAFTRIO)
+    assert treatment_key('IVA/TEZ/ELX', KAFTRIO) == treatment_key('ivacaftor/tezacaftor/elexacaftor', KAFTRIO)
+    assert treatment_key('IVA/TEZ/ELX in combination with IVA', KAFTRIO) == treatment_key(
+        'in combination with IVA', KAFTRIO
+    )
+
+
+def test_treatment_key_drug_name_only_is_not_unstated():
+    assert treatment_key('IVA/TEZ/ELX', KAFTRIO) != treatment_key(None, KAFTRIO) == ''
+    assert treatment_key('ivacaftor', KAFTRIO) != treatment_key('IVA/TEZ/ELX', KAFTRIO)
+
+
+def test_study_of():
+    quote = (
+        'During study 445-111 in patients aged 2 to less than 6 years, 15 (20.0%) subjects had at least 1 rash event'
+    )
+    assert study_of(quote) == '445-111'
+    assert study_of('an incidence of rash events (e.g., rash, rash pruritic) of 10.9% (study 445-102)') == '445-102'
+    assert study_of('in study 445-102') == '445-102'
+    assert study_of('15 (20.0%) subjects had at least 1 rash event, 4 (9.8%) females and 11 (32.4%) males.') is None
+    assert study_of(None) is None

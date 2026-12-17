@@ -107,6 +107,71 @@ def test_select_prose_only_rows() -> None:
     assert [e for e, r in reasons.items() if r == 'sample'] == ['event 4', 'event 5', 'event 6', 'event 7']
 
 
+def _widened_summary() -> pl.DataFrame:
+    """12 rows: 4 widened (one a disagreement), 2 prose-only, 4 other agreed, 2 other disagreements."""
+    return _summary([1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.5]).with_columns(
+        pl.Series('quoteWidened', [True, True, True, True] + [False] * 8),
+        pl.Series('tableContext', [False] * 12),
+        pl.Series('frequencyCategory', [None] * 6 + ['common'] * 6, dtype=pl.String),
+    )
+
+
+def test_widened_rows_are_their_own_stratum() -> None:
+    selected = select_for_judging(_widened_summary(), sample_share=1.0, prose_share=1.0, widened_share=1.0)
+
+    reasons = dict(zip(selected['adverseEvent'], selected['judgeReason'], strict=True))
+    assert sorted(e for e, r in reasons.items() if r == 'widened') == ['event 0', 'event 1', 'event 2', 'event 3']
+    assert sorted(e for e, r in reasons.items() if r == 'prose_only') == ['event 4', 'event 5']
+    assert sorted(e for e, r in reasons.items() if r == 'disagreement') == ['event 10', 'event 11']
+    assert selected.height == 12
+    assert selected['adverseEvent'].is_unique().all()
+
+
+def test_widened_share_is_seeded() -> None:
+    summary = _widened_summary()
+
+    selected = select_for_judging(summary, sample_share=0.0, prose_share=0.0, widened_share=0.5, seed=3)
+
+    widened = selected.filter(pl.col('judgeReason') == 'widened')['adverseEvent'].to_list()
+    assert len(widened) == 2
+    assert set(widened) <= {'event 0', 'event 1', 'event 2', 'event 3'}
+    assert select_for_judging(summary, sample_share=0.0, prose_share=0.0, widened_share=0.5, seed=3).equals(selected)
+    other = {
+        tuple(
+            select_for_judging(summary, sample_share=0.0, prose_share=0.0, widened_share=0.5, seed=s)
+            .filter(pl.col('judgeReason') == 'widened')['adverseEvent']
+            .to_list()
+        )
+        for s in range(8)
+    }
+    assert len(other) > 1, 'the seed picks among the widened rows'
+
+
+def test_cap_judges_widened_first(tmp_path: Path) -> None:
+    reasons = ['disagreement'] * 4 + ['sample'] * 4 + ['prose_only'] * 4 + ['widened'] * 3
+    selected = _summary([0.5] * 15).with_columns(pl.Series('judgeReason', reasons))
+
+    kept = _capped(tmp_path, selected, 3)
+
+    assert kept['judgeReason'].to_list() == ['widened'] * 3
+    assert _capped(tmp_path, selected, 3).equals(kept)
+
+
+def test_summary_without_quote_widened_selects_as_before() -> None:
+    summary = _summary([1.0, 0.67, 1.0, 1.0, 0.33, 1.0, 1.0, 1.0, 0.67, 1.0])
+
+    selected = select_for_judging(summary, sample_share=0.25, widened_share=1.0)
+
+    assert 'widened' not in selected['judgeReason'].to_list()
+    assert selected.equals(select_for_judging(summary, sample_share=0.25))
+    assert sorted(selected.filter(pl.col('judgeReason') == 'disagreement')['adverseEvent']) == [
+        'event 1',
+        'event 4',
+        'event 8',
+    ]
+    assert selected.filter(pl.col('judgeReason') == 'sample').height == 2
+
+
 def test_judge_prompt_says_no_for_manifestations() -> None:
     prompt = load_prompt('judge')
 

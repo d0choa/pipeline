@@ -7,6 +7,125 @@ Done in Part A (2026-12-16) and taken out: OnSIDES scoring fixes, a first `confi
 variants, and from the reading items the pdfium locate and the faster PDF reading. See
 `research/2026-12-16-part-a-rebuild.md`.
 
+Done in Part B (2026-12-17) and taken out:
+- widened quotes;
+- the readers' shadowing, own-substance and scoped-band rules;
+- the 4.1 indication read;
+- PDF version fields;
+- entry keys with rate, study and `outvoted`;
+- term variants folded within a label.
+
+From the reading items, "Normalise population and treatment before merging" and "Collapse term variants within a
+label" are done, except for what the Part B readers found (below). See `research/2026-12-17-part-b-rebuild.md`.
+
+## Part B leaves to plan C (2026-12-17)
+
+From the readers (`research/2026-12-17-part-b-rebuild/reading-batch-{a,b}.md`) and the widened read. Not fixed by Part
+B:
+
+- **Headline rules on structured tables (D50).** Rebuild the block split and the stated-table-band rule on captions and
+  column headers, then rerun the leak sample (`leak-reading.md`). They bring back Rybelsus' six p9 headlines, Kalydeco
+  dizziness (very common in the table, `common` derived from prose) and about 790 others. Also fix the Libtayo arthritis
+  tie: a column-group header should type the combination group `combination`.
+- **Type a prose rate from its whole sentence.** A sentence that names another regimen or product must not give an
+  `unstated; product` or `alone` entry. Cases:
+  - Keytruda injection-site reactions (#135): `product`, no headline. Its 2.4% "subcutaneous pembrolizumab arm" entry is
+    `alone`, but the sentence says "in combination with platinum doublet chemotherapy". It should be `combination`,
+    "common, with chemotherapy";
+  - Kalydeco increased CPK: the 10.4% IVA/TEZ/ELX entry is typed `unstated; product` at 0.67 and outvotes the table's
+    combination;
+  - Kalydeco rash: 13 IVA/TEZ/ELX rates typed `product`, 30 entries for about 12 facts;
+  - Kalydeco "maximum transaminase (ALT or AST)": TEZ/IVA study 661-113 typed `product`;
+  - Rybelsus diabetic retinopathy complications: the subcutaneous-semaglutide 3% is typed `alone` (it should be
+    `other_product`), and its headline is common;
+  - Ibrance: a phantom "patients receiving palbociclib ≥20% (alone)" entry on 10 rows.
+- **Footnote marks across pages.**
+  - Kalydeco Influenza† and Hypoglycaemia†: the mark is on p13 and the footnote on p14. They stay `product` with no
+    headline.
+  - The 15 bandless monotherapy rows and their 26 caption-typed `unstated` entries (see "Resolve footnote markers
+    across pages" below).
+- **Fold guards (D55).**
+  - Do not fold a qualified grouping into a generic one: Keytruda "immune-mediated adverse reactions" into "adverse
+    reactions" revived a judge-rejected row, now "adverse reactions: very common" in the default view.
+  - Folds to add: the "(laboratory)" suffix (Ibrance Anaemia and Blood creatinine increased) and "maximum transaminase
+    (ALT or AST)" against "Transaminase elevations" (Kalydeco).
+  - Groupings that stay split: "ILD/pneumonitis" (Ibrance, three rows).
+  - Entry wordings that stay apart: PIONEER PLUS with and without its dose (Rybelsus).
+- **Shadow only within one table.** Ibrance's Table 4 creatinine grade 3 and grade 4 cells (0.3%, 0.2%) are shadowed
+  by Table 5's column-typed contexts on the same page.
+- **Carry the study to follow-on sentences.** Kalydeco 445-102's sex and contraceptive rates have no `study`, so a bare
+  "males" holds 5.8% (445-102) and 32.4% (445-111).
+- **Entries:**
+  - Keytruda ALT increased still has `9.9% (alone; scope grade 3-4)`, which is lymphocytes decreased's rate;
+  - Keytruda severe skin reactions: `<0.1%` is `uncommon` (it should be rare), and Grade 2 0.1% is missing;
+  - Keytruda hypothyroidism and hyperthyroidism: 0.1% discontinuation rates are read as incidences. Drop a rate whose
+    sentence is "led to discontinuation … in N (x%)";
+  - Keytruda "all of which were Grade 1 or 2" is read as scope `other`;
+  - Rybelsus dysaesthesia 2.1% and 5.2% are scoped `other`;
+  - Afstyla hypersensitivity gained a `rare (unstated; product)` copy of the class sentence;
+  - Ibrance creatinine shows 97.4% (the WBC row) from one run;
+  - unmerged duplicate entries remain on about 40 Keytruda rows.
+- **Scorers count comparator contexts.** The gold and OnSIDES context scorers count `isComparator` contexts: decide
+  whether to drop them. Both of Part B's new gold false positives are widened comparator contexts (WC500034925
+  diabetes mellitus "0" from the placebo arm; WC500107728 bleeding 13.3%). Dropping them from both runs puts gold
+  percent-union precision at Part A's (+0.0002), but costs about 0.19 recall, because the gold annotates
+  comparator-arm rates (D58).
+- **Widening recovers comparator-arm readings.** 2,871 of the 7,225 widened contexts (40%) are comparator arms, 139 of
+  them 0% placebo-type readings. Entries and headlines filter them out, but `contexts` keeps them: decide whether it
+  should.
+- **All-scope entries with a stated band and a 0% percent** (24 on v10, 110 in Part A; for example Libtayo 004844
+  "Insomnia: very common, 0.0%"): usually a mis-read column. Drop the percent (or the entry), or carry the column
+  header.
+- **Class statements with no context:** Rybelsus "Increased heart rate has been observed with GLP-1 receptor agonists"
+  (p10) is not extracted.
+- **Smaller:**
+  - Keytruda elevated liver enzymes is `other_product` (it should be `combination` [axitinib], or no row);
+  - Keytruda's immune-mediated section rates are `unstated`, not `alone`;
+  - hypothyroidism 24.7% is `pooled [cisplatin]`;
+  - Kalydeco lenticular opacity is a single event;
+  - the Rybelsus non-ADR rows (anti-semaglutide antibodies, diabetic retinopathy 4.2%);
+  - Rixathon late-onset neutropenia takes the 25% that the label gives for prolonged or late-onset neutropenia
+    (widened read, unclear);
+  - Saxenda's "gastrointestinal adverse reactions" heading is a row;
+  - Afstyla's FVIII inhibition band, which is "based on studies with all FVIII products", needs a decision.
+- **Indication read:** 3 reads end at `max_tokens` (000606, 005368, 005738).
+- **Retries:** `_retry_flagged`'s `_missing` still counts an attempt-2 record that stopped at `max_tokens` as missing,
+  the same abort class as Tecvayli (D56).
+- **logic_version:** plan C's bump is 10 → 11 (D57).
+
+Deferred minors from plan B's task reviews (code quality, no output change seen):
+- **Task 2:** the `quoteWidened` expression is duplicated in `judge.py` and `evaluate.py`; the determinism assert in
+  `test_cap_judges_widened_first` is weak.
+- **Task 3:**
+  - shadowed contexts feed `quoteFromPage` through `apply_confidence(contexts)`;
+  - the loose abbreviation match ("dex" ~ docetaxel; 0 stored hits);
+  - stale experiments callers (`regimen_rules.py`).
+- **Task 4:**
+  - a class row can show a product quote on `otherRates`;
+  - `_rated_attribution` has no tie-order test;
+  - a docstring should name "not known".
+- **Task 5:** an untested page-15 boundary; a quadratic re-join (at most 15 pages); an unrelated ruff reflow in
+  `units._find_sections`.
+- **Task 6:** a short leading English word read as an abbreviation; a weak `< 8` entry-count test; Part A's fold
+  ignores the study; a composite fixture quote.
+- **Task 7:** the rule-2 prefix reading is ambiguous; untested `variants.py` branches; the `summary_frame` display
+  falls back to the variant when no base-key context is in the row.
+- **Task 8:** `stat()` shares its try with the read and the cut; an extra test instead of extending
+  `test_rerun_pays_nothing`; the fake for `_is_indication` keys on a prompt substring.
+- **Task 9:**
+  - the first-match rule attribution misfiled the Libtayo leak;
+  - C2 matches any partnerless combination on a `mainIsOwn` label;
+  - `checks.py`'s "0% has no band" status over-excuses;
+  - a guard test passes before and after C1.
+- **Task 11:** duplicated test setup.
+- **Task 12a:**
+  - `ownWord` re-derives the fold flag indirectly;
+  - a null agreement on an unstated context is not shadowed (via `fill_null`), and this is undocumented;
+  - `checks.py`'s split-key rescue matches loosely;
+  - the Capecitabine fixture was edited to keep its assertion;
+  - commit b26d367b's message misnames products;
+  - paraphrased `tableLocation` strings in tests.
+
 ## Plan 2
 
 - **Incremental EMA download** (David, 2026-12-10). The pis step re-downloads every product
@@ -25,7 +144,7 @@ variants, and from the reading items the pdfium locate and the faster PDF readin
   of per-run recall and buys no precision; calibrate it into the confidence score instead of
   dropping rows, and consider observed-only agreement.
 - **Judge cap** (ruling R14). `max_judge: 2000` in `pts/config.yaml` stands for `side_effects_ema` (the v8 rerun
-  used 0, D47); set it from the calibration's needs. `max_judge` is not in the snapshot tag, so a judging-only change
+  and the Part B v10 run used 0, D47 and D57; 14,046 selected rows of the v10 run are unjudged); set it from the calibration's needs. `max_judge` is not in the snapshot tag, so a judging-only change
   needs a `logic_version` bump to get a new tag.
 - **Gold on current labels** (D13; David, 2026-12-15). The 12 gold labels came from the SIDER extraction, so five are
   2009–2012 label versions (Exelon, Invega, Thalidomide, Eliquis, Rivastigmine Actavis) and four of the twelve
@@ -96,20 +215,11 @@ complete with the right parents.
   the page before ("ac Includes reports of proteinuria, protein urine present…"), so they yield 4 and 16 member rows
   against 223 on page 22, and account for 129 of the 268 events the recall check found missing. Give the reader the
   previous page's marked rows (marker to term) with every footnote page.
-- **Normalise population and treatment before merging.** Kalydeco's Rash carries 22 `frequencyByPopulation` entries
-  (27 after Part A, which keeps more rates as entries) for about 7 facts ("males 2 to < 6 years, 32.4%" four times in
-  different wording); a bare "males" holds both 32.4% and 5.8% from different studies. Keep the study when the label
-  names one.
 - **Conditions and populations written into the term move to their own fields.** Rybelsus "Hypoglycaemia when used
   with insulin or sulfonylurea" and "…with other oral antidiabetic products" collapsed into one row and the `common`
   one was lost; Wegovy and Kayshild have "Hypoglycaemia / Diabetic retinopathy in patients with type 2 diabetes".
 - **Join table cells cut at a page break.** Rybelsus "Gastro-oesophageal" (+ "reflux disease" on the next page),
   Kyinsu "Non-arteritic anterior ischaemic" (+ "optic neuropathy").
-- **Collapse term variants within a label.** NAION twice in Ozempic; Kayshild hypoglycaemia four ways; Kalydeco and
-  Orkambi "ALT increased" / "Increased ALT" / "Aminotransferase increased" / "Transaminase elevations". Keytruda:
-  laboratory names beside table names ("lymphocyte(s) decreased", "bilirubin increased" / "blood bilirubin
-  increased"); "severe skin reactions" / "immune-mediated severe skin reactions". Punctuation and the dyspnoea /
-  dyspnea spelling are folded since Part A.
 - **One rule for compound table terms (D44).** Onbrez and Ultibro split them three ways: "Hyperglycaemia and diabetes
   mellitus" and "Bladder obstruction and urinary retention" give the whole term plus both parts (three rows);
   "Pruritus/rash" gives only the two parts; "Oropharyngeal pain including throat irritation" gives the whole, the

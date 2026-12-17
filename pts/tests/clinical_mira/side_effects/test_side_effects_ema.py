@@ -1,7 +1,9 @@
+import dataclasses
 import hashlib
 import itertools
 import json
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -35,8 +37,17 @@ EXTRACTION = {
 }
 
 
+INDICATION = {'combination_only': False, 'regimen': None, 'partners': []}
+
+
+def _is_indication(requests: list[dict]) -> bool:
+    return '\n\nSection 4.1:\n' in requests[0]['params']['messages'][0]['content'][-1]['text']
+
+
 class FakeBatches:
     """Message Batches stand-in: every extraction names headache, every judge question gets ``yes``.
+
+    Every 4.1 read answers ``INDICATION`` and is not an extraction batch.
 
     Extraction batches from the ``errored_from``-th on fail with a transient error. A record text in ``capped`` stops
     at ``max_tokens``; one in ``by_text`` gets its own extraction. The first ``judge_no`` judge questions get ``no``.
@@ -71,11 +82,12 @@ class FakeBatches:
         number = int(batch_id.split('_')[1])
         requests = self.created[number - 1]
         judging = requests[0]['params']['messages'][0]['content'][-1]['text'].startswith('Does this page')
-        if not judging and number not in self.extraction_batches:
+        indicating = _is_indication(requests)
+        if not judging and not indicating and number not in self.extraction_batches:
             self.extraction_batches.append(number)
         extraction = self.extraction
         errored = False
-        if not judging:
+        if not judging and not indicating:
             order = self.extraction_batches.index(number) + 1
             extraction = self.by_extraction_batch.get(order, extraction)
             errored = self.errored_from is not None and order >= self.errored_from
@@ -90,11 +102,12 @@ class FakeBatches:
                 result = SimpleNamespace(type='errored', error=error)
                 yield SimpleNamespace(custom_id=request['custom_id'], result=result)
                 continue
-            answer = (
-                {'verdict': verdict, 'reason': 'Stated.'}
-                if judging
-                else self.by_text.get(request['custom_id'], extraction)
-            )
+            if judging:
+                answer = {'verdict': verdict, 'reason': 'Stated.'}
+            elif indicating:
+                answer = INDICATION
+            else:
+                answer = self.by_text.get(request['custom_id'], extraction)
             message = SimpleNamespace(
                 stop_reason='max_tokens' if request['custom_id'] in self.capped else 'end_turn',
                 content=[SimpleNamespace(type='text', text=json.dumps(answer))],
@@ -284,7 +297,9 @@ def test_products_sharing_a_pdf_share_its_extractions(tmp_path: Path) -> None:
     )
 
     root = tmp_path / 'side_effects' / stats['tag']
-    extraction_requests = [r for batch in batches.created for r in batch if 'Does this page' not in str(r)]
+    extraction_requests = [
+        r for batch in batches.created if not _is_indication(batch) for r in batch if 'Does this page' not in str(r)
+    ]
     assert len(extraction_requests) == 2 * 3
     summary = pl.read_parquet(root / 'summary' / 'data.parquet')
     assert summary['emaProductNumber'].to_list() == ['EMEA/H/C/000001', 'EMEA/H/C/000005']
@@ -528,6 +543,66 @@ def test_capped_unit_run_retried_as_halves(tmp_path: Path) -> None:
     assert metadata['counts']['halved'] == 1
 
 
+def _revision(settings: SideEffectsEmaSettings) -> str:
+    metadata = SIDE_EFFECTS_EMA.metadata(
+        settings.params(), settings.max_products, settings.extract_effort, settings.extract_prompt
+    )
+    return metadata['model_revisions'][SIDE_EFFECTS_EMA.model]
+
+
+def test_capped_unit_with_stored_halves_is_not_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rerun with no client and no workspace: the capped unit-run's halves are stored, so nothing is to compute."""
+    unit, (first, second) = _capped_page()
+    by_text = {
+        extract.record_text(first, 1, 3): _event('headache', 'headache'),
+        extract.record_text(second, 1, 3): _event('vomiting', 'vomiting (3.8% vs 0.2%)'),
+    }
+    _stage_capped(tmp_path, FakeBatches(capped={extract.record_text(unit, 1)}, by_text=by_text))
+    shutil.rmtree(tmp_path / 'side_effects')
+    monkeypatch.delenv('SE_TEST_WORKSPACE', raising=False)
+    settings = _settings(tmp_path, max_compute=0, workspace_id_env='SE_TEST_WORKSPACE')
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    revision = _revision(settings)
+
+    assert module._pending(units, settings.runs, settings.store_uri, revision, _config(tmp_path)) == 0
+    stats = stage_side_effects(
+        _source(tmp_path, [ROWS[1]]), str(tmp_path / 'side_effects'), settings, _config(tmp_path), client=None
+    )
+    assert stats['halved'] == 1
+
+
+def test_capped_unit_with_a_capped_half_is_not_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tecvayli p18: half 1 ok, half 2 stopped at max_tokens. A capped half is final, so nothing is to compute."""
+    unit, (first, second) = _capped_page()
+    capped = {extract.record_text(unit, 1), extract.record_text(second, 1, 3)}
+    by_text = {extract.record_text(first, 1, 3): _event('headache', 'headache')}
+    _stage_capped(tmp_path, FakeBatches(capped=capped, by_text=by_text))
+    shutil.rmtree(tmp_path / 'side_effects')
+    monkeypatch.delenv('SE_TEST_WORKSPACE', raising=False)
+    settings = _settings(tmp_path, max_compute=0, workspace_id_env='SE_TEST_WORKSPACE')
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    revision = _revision(settings)
+
+    assert module._pending(units, settings.runs, settings.store_uri, revision, _config(tmp_path)) == 0
+    stats = stage_side_effects(
+        _source(tmp_path, [ROWS[1]]), str(tmp_path / 'side_effects'), settings, _config(tmp_path), client=None
+    )
+    assert stats['halved'] == 0
+
+
+def test_capped_unit_without_stored_halves_is_pending(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    settings = _settings(tmp_path)
+    # only the first attempt is stored, cut short at max_tokens
+    batches = FakeBatches(capped={extract.record_text(unit, 1)})
+    extract.extract_units(
+        [unit], run=1, store_uri=settings.store_uri, snapshot='v1', config=_config(tmp_path), client=_client(batches)
+    )
+    revision = _revision(settings)
+
+    assert module._pending([unit], 1, settings.store_uri, revision, _config(tmp_path)) == 1
+
+
 def test_half_retry_still_capped_stays_failed(tmp_path: Path) -> None:
     unit, (first, _) = _capped_page()
     batches = FakeBatches(capped={extract.record_text(unit, 1), extract.record_text(first, 1, 3)})
@@ -688,12 +763,18 @@ TREATED = {
 class RegimenBatches(FakeBatches):
     """FakeBatches that also answers the main-regimen read and the typing pass, and names each batch's kind."""
 
+    def __init__(self, *args: Any, indication: dict = INDICATION, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.indication = indication
+
     def kinds(self) -> list[str]:
         names = []
         for batch in self.created:
             text = batch[0]['params']['messages'][0]['content'][-1]['text']
             if text.startswith('Does this page'):
                 names.append('judge')
+            elif _is_indication(batch):
+                names.append('indication')
             elif text.startswith('Active substances:') and 'Treatment:' in text:
                 names.append('regtype')
             elif text.startswith('Active substances:'):
@@ -705,6 +786,9 @@ class RegimenBatches(FakeBatches):
     def results(self, batch_id: str):
         number = int(batch_id.split('_')[1])
         kind = self.kinds()[number - 1]
+        if kind == 'indication':
+            yield from _answered(self.created[number - 1], self.indication)
+            return
         if kind not in ('regimen', 'regtype'):
             yield from super().results(batch_id)
             return
@@ -713,17 +797,19 @@ class RegimenBatches(FakeBatches):
             if kind == 'regimen'
             else {'regimen_type': 'pooled', 'partners': []}
         )
-        for request in self.created[number - 1]:
-            message = SimpleNamespace(
-                stop_reason='end_turn',
-                content=[SimpleNamespace(type='text', text=json.dumps(answer))],
-                usage=SimpleNamespace(
-                    input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
-                ),
-            )
-            yield SimpleNamespace(
-                custom_id=request['custom_id'], result=SimpleNamespace(type='succeeded', message=message)
-            )
+        yield from _answered(self.created[number - 1], answer)
+
+
+def _answered(requests: list[dict], answer: dict):
+    for request in requests:
+        message = SimpleNamespace(
+            stop_reason='end_turn',
+            content=[SimpleNamespace(type='text', text=json.dumps(answer))],
+            usage=SimpleNamespace(
+                input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0
+            ),
+        )
+        yield SimpleNamespace(custom_id=request['custom_id'], result=SimpleNamespace(type='succeeded', message=message))
 
 
 def _stage_ultibro(tmp_path: Path, batches: RegimenBatches | None) -> dict[str, Any]:
@@ -781,20 +867,118 @@ def test_rerun_pays_nothing(tmp_path: Path) -> None:
     assert batches.created == []
 
 
-def test_logic_version_is_8() -> None:
-    assert SIDE_EFFECTS_EMA.logic_version == 8
+def test_rerun_pays_nothing_for_the_indication_read(tmp_path: Path) -> None:
+    first = RegimenBatches(TREATED)
+    _stage_ultibro(tmp_path, first)
+    batches = RegimenBatches(TREATED)
+
+    _stage_ultibro(tmp_path, batches)
+
+    assert 'indication' in first.kinds()
+    assert batches.created == []
+
+
+def test_indication_read_runs_after_regimen_read(tmp_path: Path) -> None:
+    batches = RegimenBatches(TREATED)
+
+    stats = _stage_ultibro(tmp_path, batches)
+
+    kinds = batches.kinds()
+    assert kinds.count('indication') == 1
+    assert kinds.index('regimen') < kinds.index('indication') < kinds.index('regtype') < kinds.index('judge')
+    root = tmp_path / 'side_effects' / stats['tag']
+    products = pl.read_parquet(root / 'products' / 'data.parquet')
+    assert products['indicationCombinationOnly'].to_list() == [False]
+    for column in ('indicationRegimen', 'indicationPartners', 'indicationReadError'):
+        assert column in products.columns
+    counts = json.loads((root / 'summary' / 'metadata.json').read_text())['counts']
+    assert counts['indication_reads'] == 1
+    assert {'widened', 'widened_rows', 'variant_merges'} <= set(counts)
+    contexts = pl.read_parquet(root / 'contexts' / 'data.parquet')
+    assert {'study', 'variantKey', 'isShadowed'} <= set(contexts.columns)
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    entries = summary.select(pl.col('frequencyByPopulation').explode()).unnest('frequencyByPopulation')
+    assert {'study', 'outvoted'} <= set(entries.columns)
+
+
+def test_combination_only_indication_sets_studied_with(tmp_path: Path) -> None:
+    myocet = {'combination_only': True, 'regimen': 'with cyclophosphamide', 'partners': ['cyclophosphamide']}
+
+    stats = _stage_ultibro(tmp_path, RegimenBatches(EXTRACTION, indication=myocet))
+
+    products = pl.read_parquet(tmp_path / 'side_effects' / stats['tag'] / 'products' / 'data.parquet')
+    assert products['studiedWith'].to_list() == ['with cyclophosphamide']
+    assert products['studiedWithPartners'].to_list() == [['cyclophosphamide']]
+    assert products['hasDrugAloneData'].to_list() == [False]
+
+
+def test_products_and_summary_carry_pdf_sha256_and_downloaded_at(tmp_path: Path) -> None:
+    pdf = FIXTURES / 'vaxchora_4_8.pdf'
+    sha256 = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    downloaded = datetime.fromtimestamp(pdf.stat().st_mtime, tz=UTC)
+
+    stats = _stage_ultibro(tmp_path, RegimenBatches(TREATED))
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    products = pl.read_parquet(root / 'products' / 'data.parquet')
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    assert summary.height > 0
+    for frame in (products, summary):
+        assert frame.schema['downloadedAt'] == pl.Datetime('us', 'UTC')
+        assert frame['pdfSha256'].unique().to_list() == [sha256]
+        assert frame['downloadedAt'].unique().to_list() == [downloaded]
+    columns = summary.columns
+    at = columns.index('documentDate')
+    assert columns[at - 1 : at + 3] == ['documentUrl', 'documentDate', 'pdfSha256', 'downloadedAt']
+
+
+class _InlinePool:
+    """A process pool stand-in that maps in this process, so a monkeypatch reaches the reads."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def __enter__(self) -> '_InlinePool':
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        pass
+
+    def map(self, *args: Any) -> Any:
+        return map(*args)
+
+
+def test_downloaded_at_null_without_mtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stat = module.StorageHandle.stat
+    monkeypatch.setattr(module, 'ProcessPoolExecutor', _InlinePool)
+    monkeypatch.setattr(module.StorageHandle, 'stat', lambda self: dataclasses.replace(stat(self), mtime=None))
+
+    stats = _stage_ultibro(tmp_path, RegimenBatches(TREATED))
+
+    root = tmp_path / 'side_effects' / stats['tag']
+    products = pl.read_parquet(root / 'products' / 'data.parquet')
+    summary = pl.read_parquet(root / 'summary' / 'data.parquet')
+    assert products['status'].to_list() == ['extracted']
+    for frame in (products, summary):
+        assert frame['downloadedAt'].null_count() == frame.height
+        assert frame['pdfSha256'].null_count() == 0
+
+
+def test_logic_version_is_10() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 10
 
 
 def test_regimen_and_judge_prompts_are_pinned() -> None:
     prompts = Path(module.__file__).parent / 'side_effects' / 'prompts'
     digests = {
         name: hashlib.sha256((prompts / name).read_bytes()).hexdigest()
-        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt')
+        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt', 'indication.txt')
     }
     assert digests == {
         'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
         'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
         'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
+        'indication.txt': '8114e18847000db48cd710e002a08d258ab4a100f677b98e0171f7788d9fe6a3',
     }, 'a prompt edit needs a logic_version bump (and new digests here)'
 
 
@@ -815,7 +999,8 @@ def test_confidence_model_changes_the_snapshot_tag():
     fitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.0})
     refitted = SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s', confidence_model={'intercept': -1.5})
     assert plain.params() == SIDE_EFFECTS_EMA.params | {'runs': plain.runs} | {
-        k: getattr(plain, k) for k in ('judge_sample_share', 'judge_prose_share', 'judge_sample_reserve')
+        k: getattr(plain, k)
+        for k in ('judge_sample_share', 'judge_prose_share', 'judge_widened_share', 'judge_sample_reserve')
     }
     tags = {SIDE_EFFECTS_EMA.tag(s.params(), None) for s in (plain, fitted, refitted)}
     assert len(tags) == 3
@@ -837,7 +1022,7 @@ def test_product_units_pool_keeps_manifest_order_and_errors(tmp_path, monkeypatc
         _manifest_row('EMEA/H/C/000004', 'no_section.pdf'),
     ]
     manifest = pl.DataFrame(rows).select('emaProductNumber', 'pdfPath')
-    units, errors = module._product_units(manifest, str(FIXTURES), _config(tmp_path))
+    units, errors, reads = module._product_units(manifest, str(FIXTURES), _config(tmp_path))
     expected = [
         *build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000003'),
         *build_units((FIXTURES / 'two_smpcs.pdf').read_bytes(), 'EMEA/H/C/000002'),
@@ -846,4 +1031,7 @@ def test_product_units_pool_keeps_manifest_order_and_errors(tmp_path, monkeypatc
         (u.ema_product_number, u.unit_key, u.page) for u in expected
     ]
     assert list(errors) == ['EMEA/H/C/000001']
+    assert list(reads) == ['EMEA/H/C/000003', 'EMEA/H/C/000002', 'EMEA/H/C/000004']
+    assert reads['EMEA/H/C/000002'].pdf_sha256 == hashlib.sha256((FIXTURES / 'two_smpcs.pdf').read_bytes()).hexdigest()
+    assert reads['EMEA/H/C/000004'].indication is None
     assert len(pools) == 1  # one pool over the products, read in worker processes

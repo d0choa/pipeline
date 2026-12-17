@@ -3,6 +3,7 @@
 import itertools
 import re
 import unicodedata
+from collections.abc import Iterable, Iterator
 
 from pts.transformers.clinical_mira.side_effects.terms import ABBREVIATIONS, display_term, event_key
 
@@ -132,15 +133,83 @@ def ground(
     return 'event_not_in_quote', context_only
 
 
+SENTENCE_END = r'(?<=[.;])\s+'  # a sentence ends after a ``.`` or ``;`` followed by whitespace
+
+
+def _segments(text: str) -> list[str]:
+    """The parts of the text's lines inside one sentence each, keeping the punctuation."""
+    return [part.strip() for part in re.split(rf'{SENTENCE_END}|\n', text) if part.strip()]
+
+
+def _sentences(text: str) -> list[str]:
+    """The sentences of the text, each within a run of lines that continue one another.
+
+    A line continues into the next when it ends in a lowercase letter or ``,`` (joined by a space) or ``-`` (joined
+    as is) and is at least half as long as the text's longest line. So table rows, which end in a cell, and headings
+    and term cells, which are short, are never part of a sentence of other lines.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    width = max(map(len, lines), default=0)
+    runs, run = [], ''
+    for line in lines:
+        run = f'{run}{line}' if run.endswith('-') or not run else f'{run} {line}'
+        if not (re.search(r'[a-z,-]$', line) and 2 * len(line) >= width):
+            runs.append(run)
+            run = ''
+    runs.append(run)
+    return [part.strip() for r in runs for part in re.split(SENTENCE_END, r) if part.strip()]
+
+
+def _squashed_run(squashed: str, candidate: str) -> bool:
+    """Whether squashed text holds the squashed quote, without cutting a number out of a longer one ("10" in "110")."""
+    before = r'(?<![0-9.])' if squashed[0].isdigit() else ''
+    after = r'(?![0-9])' if squashed[-1].isdigit() else ''
+    return re.search(before + re.escape(squashed) + after, candidate) is not None
+
+
+def _holds(quote: str, candidate: str) -> bool:
+    """Whether the candidate contains the quote as one contiguous run.
+
+    A run of the normalised words, in order, or of the text with hyphens and whitespace dropped (PDF text that fuses
+    words, Ibrance "in1.7% ofpatients").
+    """
+    norm_quote, norm_candidate = normalise(quote), normalise(candidate)
+    squashed = _squash(norm_quote)
+    if squashed and _squashed_run(squashed, _squash(norm_candidate)):
+        return True
+    quote_words = re.findall(r'\w+', norm_quote)
+    words = re.findall(r'\w+', norm_candidate)
+    size = len(quote_words)
+    return bool(quote_words) and any(words[i : i + size] == quote_words for i in range(len(words) - size + 1))
+
+
 def _candidates(text: str) -> list[str]:
     """Every segment of the text, then every pair of adjacent segments joined by a space, up to ``MAX_PAGE_QUOTE``.
 
-    A segment ends at a newline or after a ``.`` or ``;`` followed by whitespace, keeping the punctuation.
+    The segments are :py:func:`_segments`.
     """
-    segments = [part.strip() for part in re.split(r'(?<=[.;])\s+|\n', text) if part.strip()]
-    segments = [f for f in segments if len(f) <= MAX_PAGE_QUOTE]
+    segments = [f for f in _segments(text) if len(f) <= MAX_PAGE_QUOTE]
     pairs = (f'{a} {b}' for a, b in itertools.pairwise(segments))
     return [*segments, *(p for p in pairs if len(p) <= MAX_PAGE_QUOTE)]
+
+
+def _grounded_candidates(
+    event: str,
+    candidates: Iterable[str],
+    page_text: str,
+    alt_text: str,
+    context_text: str,
+    term_canonical: str | None,
+) -> Iterator[tuple[str, bool]]:
+    """Each candidate of at most ``MAX_PAGE_QUOTE`` characters that :py:func:`ground` accepts, and its context flag."""
+    for candidate in candidates:
+        if len(candidate) > MAX_PAGE_QUOTE:
+            continue
+        reason, context_only = ground(
+            event, candidate, page_text, alt_text=alt_text, context_text=context_text, term_canonical=term_canonical
+        )
+        if reason is None:
+            yield candidate, context_only
 
 
 def _words_start(term: str, candidate_words: set[str]) -> bool:
@@ -176,18 +245,59 @@ def quote_from_page(
     for text in (page_text, alt_text, context_text):
         if not text or not _stems_in_quote(parent, re.findall(r'\w+', normalise(text))):
             continue
+        naming = (
+            c for c in _candidates(text) if any(_words_start(t, set(re.findall(r'\w+', normalise(c)))) for t in terms)
+        )
         accepted = []
-        for candidate in _candidates(text):
-            words = set(re.findall(r'\w+', normalise(candidate)))
-            if not any(_words_start(term, words) for term in terms):
-                continue
-            reason, context_only = ground(
-                event, candidate, page_text, alt_text=alt_text, context_text=context_text, term_canonical=term_canonical
-            )
-            if reason is None:
-                if _stems_in_quote(parent, list(words)):
-                    return candidate, context_only
-                accepted.append((candidate, context_only))
+        for candidate, context_only in _grounded_candidates(
+            event, naming, page_text, alt_text, context_text, term_canonical
+        ):
+            if _stems_in_quote(parent, re.findall(r'\w+', normalise(candidate))):
+                return candidate, context_only
+            accepted.append((candidate, context_only))
         if accepted:
             return accepted[0]
+    return None
+
+
+def widen_quote(
+    event: str,
+    quote: str,
+    page_text: str,
+    *,
+    alt_text: str = '',
+    context_text: str = '',
+    term_canonical: str | None = None,
+) -> tuple[str, bool] | None:
+    """Widen a quote that does not name its event to the table row or sentence around it that does.
+
+    Searches ``page_text``, then ``alt_text``, then ``context_text``, each only when the quote is on it. On each, the
+    candidates are its lines cut at sentence ends (a table row stays whole), then its sentences (see
+    :py:func:`_sentences`), each only when it holds the quote (see :py:func:`_holds`). The first candidate of at most
+    ``MAX_PAGE_QUOTE`` characters that :py:func:`ground` accepts wins; two table rows or two sentences are never
+    joined. A line part that does not end a sentence gives way to its sentence, when that ends in ``.`` or ``;``.
+
+    Returns:
+        The widened passage and whether it came from ``context_text``, or None when no candidate names the event.
+    """
+    norm_quote = normalise(quote)
+    for text in (page_text, alt_text, context_text):
+        if not text or not _on_page(norm_quote, normalise(text)):
+            continue
+        sentences = _sentences(text)
+        holding = (c for c in (*_segments(text), *sentences) if _holds(quote, c))
+        found = next(_grounded_candidates(event, holding, page_text, alt_text, context_text, term_canonical), None)
+        if found:
+            return _bounded_sentence(found, sentences) or found
+    return None
+
+
+def _bounded_sentence(found: tuple[str, bool], sentences: list[str]) -> tuple[str, bool] | None:
+    """The sentence ending in ``.`` or ``;`` around a found line part that does not end one, within the length cap."""
+    passage, context_only = found
+    if re.search(r'[.;]$', passage):
+        return None
+    sentence = next((s for s in sentences if _holds(passage, s)), None)
+    if sentence and sentence != passage and re.search(r'[.;]$', sentence) and len(sentence) <= MAX_PAGE_QUOTE:
+        return sentence, context_only
     return None

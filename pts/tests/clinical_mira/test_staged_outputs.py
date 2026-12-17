@@ -587,6 +587,7 @@ def test_release_tag_stable() -> None:
         'judge_model': 'claude-sonnet-5-5',
         'judge_sample_share': 0.05,
         'judge_prose_share': 0.5,
+        'judge_widened_share': 0.15,
         'judge_sample_reserve': 0.3,
     }
 
@@ -598,6 +599,7 @@ def test_release_tag_stable() -> None:
         ({'judge_model': 'claude-opus-5-5'}, None),
         ({'judge_sample_share': 0.1}, None),
         ({'judge_prose_share': 0.25}, None),
+        ({'judge_widened_share': 0.2}, None),
         ({'judge_sample_reserve': 0.4}, None),
         ({}, 5),
     ],
@@ -613,8 +615,8 @@ def test_side_effects_tag_follows_the_extraction_model_and_logic_version() -> No
     other_model = dataclasses.replace(SIDE_EFFECTS_EMA, model='claude-sonnet-5-5').release_tag()
 
     assert other_model[:12] != SIDE_EFFECTS_EMA.release_tag()[:12]
-    assert SIDE_EFFECTS_EMA.logic_version == 8
-    for version in (6, 7):
+    assert SIDE_EFFECTS_EMA.logic_version == 10
+    for version in (6, 7, 8, 9):
         other = dataclasses.replace(SIDE_EFFECTS_EMA, logic_version=version).release_tag()
         assert other != SIDE_EFFECTS_EMA.release_tag()
         assert other[:12] == SIDE_EFFECTS_EMA.release_tag()[:12]

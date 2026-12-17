@@ -1,0 +1,14 @@
+  no matching row in run 2 (moved, folded, renamed): 3
+run-2 rows with a verdict: 5101 of 114311
+-- deduplicated per run-1 row:
+shape: (3, 3)
+┌─────────┬───────┬──────┐
+│ matched ┆ has   ┆ len  │
+│ ---     ┆ ---   ┆ ---  │
+│ bool    ┆ bool  ┆ u32  │
+╞═════════╪═══════╪══════╡
+│ true    ┆ true  ┆ 4160 │
+│ true    ┆ false ┆ 459  │
+│ false   ┆ false ┆ 3    │
+└─────────┴───────┴──────┘
+lost by reason: {'widened': 12, 'prose_only': 250, 'sample': 197}
