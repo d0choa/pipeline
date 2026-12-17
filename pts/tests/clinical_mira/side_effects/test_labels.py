@@ -542,6 +542,21 @@ def test_kaftrio_main_regimen_with_iva_is_product():
     assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == (['ivacaftor'], True, 'product')
 
 
+def test_kaftrio_combination_with_own_substance_only_is_main_regimen():
+    """The typing pass strips own substances: "IVA/TEZ/ELX in combination with IVA" types as a combination of none."""
+    contexts = [ctx('9', 'Headache', frequencyWord='very common', treatmentDescription=KAFTRIO_COMBINATION)]
+    types = {KAFTRIO_COMBINATION: ('combination', [])}
+    r = labelled(contexts, inn=KAFTRIO, read=KAFTRIO_READ, types=types).row(0, named=True)
+    assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == ([], True, 'product')
+
+
+def test_own_substance_only_combination_not_main_when_main_names_another_drug():
+    contexts = [ctx('9', 'Neutropenia', frequencyWord='very common', treatmentDescription=ENDOCRINE)]
+    types = {ENDOCRINE: ('combination', [])}
+    r = labelled(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
+
+
 ENDOCRINE = 'palbociclib in combination with endocrine therapy'
 
 

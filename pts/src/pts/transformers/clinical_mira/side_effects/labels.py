@@ -158,13 +158,27 @@ def _shadowed() -> pl.Expr:
     return ((pl.col('regimenType') == 'unstated') & column.any().over(page)).fill_null(value=False)
 
 
+def _main_is_own(substances: dict[str, list[str]]) -> pl.Expr:
+    """True when the product's ``studiedWithPartners`` are all its own substances (Kaftrio "with ivacaftor")."""
+
+    def own(row: dict) -> bool:
+        main = row['studiedWithPartners'] or []
+        return bool(main) and set(main) <= set(substances.get(row['emaProductNumber'], []))
+
+    return pl.struct('emaProductNumber', 'studiedWithPartners').map_elements(
+        own, return_dtype=pl.Boolean, skip_nulls=False
+    )
+
+
 def _main_regimen() -> pl.Expr:
     """True for the label's main regimen: the drug alone when the label has drug-alone data, else ``studiedWith``.
 
     A context matches ``studiedWith`` when its partners are some or all of the main regimen's partners (Ibrance "with
     fulvestrant" of "with letrozole or fulvestrant") or include them all (Thalidomide "with melphalan and prednisone or
     dexamethasone"). Partners are canonical first (see :py:func:`canonical_partners`): Ibrance "with endocrine therapy"
-    is its main regimen. False everywhere when the read returned nothing.
+    is its main regimen. When the main regimen's partners are all the product's own substances (``mainIsOwn``), a
+    combination whose partners are all its own too (none left once they are stripped) is the main regimen: Kaftrio's
+    "IVA/TEZ/ELX in combination with IVA". False everywhere when the read returned nothing.
     """
     partners = pl.col('regimenPartners')
     main = pl.col('studiedWithPartners')
@@ -173,7 +187,7 @@ def _main_regimen() -> pl.Expr:
         (partners.list.len() > 0)
         & (main.list.len() > 0)
         & ((overlap == partners.list.len()) | (overlap == main.list.len()))
-    )
+    ) | (pl.col('mainIsOwn') & (pl.col('regimenType') == 'combination') & (partners.list.len() == 0))
     alone = pl.col('hasDrugAloneData')
     return (
         pl
@@ -405,7 +419,11 @@ def label_contexts(
     labelled = (
         _regimens(_compound_roles(contexts), substances, typed)
         .join(reads, on='emaProductNumber', how='left', maintain_order='left')
-        .with_columns(regimenPartners=_canonical_partners(substances), eventKey=canonical_event_key(filled_canonical()))
+        .with_columns(
+            regimenPartners=_canonical_partners(substances),
+            eventKey=canonical_event_key(filled_canonical()),
+            mainIsOwn=_main_is_own(substances),
+        )
         .with_columns(
             isMainRegimen=_main_regimen(),
             severityScope=pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False),
@@ -417,7 +435,7 @@ def label_contexts(
             treatmentKey=_treatment_key(substances),
             study=pl.col('evidenceQuote').map_elements(study_of, return_dtype=pl.String, skip_nulls=True),
         )
-        .drop('hasDrugAloneData', 'studiedWithPartners')
+        .drop('hasDrugAloneData', 'studiedWithPartners', 'mainIsOwn')
         .with_columns(attribution=_attribution(substances))
     )
     return _parent_attribution(variant_keys(labelled).with_columns(isShadowed=_shadowed()))
