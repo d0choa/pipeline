@@ -219,7 +219,8 @@ def test_summary_not_known_does_not_outvote_a_stated_band():
         ])
     ).row(0, named=True)
     assert row['frequencyCategory'] == 'rare'
-    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['rare']
+    # two different bands are two rates: each keeps an entry
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['not known', 'rare']
     only = summary([ctx('1', frequencyWord='not known', source='postmarketing')]).row(0, named=True)
     assert only['frequencyCategory'] == 'not known'
 
@@ -230,7 +231,7 @@ def test_summary_category_weighs_a_band_by_its_maximum_agreement():
     ]
     row = summary(split).row(0, named=True)
     assert row['frequencyCategory'] == 'common'
-    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common']
+    assert [e['frequencyCategory'] for e in row['frequencyByPopulation']] == ['common', 'very common']
 
 
 def test_summary_population_entry_weighs_bands_by_maximum_agreement():
@@ -245,7 +246,10 @@ def test_summary_population_entry_weighs_bands_by_maximum_agreement():
         for i in (1, 2, 3)
     ]
     entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
-    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [('adults', 'common')]
+    assert [(e['patientPopulation'], e['frequencyCategory']) for e in entries] == [
+        ('adults', 'common'),
+        ('adults', 'very common'),
+    ]
 
 
 def test_summary_entry_carries_the_prefix_of_its_percent():
@@ -333,7 +337,8 @@ def test_patients_who_had_another_reaction_are_a_subset_entry():
 def test_summary_frequency_by_population_derives_from_highest_percent():
     row = summary([ctx('1', frequencyPercent=12.0), ctx('2', frequencyPercent=0.5)]).row(0, named=True)
     assert [(e['frequencyCategory'], e['frequencyPercent']) for e in row['frequencyByPopulation']] == [
-        ('very common', 12.0)
+        ('very common', 12.0),
+        ('uncommon', 0.5),
     ]
     assert row['frequencyCategory'] == 'very common'
 
@@ -1628,3 +1633,35 @@ def test_merging_loses_no_rate():
         (32.4, 'very common', 'all'),
     }
     assert len(entries) < 8  # Part A gave one entry per context
+
+
+RYBREVANT_LAZERTINIB = 'Rybrevant in combination with lazertinib'
+RYBREVANT_EITHER_FORM = 'Rybrevant (either intravenous or subcutaneous form) in combination with lazertinib'
+
+
+def test_two_rates_under_one_merged_key_stay_two_entries():
+    """Rybrevant rash: 89% and 87% with lazertinib, whose wordings share one entry key, keep both rates."""
+    contexts = [
+        ctx('12', 'Rash', frequencyPercent=89.0, treatmentDescription=RYBREVANT_LAZERTINIB, evidenceQuote='rash 89%'),
+        ctx('37', 'Rash', frequencyPercent=87.0, treatmentDescription=RYBREVANT_EITHER_FORM, evidenceQuote='rash 87%'),
+    ]
+    entries = _rash_entries(
+        contexts,
+        inn='amivantamab',
+        types={
+            RYBREVANT_LAZERTINIB: ('combination', ['lazertinib']),
+            RYBREVANT_EITHER_FORM: ('combination', ['lazertinib']),
+        },
+    )
+    assert sorted(e['frequencyPercent'] for e in entries) == [87.0, 89.0]
+
+
+def test_word_only_entry_folds_into_same_band_percent():
+    contexts = [
+        ctx('1', frequencyPercent=25.0, patientPopulation='adults', agreement=0.67),
+        ctx('2', frequencyWord='very common', patientPopulation='adults', agreement=1.0),
+    ]
+    entries = summary(contexts).row(0, named=True)['frequencyByPopulation']
+    assert [(e['frequencyPercent'], e['frequencyCategory'], e['agreement']) for e in entries] == [
+        (25.0, 'very common', 1.0)
+    ]

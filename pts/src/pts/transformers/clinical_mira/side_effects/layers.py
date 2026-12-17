@@ -422,8 +422,10 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     Every context :py:func:`_voted_pages` keeps but a comparator arm's counts, whatever its attribution, severity or
     page vote (a shadowed context gives none); a subset of patients (``isSubset``) and the contexts that lose their
     page's vote (``outvoted``) are entries of their own, and so are rates of different studies (``study``, the one the
-    quote names). Labels that differ only in wording share an entry (see :py:func:`population_key`,
-    :py:func:`treatment_key` and :py:func:`_regimen_key`), labelled as its most agreed context. The entry with neither
+    quote names). Two different rates (the percentage, else the stated band) never share an entry; an entry without a
+    percentage folds into one with a percentage and the same band and key. Labels that differ only in wording share an
+    entry (see :py:func:`population_key`, :py:func:`treatment_key` and :py:func:`_regimen_key`), labelled as its most
+    agreed context. The entry with neither
     population nor treatment folds into a labelled one with the same band, percentage, severity, attribution and dose.
     An ``unstated`` entry folds into an ``alone`` one with the same population and study as well (Kaftrio rash in
     females, 16.3%, read with and without "IVA/TEZ/ELX-treated patients"). A folded entry lends its agreement when
@@ -434,7 +436,8 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     percentage the entry is dropped.
     """
     scope = ['severityScope', 'attribution', 'isSubset', 'outvoted', 'doseKey']
-    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'study', 'regimenKey', *scope]
+    keys = ['emaProductNumber', 'eventKey', 'populationKey', 'study', 'regimenKey', *scope, 'rateKey']
+    same_rate = [*keys[:-1], 'frequencyCategory']
     value = ['emaProductNumber', 'eventKey', *scope, 'frequencyCategory', 'frequencyPercent']
     same_population = [*value, 'populationKey', 'study']
     contexts = (
@@ -445,6 +448,7 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
             doseKey=_dose_key(),
             derivedRank=_percent_rank(pl.col('belowPercent')),
             outvoted=~pl.col('won').fill_null(value=False),
+            rateKey=pl.coalesce(pl.col('frequencyPercent').cast(pl.String), pl.format('band {}', 'rank')),
         )
         .sort(
             ['agreement', 'patientPopulation', 'treatmentDescription'],
@@ -454,6 +458,7 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
         )
     )
     unlabelled = pl.col('patientPopulation').is_null() & pl.col('treatmentDescription').is_null()
+    word_only = pl.col('frequencyPercent').is_null()
     scoped = (pl.col('severityScope') != 'all').fill_null(value=False)
     unstated = (pl.col('regimenType') == 'unstated').fill_null(value=False)
     alone = (pl.col('regimenType') == 'alone').fill_null(value=False)
@@ -480,6 +485,14 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
             frequencyCategory=pl.col('rank').replace_strict(
                 dict(enumerate(BANDS)), default=None, return_dtype=pl.String
             )
+        )
+        .with_columns(
+            folded=word_only & (~word_only).any().over(same_rate),
+            wordAgreement=pl.col('agreement').filter(word_only).max().over(same_rate),
+        )
+        .filter(~pl.col('folded'))
+        .with_columns(
+            agreement=pl.when(word_only).then('agreement').otherwise(pl.max_horizontal('agreement', 'wordAgreement'))
         )
         .with_columns(
             folded=unlabelled & (~unlabelled).any().over(value),
