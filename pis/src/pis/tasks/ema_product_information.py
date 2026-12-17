@@ -84,12 +84,32 @@ def _file_name(url: str) -> str:
     return url.rsplit('/', 1)[-1]
 
 
+def _document_slug(url: str) -> str:
+    """The EPAR slug a product information file name carries: the part before `-epar-product-information`."""
+    return _file_name(url).partition('-epar-product-information')[0]
+
+
+def _one_row_per_document(rows: list[dict[str, Any]], slugs: list[str | None]) -> list[dict[str, Any]]:
+    """Keep one row per document: the row whose EPAR slug is the document's, else an authorised one, else the first."""
+    keep: dict[str, int] = {}
+    for i, row in enumerate(rows):
+        url = row['documentUrl']
+        rank = (slugs[i] == _document_slug(url), row['medicineStatus'] == 'Authorised')
+        j = keep.get(url)
+        if j is None or rank > (slugs[j] == _document_slug(url), rows[j]['medicineStatus'] == 'Authorised'):
+            keep[url] = i
+    kept = set(keep.values())
+    return [row for i, row in enumerate(rows) if i in kept]
+
+
 def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build the manifest rows, before download, for human medicines in `STATUSES` with a product information document.
 
     Documents join medicines by product number, stripped of spaces. A medicine with no
     product information document under its number takes those whose URL file name starts
-    with `{slug}-epar-product-information`, the slug being its EPAR page name.
+    with `{slug}-epar-product-information`, the slug being its EPAR page name. A document
+    belongs to one medicine: when several rows resolve to it, the row whose slug the file
+    name carries keeps it, else the authorised row, and the others are left out.
 
     Rows whose document URL is not an English PDF get `status='skipped_url'`; the rest
     get `status='pending'`. When a product has several documents, an English PDF wins,
@@ -103,12 +123,14 @@ def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, A
         by_product.setdefault(d['ema_product_number'].replace(' ', ''), []).append(d)
 
     rows = []
+    slugs: list[str | None] = []
     for m in medicines:
         number = m['ema_product_number']
         if m.get('category') != 'Human' or m.get('medicine_status') not in STATUSES:
             continue
+        slug = _epar_slug(m.get('medicine_url', ''))
         candidates = by_product.get(number)
-        if not candidates and (slug := _epar_slug(m.get('medicine_url', ''))):
+        if not candidates and slug:
             prefix = f'{slug}-epar-product-information'
             candidates = [d for d in product_information if _file_name(d['document_url']).startswith(prefix)]
         if not candidates:
@@ -142,7 +164,8 @@ def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, A
             'pdfPath': _pdf_name(number),
             'status': 'pending' if valid else 'skipped_url',
         })
-    return rows
+        slugs.append(slug)
+    return _one_row_per_document(rows, slugs)
 
 
 def _retry_after(value: str | None) -> float | None:

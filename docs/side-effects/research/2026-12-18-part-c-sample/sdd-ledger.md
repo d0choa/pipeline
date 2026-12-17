@@ -10,9 +10,9 @@ Branch `se/plan-c`, plan `plans/2026-12-17-plan-c-table-structure-extraction.md`
 
 | | Before | After |
 |---|---|---|
-| Rows | 1,543 | 1,958 |
+| Rows | 1,543 | 1,957 |
 | Authorised rows | 1,543 (1 `skipped_url`) | 1,573 (all `pending`) |
-| Formerly authorised | 0 | 385 (Withdrawn 331, Lapsed 26, Expired 17, Revoked 10, Suspended 1) |
+| Formerly authorised | 0 | 384 (Withdrawn 330, Lapsed 26, Expired 17, Revoked 10, Suspended 1) |
 
 - **The 1,543 earlier matches are unchanged:** the same `documentUrl` for every product, and none dropped.
 - **31 more authorised products:**
@@ -24,7 +24,8 @@ Branch `se/plan-c`, plan `plans/2026-12-17-plan-c-table-structure-extraction.md`
     number also carries spaces, but it already joined through another document filed under its clean number. Its
     match is unchanged.
   - Clopidogrel ratiopharm (EMEA/H/C/004006, `…_en.pdf-0`) goes from `skipped_url` to `pending`.
-- **Formerly authorised: 385**, against the plan's "about 384". The extra one is probably Liprolog EMEA/H/C/000143
-  (Withdrawn 2001, EPAR slug `liprolog-0`). The current Liprolog label (`liprolog-epar-product-information_en.pdf`)
-  is filed under 000143, so 000143 takes it by number and 000393 takes the same PDF by slug. That one document is
-  the only one two rows share. It is open for review: the withdrawn row carries a 2026 label.
+- **Formerly authorised: 384**, as the plan expects, after the controller's ruling that a document belongs to one
+  medicine. The first count was 385. The extra row was Liprolog EMEA/H/C/000143 (Withdrawn 2001, EPAR slug
+  `liprolog-0`): the current Liprolog label (`liprolog-epar-product-information_en.pdf`) is filed under 000143, and
+  000393 (slug `liprolog`) took the same PDF by slug. Under the ruling, the row whose slug the file name carries keeps
+  the document, else the authorised row, so 000393 keeps it and 000143 is left out. No two rows share a document now.

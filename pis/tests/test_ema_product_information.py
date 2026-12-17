@@ -222,6 +222,35 @@ def test_slug_never_replaces_a_number_match() -> None:
     assert row['documentUrl'] == PI_URL.format('own')
 
 
+def test_a_document_belongs_to_one_medicine() -> None:
+    """Liprolog's only label is filed under the withdrawn 000143; the authorised 000393, slug `liprolog`, keeps it."""
+    epar = 'https://www.ema.europa.eu/en/medicines/human/EPAR/'
+    medicines = [
+        _medicine(
+            'EMEA/H/C/000143',
+            status='Withdrawn',
+            name_of_medicine='Liprolog',
+            medicine_url=f'{epar}liprolog-0',
+            withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date='19/02/2001',
+        ),
+        _medicine('EMEA/H/C/000393', name_of_medicine='Liprolog', medicine_url=f'{epar}liprolog'),
+    ]
+    (row,) = select_products(medicines, [_document('EMEA/H/C/000143', PI_URL.format('liprolog'))])
+    assert row['emaProductNumber'] == 'EMEA/H/C/000393'
+
+
+def test_a_shared_document_goes_to_the_authorised_row_without_a_slug_match() -> None:
+    medicines = [
+        _medicine('EMEA/H/C/000001', status='Withdrawn', medicine_url='https://example.org/EPAR/old'),
+        _medicine('EMEA/H/C/000002', medicine_url='https://example.org/EPAR/new'),
+    ]
+    documents = [
+        _document('EMEA/H/C/000001', PI_URL.format('other')),
+        _document('EMEA/H/C/000002', PI_URL.format('other')),
+    ]
+    assert [r['emaProductNumber'] for r in select_products(medicines, documents)] == ['EMEA/H/C/000002']
+
+
 def test_en_pdf_numbered_suffix_accepted() -> None:
     url = 'https://www.ema.europa.eu/en/documents/product-information/clopidogrel-ratiopharm-epar-product-information_en.pdf-0'
     (row,) = select_products(
