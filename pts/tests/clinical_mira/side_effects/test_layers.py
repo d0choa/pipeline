@@ -1213,7 +1213,7 @@ def test_block_is_the_named_table_on_its_smpc(location, smpc, votes):
 @pytest.mark.parametrize(
     ('combination_location', 'votes'),
     [
-        # a table named mid-string is not read as that table: the context's block is its page's table contexts
+        # a table named mid-string is not read as that table: the context's block is its page
         (CAPECITABINE_TABLE_6, True),
         ('Blood and lymphatic system disorders, Very Common All grades', False),
     ],
@@ -1239,8 +1239,8 @@ def test_table_named_mid_string_falls_back_to_the_page_block(combination_locatio
     assert row['frequencyCategory'] == ('very common' if votes else None)
 
 
-def test_rybelsus_p9_table_votes_beside_prose_combination():
-    # Rybelsus p9: the table without a name and the prose under it are two blocks of the page
+def test_rybelsus_p9_unnamed_table_shares_its_page_block_with_prose_combination():
+    # Rybelsus p9: a table without a name is its page's block, with the prose under it (Part A; plan C's captions)
     row = summary(
         [
             ctx(
@@ -1264,7 +1264,7 @@ def test_rybelsus_p9_table_votes_beside_prose_combination():
         types={'with sulfonylurea': ('combination', ['sulfonylurea'])},
     )
     flatulence = rows_by_event(row)['Flatulence']
-    assert _headline(flatulence) == ('product', 'common', None)
+    assert _headline(flatulence) == ('product', None, None)
 
 
 KALYDECO_TABLE_4 = 'Table 4, Nervous system disorders'
@@ -1316,14 +1316,15 @@ def _kalydeco_dizziness() -> list[dict]:
     ]
 
 
-def test_kalydeco_dizziness_stated_table_band_wins():
+def test_kalydeco_dizziness_table_of_combination_rows_gives_no_band():
+    # Table 4 holds the combination's marked rows: its band does not vote; the monotherapy percent derives it (Part A)
     row = _kalydeco(_kalydeco_dizziness())['Dizziness']
-    assert _headline(row) == ('product', 'very common', None)
-    assert row['frequencyCategorySource'] == 'stated'
-    assert row['evidenceQuote'] == 'Dizziness very common'
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'derived'
+    assert row['evidenceQuote'] == 'dizziness (9.2%)'
 
 
-def test_stated_table_band_not_taken_from_event_combination_block():
+def test_kalydeco_dizziness_beside_its_combination_row_derives_its_band():
     combination = ctx(
         '14',
         'Dizziness',
@@ -1665,3 +1666,34 @@ def test_word_only_entry_folds_into_same_band_percent():
     assert [(e['frequencyPercent'], e['frequencyCategory'], e['agreement']) for e in entries] == [
         (25.0, 'very common', 1.0)
     ]
+
+
+def test_libtayo_arthritis_two_column_groups_keep_the_part_a_headline():
+    """Libtayo p14 Table 2: monotherapy group "Uncommon 0.9 0.2", combination with chemotherapy group "Common 1.0 0".
+
+    The groups read without their treatment vote as the drug's own and tie; the higher band wins, as in Part A. The
+    column-group header that would part them is plan C's.
+    """
+    quote = 'Arthritis Uncommon 0.9 0.2 Common 1.0 0'
+    cells = [
+        ('Uncommon', 0.9, 'group 1, first numeric column'),
+        ('Uncommon', 0.2, 'group 1, second numeric column'),
+        ('Common', 1.0, 'group 2, first numeric column'),
+        ('Common', 0.0, 'group 2, second numeric column'),
+    ]
+    contexts = [
+        ctx(
+            '1',
+            'Arthritis',
+            page=14,
+            frequencyWord=word,
+            frequencyPercent=percent,
+            tableLocation=location,
+            agreement=0.67,
+            evidenceQuote=quote,
+        )
+        for word, percent, location in cells
+    ]
+    row = summary(contexts, inn='cemiplimab', read=regimens(alone=True, partners=[])).row(0, named=True)
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'stated'
