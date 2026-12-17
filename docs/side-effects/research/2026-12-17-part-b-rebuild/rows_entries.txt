@@ -5,51 +5,42 @@ shape: (5, 3)
 │ ---           ┆ ---    ┆ ---    │
 │ str           ┆ u32    ┆ u32    │
 ╞═══════════════╪════════╪════════╡
-│ product       ┆ 110585 ┆ 109735 │
-│ combination   ┆ 2417   ┆ 2934   │
-│ other_product ┆ 776    ┆ 784    │
+│ product       ┆ 110585 ┆ 110177 │
+│ combination   ┆ 2417   ┆ 2576   │
+│ other_product ┆ 776    ┆ 785    │
 │ class         ┆ 546    ┆ 553    │
-│ component     ┆ 213    ┆ 281    │
+│ component     ┆ 213    ┆ 220    │
 └───────────────┴────────┴────────┘
-Part A rows 114537 | Part B rows 114287
+Part A rows 114537 | Part B rows 114311
 shape: (5, 2)
 ┌─────────────┬────────┐
 │ fate        ┆ len    │
 │ ---         ┆ ---    │
 │ str         ┆ u32    │
 ╞═════════════╪════════╡
-│ kept        ┆ 114111 │
-│ folded      ┆ 407    │
-│ unexplained ┆ 9      │
+│ kept        ┆ 114133 │
+│ folded      ┆ 394    │
 │ spelling    ┆ 8      │
-│ shadowed    ┆ 2      │
+│ unexplained ┆ 1      │
+│ shadowed    ┆ 1      │
 └─────────────┴────────┘
 not kept, not folded:
-shape: (19, 5)
+shape: (10, 5)
 ┌──────────────────┬──────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────┬─────────────┬─────────────┐
 │ emaProductNumber ┆ eventKey                                                 ┆ adverseEvent                                             ┆ attribution ┆ fate        │
 │ ---              ┆ ---                                                      ┆ ---                                                      ┆ ---         ┆ ---         │
 │ str              ┆ str                                                      ┆ str                                                      ┆ str         ┆ str         │
 ╞══════════════════╪══════════════════════════════════════════════════════════╪══════════════════════════════════════════════════════════╪═════════════╪═════════════╡
-│ EMEA/H/C/000175  ┆ neutropenia                                              ┆ Neutropenia                                              ┆ product     ┆ unexplained │
 │ EMEA/H/C/000262  ┆ aspergillus infection                                    ┆ Aspergillus infection                                    ┆ product     ┆ spelling    │
 │ EMEA/H/C/000262  ┆ histoplasma infection                                    ┆ Histoplasma infection                                    ┆ product     ┆ spelling    │
 │ EMEA/H/C/000287  ┆ cholesterol level                                        ┆ cholesterol levels                                       ┆ product     ┆ spelling    │
 │ EMEA/H/C/000287  ┆ glucose level                                            ┆ glucose levels                                           ┆ product     ┆ spelling    │
-│ EMEA/H/C/002576  ┆ increased transaminase                                   ┆ Transaminases increased                                  ┆ product     ┆ unexplained │
-│ EMEA/H/C/004043  ┆ infection                                                ┆ infections                                               ┆ product     ┆ unexplained │
-│ EMEA/H/C/004112  ┆ infection viral                                          ┆ viral infections                                         ┆ product     ┆ unexplained │
 │ EMEA/H/C/004192  ┆ (including and bacterial infections legionella) listeria ┆ bacterial infections (including Listeria and Legionella) ┆ product     ┆ unexplained │
 │ EMEA/H/C/004192  ┆ anti antibodies dna double new positive stranded         ┆ new positive anti-double-stranded DNA antibodies         ┆ product     ┆ spelling    │
 │ EMEA/H/C/004314  ┆ bun increased                                            ┆ BUN increased                                            ┆ product     ┆ spelling    │
 │ EMEA/H/C/004686  ┆ exacerbations hepatitis                                  ┆ Exacerbations of hepatitis                               ┆ product     ┆ spelling    │
-│ EMEA/H/C/005204  ┆ myocarditis                                              ┆ Myocarditis                                              ┆ combination ┆ unexplained │
 │ EMEA/H/C/005620  ┆ clinically hypoglycaemia significant                     ┆ Clinically significant hypoglycaemia                     ┆ combination ┆ spelling    │
-│ EMEA/H/C/005997  ┆ hypersensitivity severe                                  ┆ Severe hypersensitivity                                  ┆ product     ┆ shadowed    │
 │ EMEA/H/C/006173  ┆ hypersensitivity severe                                  ┆ Severe hypersensitivity                                  ┆ product     ┆ shadowed    │
-│ EMEA/H/C/006224  ┆ infection                                                ┆ infections                                               ┆ product     ┆ unexplained │
-│ EMEA/H/C/006224  ┆ infection severe                                         ┆ severe infections                                        ┆ product     ┆ unexplained │
-│ EMEA/H/C/006416  ┆ infection                                                ┆ infections                                               ┆ product     ┆ unexplained │
 └──────────────────┴──────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────┴─────────────┴─────────────┘
 attribution moves of kept rows:
 shape: (6, 3)
@@ -58,11 +49,11 @@ shape: (6, 3)
 │ ---         ┆ ---            ┆ --- │
 │ str         ┆ str            ┆ u32 │
 ╞═════════════╪════════════════╪═════╡
-│ product     ┆ combination    ┆ 669 │
-│ combination ┆ product        ┆ 141 │
-│ product     ┆ component      ┆ 66  │
-│ product     ┆ other_product  ┆ 13  │
+│ product     ┆ combination    ┆ 304 │
+│ combination ┆ product        ┆ 140 │
+│ product     ┆ other_product  ┆ 10  │
 │ product     ┆ class          ┆ 6   │
+│ product     ┆ component      ┆ 5   │
 │ class       ┆ product        ┆ 1   │
 └─────────────┴────────────────┴─────┘
 == ENTRIES
@@ -73,7 +64,7 @@ shape: (10, 7)
 │ str             ┆ u32       ┆ u32       ┆ u32          ┆ u32          ┆ f64         ┆ f64         │
 ╞═════════════════╪═══════════╪═══════════╪══════════════╪══════════════╪═════════════╪═════════════╡
 │ Afstyla         ┆ 28        ┆ 28        ┆ 31           ┆ 31           ┆ 1.11        ┆ 1.11        │
-│ Ibrance         ┆ 58        ┆ 60        ┆ 136          ┆ 138          ┆ 2.34        ┆ 2.3         │
+│ Ibrance         ┆ 58        ┆ 60        ┆ 136          ┆ 139          ┆ 2.34        ┆ 2.32        │
 │ Kaftrio         ┆ 48        ┆ 47        ┆ 108          ┆ 65           ┆ 2.25        ┆ 1.38        │
 │ Kalydeco        ┆ 44        ┆ 44        ┆ 106          ┆ 110          ┆ 2.41        ┆ 2.5         │
 │ Keytruda        ┆ 284       ┆ 274       ┆ 519          ┆ 531          ┆ 1.83        ┆ 1.94        │
@@ -89,28 +80,27 @@ shape: (1, 4)
 │ ---       ┆ ---       ┆ ---          ┆ ---          │
 │ u32       ┆ u32       ┆ u32          ┆ u32          │
 ╞═══════════╪═══════════╪══════════════╪══════════════╡
-│ 708       ┆ 699       ┆ 1168         ┆ 1135         │
+│ 708       ┆ 699       ┆ 1168         ┆ 1136         │
 └───────────┴───────────┴──────────────┴──────────────┘
-all rows: entries per row 1.315 -> 1.287
+all rows: entries per row 1.315 -> 1.294
 no-rate-lost check, Part A entries by status:
-shape: (11, 2)
-┌──────────────────────────────────────────────────────────────┬────────┐
-│ status                                                       ┆ len    │
-│ ---                                                          ┆ ---    │
-│ str                                                          ┆ u32    │
-╞══════════════════════════════════════════════════════════════╪════════╡
-│ kept                                                         ┆ 139586 │
-│ scoped word-only entry dropped (T4)                          ┆ 5926   │
-│ scoped band from own percent (T4)                            ┆ 4048   │
-│ shadowed context, exempt (F9)                                ┆ 390    │
-│ percent and band kept, in entries of their own (C1)          ┆ 386    │
-│ 0% has no band, entry dropped (T4)                           ┆ 132    │
-│ severe/serious fold scoped a word-only rate, dropped (T7+T4) ┆ 58     │
-│ row not mapped                                               ┆ 24     │
-│ word-only rate joined a same-band entry with a percent (T6)  ┆ 23     │
-│ scope from a severe/serious fold (T7)                        ┆ 16     │
-│ LOST                                                         ┆ 6      │
-└──────────────────────────────────────────────────────────────┴────────┘
+shape: (10, 2)
+┌─────────────────────────────────────────────────────────────┬────────┐
+│ status                                                      ┆ len    │
+│ ---                                                         ┆ ---    │
+│ str                                                         ┆ u32    │
+╞═════════════════════════════════════════════════════════════╪════════╡
+│ kept                                                        ┆ 139691 │
+│ scoped word-only entry dropped (T4)                         ┆ 5897   │
+│ scoped band from own percent (T4)                           ┆ 4074   │
+│ percent and band kept, in entries of their own (C1)         ┆ 390    │
+│ shadowed context, exempt (F9)                               ┆ 298    │
+│ 0% has no band, entry dropped (T4)                          ┆ 106    │
+│ scope from a severe/serious fold (T7)                       ┆ 62     │
+│ in the fold target of its split key (12a)                   ┆ 52     │
+│ word-only rate joined a same-band entry with a percent (T6) ┆ 24     │
+│ row not mapped                                              ┆ 1      │
+└─────────────────────────────────────────────────────────────┴────────┘
 on the 10 reader labels:
 shape: (5, 2)
 ┌─────────────────────────────────────────────────────┬──────┐
@@ -118,232 +108,142 @@ shape: (5, 2)
 │ ---                                                 ┆ ---  │
 │ str                                                 ┆ u32  │
 ╞═════════════════════════════════════════════════════╪══════╡
-│ kept                                                ┆ 1104 │
+│ kept                                                ┆ 1105 │
 │ scoped band from own percent (T4)                   ┆ 56   │
-│ shadowed context, exempt (F9)                       ┆ 3    │
 │ scoped word-only entry dropped (T4)                 ┆ 3    │
 │ percent and band kept, in entries of their own (C1) ┆ 2    │
+│ shadowed context, exempt (F9)                       ┆ 2    │
 └─────────────────────────────────────────────────────┴──────┘
-LOST entries (6):
-shape: (6, 8)
-┌──────────────────┬───────────────────────────────┬───────────────────────────────┬──────────────────┬───────────────────┬───────────────┬─────────────┬──────────────────────┐
-│ emaProductNumber ┆ eventKey                      ┆ target                        ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ attribution ┆ treatmentDescription │
-│ ---              ┆ ---                           ┆ ---                           ┆ ---              ┆ ---               ┆ ---           ┆ ---         ┆ ---                  │
-│ str              ┆ str                           ┆ str                           ┆ f64              ┆ str               ┆ str           ┆ str         ┆ str                  │
-╞══════════════════╪═══════════════════════════════╪═══════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪═════════════╪══════════════════════╡
-│ EMEA/H/C/003903  ┆ late neutropenia onset severe ┆ late neutropenia onset severe ┆ null             ┆ rare              ┆ all           ┆ product     ┆ null                 │
-│ EMEA/H/C/004112  ┆ infection serious viral       ┆ infection serious viral       ┆ null             ┆ rare              ┆ all           ┆ product     ┆ null                 │
-│ EMEA/H/C/004112  ┆ infection serious viral       ┆ infection serious viral       ┆ null             ┆ not known         ┆ all           ┆ product     ┆ null                 │
-│ EMEA/H/C/004112  ┆ infection serious viral       ┆ infection serious viral       ┆ null             ┆ not known         ┆ all           ┆ product     ┆ null                 │
-│ EMEA/H/C/004112  ┆ infection serious viral       ┆ infection serious viral       ┆ null             ┆ not known         ┆ all           ┆ product     ┆ null                 │
-│ EMEA/H/C/004729  ┆ late neutropenia onset severe ┆ late neutropenia onset severe ┆ null             ┆ rare              ┆ all           ┆ product     ┆ null                 │
-└──────────────────┴───────────────────────────────┴───────────────────────────────┴──────────────────┴───────────────────┴───────────────┴─────────────┴──────────────────────┘
-severe/serious fold scoped a word-only rate, dropped (T7+T4) (58):
-shape: (58, 7)
-┌──────────────────┬────────────────────────────────────┬─────────────────────────────┬──────────────────┬───────────────────┬───────────────┬───────────────────────────────────────────────────────────────┐
-│ emaProductNumber ┆ eventKey                           ┆ target                      ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                                          │
-│ ---              ┆ ---                                ┆ ---                         ┆ ---              ┆ ---               ┆ ---           ┆ ---                                                           │
-│ str              ┆ str                                ┆ str                         ┆ f64              ┆ str               ┆ str           ┆ str                                                           │
-╞══════════════════╪════════════════════════════════════╪═════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪═══════════════════════════════════════════════════════════════╡
-│ EMEA/H/C/000165  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ rare              ┆ all           ┆ MabThera monotherapy/maintenance or in combination with chem… │
-│ EMEA/H/C/000165  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000165  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000165  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000165  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000165  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000190  ┆ hepatomegaly severe steatosis with ┆ hepatomegaly steatosis with ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000235  ┆ infection severe                   ┆ infection                   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000240  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000262  ┆ allergic reaction serious          ┆ allergic reaction           ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000262  ┆ infection serious                  ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000363  ┆ infection serious                  ┆ infection                   ┆ null             ┆ common            ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000363  ┆ infection serious                  ┆ infection                   ┆ null             ┆ common            ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000689  ┆ hypomagnesaemia severe             ┆ hypomagnesaemia             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000773  ┆ hepatic injury severe              ┆ hepatic injury              ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/000778  ┆ hypersensitivity severe            ┆ hypersensitivity            ┆ null             ┆ rare              ┆ all           ┆ Monotherapy (N = 789)                                         │
-│ EMEA/H/C/001059  ┆ severe thrombocytopenia            ┆ thrombocytopenia            ┆ null             ┆ very rare         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/001129  ┆ infection severe                   ┆ infection                   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/001227  ┆ infection severe                   ┆ infection                   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/002514  ┆ infection severe                   ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/003903  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004007  ┆ allergic reaction serious          ┆ allergic reaction           ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004007  ┆ infection serious                  ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004112  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004192  ┆ allergic reaction serious          ┆ allergic reaction           ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004192  ┆ infection serious                  ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004246  ┆ emotional lability severe          ┆ emotional lability          ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004441  ┆ hypersensitivity severe            ┆ hypersensitivity            ┆ null             ┆ rare              ┆ all           ┆ Monotherapy                                                   │
-│ EMEA/H/C/004441  ┆ hypersensitivity severe            ┆ hypersensitivity            ┆ null             ┆ rare              ┆ all           ┆ Monotherapy (N = 789)                                         │
-│ EMEA/H/C/004696  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004696  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004696  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004696  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004696  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004696  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004696  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004711  ┆ infection serious                  ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004723  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004723  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004723  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004723  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004723  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/004729  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/005960  ┆ infection severe                   ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/005962  ┆ infection severe                   ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006044  ┆ palpitation severe                 ┆ palpitation                 ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006132  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006224  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006224  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006224  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006224  ┆ infection serious viral            ┆ infection viral             ┆ null             ┆ not known         ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006224  ┆ cardiac disorder severe            ┆ cardiac disorder            ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006444  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006544  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006667  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006738  ┆ allergic reaction serious          ┆ allergic reaction           ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006738  ┆ infection serious                  ┆ infection                   ┆ null             ┆ uncommon          ┆ all           ┆ null                                                          │
-│ EMEA/H/C/006794  ┆ hypersensitivity reaction serious  ┆ hypersensitivity reaction   ┆ null             ┆ rare              ┆ all           ┆ null                                                          │
-└──────────────────┴────────────────────────────────────┴─────────────────────────────┴──────────────────┴───────────────────┴───────────────┴───────────────────────────────────────────────────────────────┘
-0% has no band, entry dropped (T4) (132):
-shape: (132, 7)
-┌──────────────────┬─────────────────────────────────────────────┬─────────────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬──────────────────────────────────────────────────────────┐
-│ emaProductNumber ┆ eventKey                                    ┆ target                                      ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                                     │
-│ ---              ┆ ---                                         ┆ ---                                         ┆ ---              ┆ ---               ┆ ---           ┆ ---                                                      │
-│ str              ┆ str                                         ┆ str                                         ┆ f64              ┆ str               ┆ str           ┆ str                                                      │
-╞══════════════════╪═════════════════════════════════════════════╪═════════════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪══════════════════════════════════════════════════════════╡
-│ EMEA/H/C/000165  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very common       ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ erythema eyelid                             ┆ erythema eyelid                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ erythema eyelid                             ┆ erythema eyelid                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ keratitis                                   ┆ keratitis                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ keratitis                                   ┆ keratitis                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ increased lacrimation                       ┆ increased lacrimation                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ increased lacrimation                       ┆ increased lacrimation                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ photophobia                                 ┆ photophobia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000390  ┆ photophobia                                 ┆ photophobia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000514  ┆ discomfort                                  ┆ discomfort                                  ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/000514  ┆ pain                                        ┆ pain                                        ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/000963  ┆ abdominal pain                              ┆ abdominal pain                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000963  ┆ abdominal pain                              ┆ abdominal pain                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000963  ┆ lymphadenopathy                             ┆ lymphadenopathy                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000963  ┆ lymphadenopathy                             ┆ lymphadenopathy                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/000984  ┆ bleeding fatal                              ┆ bleeding fatal                              ┆ 0.0              ┆ very rare         ┆ fatal         ┆ Prasugrel At time of PCI                                 │
-│ EMEA/H/C/000984  ┆ bleeding fatal                              ┆ bleeding fatal                              ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
-│ EMEA/H/C/000984  ┆ bleeding fatal                              ┆ bleeding fatal                              ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
-│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
-│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel Prior to Coronary Angiography                  │
-│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
-│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel Prior to Coronary Angiography                  │
-│ EMEA/H/C/001120  ┆ infection skin                              ┆ infection skin                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002213  ┆ gastrointestinal                            ┆ gastrointestinal                            ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                                   │
-│ EMEA/H/C/002213  ┆ gastrointestinal                            ┆ gastrointestinal                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002213  ┆ function hepatic                            ┆ function hepatic                            ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                                   │
-│ EMEA/H/C/002213  ┆ function hepatic                            ┆ function hepatic                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002213  ┆ skin                                        ┆ skin                                        ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                                   │
-│ EMEA/H/C/002213  ┆ skin                                        ┆ skin                                        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002539  ┆ oedema peripheral                           ┆ oedema peripheral                           ┆ 0.0              ┆ very rare         ┆ all           ┆ TAC arm                                                  │
-│ EMEA/H/C/002539  ┆ oedema peripheral                           ┆ oedema peripheral                           ┆ 0.0              ┆ very rare         ┆ all           ┆ TAC arm (GEICAM 9805)                                    │
-│ EMEA/H/C/002677  ┆ decreased filtration glomerular rate        ┆ decreased filtration glomerular rate        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002738  ┆ erythema eyelid                             ┆ erythema eyelid                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002738  ┆ keratitis                                   ┆ keratitis                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002738  ┆ increased lacrimation                       ┆ increased lacrimation                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/002738  ┆ photophobia                                 ┆ photophobia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/003770  ┆ decreased filtration glomerular rate        ┆ decreased filtration glomerular rate        ┆ 0.0              ┆ very rare         ┆ all           ┆ add-on to metformin                                      │
-│ EMEA/H/C/003770  ┆ decreased filtration glomerular rate        ┆ decreased filtration glomerular rate        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/003822  ┆ anion gap increased                         ┆ anion gap increased                         ┆ 0.0              ┆ very rare         ┆ all           ┆ glycerol phenylbutyrate                                  │
-│ EMEA/H/C/003822  ┆ anion gap increased                         ┆ anion gap increased                         ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/003833  ┆ creatinine increased                        ┆ creatinine increased                        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/003833  ┆ creatinine increased                        ┆ creatinine increased                        ┆ 0.0              ┆ very rare         ┆ all           ┆ Glyxambi 10 mg/5 mg                                      │
-│ EMEA/H/C/003833  ┆ decreased filtration glomerular rate        ┆ decreased filtration glomerular rate        ┆ 0.0              ┆ very rare         ┆ all           ┆ empagliflozin 25 mg                                      │
-│ EMEA/H/C/003903  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ common            ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004042  ┆ 4% bmd reductions tblh ≥                    ┆ 4% bmd reductions tblh ≥                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004112  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ rare              ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004112  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004112  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004124  ┆ anaemia aplastic                            ┆ anaemia aplastic                            ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ cutaneous vasculitis                        ┆ cutaneous vasculitis                        ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ eosinophilic pneumonia                      ┆ eosinophilic pneumonia                      ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ erythema multiforme                         ┆ erythema multiforme                         ┆ 0.0              ┆ very rare         ┆ grade ≥3      ┆ null                                                     │
-│ EMEA/H/C/004124  ┆ b hepatitis reactivation                    ┆ b hepatitis reactivation                    ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ myositis                                    ┆ myositis                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ pneumonitis radiation                       ┆ pneumonitis radiation                       ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ johnson stevens syndrome                    ┆ johnson stevens syndrome                    ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004124  ┆ epidermal necrolysis toxic                  ┆ epidermal necrolysis toxic                  ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
-│ EMEA/H/C/004271  ┆ injection reaction site                     ┆ injection reaction site                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004271  ┆ injection reaction site                     ┆ injection reaction site                     ┆ 0.0              ┆ very rare         ┆ all           ┆ guselkumab 100 mg subcutaneous q8w group                 │
-│ EMEA/H/C/004430  ┆ diarrhoea                                   ┆ diarrhoea                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004430  ┆ diarrhoea                                   ┆ diarrhoea                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004430  ┆ diarrhoea                                   ┆ diarrhoea                                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004430  ┆ nausea                                      ┆ nausea                                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004430  ┆ nausea                                      ┆ nausea                                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004430  ┆ nausea                                      ┆ nausea                                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004644  ┆ bleeding fatal                              ┆ bleeding fatal                              ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel at time of PCI                                 │
-│ EMEA/H/C/004644  ┆ bleeding fatal                              ┆ bleeding fatal                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004644  ┆ bleeding fatal                              ┆ bleeding fatal                              ┆ 0.0              ┆ very rare         ┆ fatal         ┆ Prasugrel at time of PCI                                 │
-│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel at time of PCI                                 │
-│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel prior to coronary angiography                  │
-│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel at time of PCI                                 │
-│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic        ┆ haemorrhage intracranial symptomatic        ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel prior to coronary angiography                  │
-│ EMEA/H/C/004696  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ rituximab-treated patients                               │
-│ EMEA/H/C/004710  ┆ arthropathy                                 ┆ arthropathy                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ combination therapy (deferiprone and deferoxamine)       │
-│ EMEA/H/C/004723  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very common       ┆ all           ┆ null                                                     │
-│ EMEA/H/C/004729  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ common            ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005113  ┆ infection opportunistic                     ┆ infection opportunistic                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005316  ┆ candidiasis oropharyngeal                   ┆ candidiasis oropharyngeal                   ┆ 0.0              ┆ very rare         ┆ all           ┆ bimekizumab                                              │
-│ EMEA/H/C/005316  ┆ candidiasis oropharyngeal                   ┆ candidiasis oropharyngeal                   ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ headache                                    ┆ headache                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ headache                                    ┆ headache                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ headache                                    ┆ headache                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ headache                                    ┆ headache                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ headache                                    ┆ headache                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ headache                                    ┆ headache                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ hyperglycaemia                              ┆ hyperglycaemia                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ hyperglycaemia                              ┆ hyperglycaemia                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ hyperglycaemia                              ┆ hyperglycaemia                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ hyperglycaemia                              ┆ hyperglycaemia                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ vomiting                                    ┆ vomiting                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005391  ┆ vomiting                                    ┆ vomiting                                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/005422  ┆ non proliferative retinopathy               ┆ non proliferative retinopathy               ┆ 0.0              ┆ very rare         ┆ all           ┆ semaglutide 1 mg                                         │
-│ EMEA/H/C/005422  ┆ non proliferative retinopathy               ┆ non proliferative retinopathy               ┆ 0.0              ┆ very rare         ┆ all           ┆ subcutaneous semaglutide 1 mg                            │
-│ EMEA/H/C/005475  ┆ blood decreases pressure                    ┆ blood decreases pressure                    ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006156  ┆ infection skin                              ┆ infection skin                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006224  ┆ neutropenia                                 ┆ neutropenia                                 ┆ 0.0              ┆ very common       ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006251  ┆ oedema superficial                          ┆ oedema superficial                          ┆ 0.0              ┆ very rare         ┆ grade 3-4     ┆ recommended starting dose of 100 mg once daily           │
-│ EMEA/H/C/006377  ┆ infection skin                              ┆ infection skin                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006426  ┆ non proliferative retinopathy               ┆ non proliferative retinopathy               ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006426  ┆ non proliferative retinopathy               ┆ non proliferative retinopathy               ┆ 0.0              ┆ very rare         ┆ all           ┆ semaglutide 1 mg                                         │
-│ EMEA/H/C/006434  ┆ infection skin                              ┆ infection skin                              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006602  ┆ erythema injection site                     ┆ erythema injection site                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006602  ┆ erythema injection site                     ┆ erythema injection site                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006602  ┆ injection site swelling                     ┆ injection site swelling                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006602  ┆ injection site swelling                     ┆ injection site swelling                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ cutaneous erythematosus lupus               ┆ cutaneous erythematosus lupus               ┆ 0.0              ┆ uncommon          ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ cutaneous erythematosus lupus               ┆ cutaneous erythematosus lupus               ┆ 0.0              ┆ uncommon          ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ appetite decreased                          ┆ appetite decreased                          ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ diarrhoea                                   ┆ diarrhoea                                   ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ dry eye                                     ┆ dry eye                                     ┆ 0.0              ┆ common            ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ dry eye                                     ┆ dry eye                                     ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ dry skin                                    ┆ dry skin                                    ┆ 0.0              ┆ very common       ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ dry skin                                    ┆ dry skin                                    ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ dysgeusia                                   ┆ dysgeusia                                   ┆ 0.0              ┆ common            ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ dysgeusia                                   ┆ dysgeusia                                   ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ epistaxis                                   ┆ epistaxis                                   ┆ 0.0              ┆ common            ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ epistaxis                                   ┆ epistaxis                                   ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ erythema multiforme                         ┆ erythema multiforme                         ┆ 0.0              ┆ uncommon          ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ erythema multiforme                         ┆ erythema multiforme                         ┆ 0.0              ┆ uncommon          ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ disease/pneumonitis interstitial lung       ┆ disease/pneumonitis interstitial lung       ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ increased lacrimation                       ┆ increased lacrimation                       ┆ 0.0              ┆ common            ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ increased lacrimation                       ┆ increased lacrimation                       ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ nausea                                      ┆ nausea                                      ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ erythrodysaesthesia palmar plantar syndrome ┆ erythrodysaesthesia palmar plantar syndrome ┆ 0.0              ┆ common            ┆ grade 3       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ erythrodysaesthesia palmar plantar syndrome ┆ erythrodysaesthesia palmar plantar syndrome ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ pyrexia                                     ┆ pyrexia                                     ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ rash                                        ┆ rash                                        ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ stomatitis                                  ┆ stomatitis                                  ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ blurred vision                              ┆ blurred vision                              ┆ 0.0              ┆ common            ┆ grade 4       ┆ null                                                     │
-│ EMEA/H/C/006624  ┆ vomiting                                    ┆ vomiting                                    ┆ 0.0              ┆ very common       ┆ grade 4       ┆ null                                                     │
-└──────────────────┴─────────────────────────────────────────────┴─────────────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴──────────────────────────────────────────────────────────┘
+LOST entries (0):
+shape: (0, 8)
+┌──────────────────┬──────────┬────────┬──────────────────┬───────────────────┬───────────────┬─────────────┬──────────────────────┐
+│ emaProductNumber ┆ eventKey ┆ target ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ attribution ┆ treatmentDescription │
+│ ---              ┆ ---      ┆ ---    ┆ ---              ┆ ---               ┆ ---           ┆ ---         ┆ ---                  │
+│ str              ┆ str      ┆ str    ┆ f64              ┆ str               ┆ str           ┆ str         ┆ str                  │
+╞══════════════════╪══════════╪════════╪══════════════════╪═══════════════════╪═══════════════╪═════════════╪══════════════════════╡
+└──────────────────┴──────────┴────────┴──────────────────┴───────────────────┴───────────────┴─────────────┴──────────────────────┘
+severe/serious fold scoped a word-only rate, dropped (T7+T4) (0):
+shape: (0, 7)
+┌──────────────────┬──────────┬────────┬──────────────────┬───────────────────┬───────────────┬──────────────────────┐
+│ emaProductNumber ┆ eventKey ┆ target ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription │
+│ ---              ┆ ---      ┆ ---    ┆ ---              ┆ ---               ┆ ---           ┆ ---                  │
+│ str              ┆ str      ┆ str    ┆ f64              ┆ str               ┆ str           ┆ str                  │
+╞══════════════════╪══════════╪════════╪══════════════════╪═══════════════════╪═══════════════╪══════════════════════╡
+└──────────────────┴──────────┴────────┴──────────────────┴───────────────────┴───────────────┴──────────────────────┘
+0% has no band, entry dropped (T4) (106):
+shape: (106, 7)
+┌──────────────────┬──────────────────────────────────────┬──────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬──────────────────────────────────────────────────────────┐
+│ emaProductNumber ┆ eventKey                             ┆ target                               ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                                     │
+│ ---              ┆ ---                                  ┆ ---                                  ┆ ---              ┆ ---               ┆ ---           ┆ ---                                                      │
+│ str              ┆ str                                  ┆ str                                  ┆ f64              ┆ str               ┆ str           ┆ str                                                      │
+╞══════════════════╪══════════════════════════════════════╪══════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╪══════════════════════════════════════════════════════════╡
+│ EMEA/H/C/000165  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ very common       ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ erythema eyelid                      ┆ erythema eyelid                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ erythema eyelid                      ┆ erythema eyelid                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ keratitis                            ┆ keratitis                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ keratitis                            ┆ keratitis                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ increased lacrimation                ┆ increased lacrimation                ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ increased lacrimation                ┆ increased lacrimation                ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ photophobia                          ┆ photophobia                          ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000390  ┆ photophobia                          ┆ photophobia                          ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000514  ┆ discomfort                           ┆ discomfort                           ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ null                                                     │
+│ EMEA/H/C/000514  ┆ pain                                 ┆ pain                                 ┆ 0.0              ┆ very rare         ┆ grade 4       ┆ null                                                     │
+│ EMEA/H/C/000963  ┆ abdominal pain                       ┆ abdominal pain                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000963  ┆ abdominal pain                       ┆ abdominal pain                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000963  ┆ lymphadenopathy                      ┆ lymphadenopathy                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000963  ┆ lymphadenopathy                      ┆ lymphadenopathy                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/000984  ┆ bleeding fatal                       ┆ bleeding fatal                       ┆ 0.0              ┆ very rare         ┆ fatal         ┆ Prasugrel At time of PCI                                 │
+│ EMEA/H/C/000984  ┆ bleeding fatal                       ┆ bleeding fatal                       ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
+│ EMEA/H/C/000984  ┆ bleeding fatal                       ┆ bleeding fatal                       ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
+│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
+│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel Prior to Coronary Angiography                  │
+│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel At time of PCI                                 │
+│ EMEA/H/C/000984  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel Prior to Coronary Angiography                  │
+│ EMEA/H/C/001120  ┆ infection skin                       ┆ infection skin                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002213  ┆ gastrointestinal                     ┆ gastrointestinal                     ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                                   │
+│ EMEA/H/C/002213  ┆ gastrointestinal                     ┆ gastrointestinal                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002213  ┆ function hepatic                     ┆ function hepatic                     ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                                   │
+│ EMEA/H/C/002213  ┆ function hepatic                     ┆ function hepatic                     ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002213  ┆ skin                                 ┆ skin                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ ipilimumab monotherapy                                   │
+│ EMEA/H/C/002213  ┆ skin                                 ┆ skin                                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002539  ┆ oedema peripheral                    ┆ oedema peripheral                    ┆ 0.0              ┆ very rare         ┆ all           ┆ TAC arm                                                  │
+│ EMEA/H/C/002539  ┆ oedema peripheral                    ┆ oedema peripheral                    ┆ 0.0              ┆ very rare         ┆ all           ┆ TAC arm (GEICAM 9805)                                    │
+│ EMEA/H/C/002677  ┆ decreased filtration glomerular rate ┆ decreased filtration glomerular rate ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002738  ┆ erythema eyelid                      ┆ erythema eyelid                      ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002738  ┆ keratitis                            ┆ keratitis                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002738  ┆ increased lacrimation                ┆ increased lacrimation                ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/002738  ┆ photophobia                          ┆ photophobia                          ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/003770  ┆ decreased filtration glomerular rate ┆ decreased filtration glomerular rate ┆ 0.0              ┆ very rare         ┆ all           ┆ add-on to metformin                                      │
+│ EMEA/H/C/003770  ┆ decreased filtration glomerular rate ┆ decreased filtration glomerular rate ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/003822  ┆ anion gap increased                  ┆ anion gap increased                  ┆ 0.0              ┆ very rare         ┆ all           ┆ glycerol phenylbutyrate                                  │
+│ EMEA/H/C/003822  ┆ anion gap increased                  ┆ anion gap increased                  ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/003833  ┆ creatinine increased                 ┆ creatinine increased                 ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/003833  ┆ creatinine increased                 ┆ creatinine increased                 ┆ 0.0              ┆ very rare         ┆ all           ┆ Glyxambi 10 mg/5 mg                                      │
+│ EMEA/H/C/003833  ┆ decreased filtration glomerular rate ┆ decreased filtration glomerular rate ┆ 0.0              ┆ very rare         ┆ all           ┆ empagliflozin 25 mg                                      │
+│ EMEA/H/C/003903  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ common            ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004042  ┆ 4% bmd reductions tblh ≥             ┆ 4% bmd reductions tblh ≥             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004112  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ rare              ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004112  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004112  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004124  ┆ anaemia aplastic                     ┆ anaemia aplastic                     ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ cutaneous vasculitis                 ┆ cutaneous vasculitis                 ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ eosinophilic pneumonia               ┆ eosinophilic pneumonia               ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ erythema multiforme                  ┆ erythema multiforme                  ┆ 0.0              ┆ very rare         ┆ grade ≥3      ┆ null                                                     │
+│ EMEA/H/C/004124  ┆ b hepatitis reactivation             ┆ b hepatitis reactivation             ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ myositis                             ┆ myositis                             ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ pneumonitis radiation                ┆ pneumonitis radiation                ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ johnson stevens syndrome             ┆ johnson stevens syndrome             ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004124  ┆ epidermal necrolysis toxic           ┆ epidermal necrolysis toxic           ┆ 0.0              ┆ very rare         ┆ all           ┆ TAGRISSO with pemetrexed and platinum-based chemotherapy │
+│ EMEA/H/C/004271  ┆ injection reaction site              ┆ injection reaction site              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004271  ┆ injection reaction site              ┆ injection reaction site              ┆ 0.0              ┆ very rare         ┆ all           ┆ guselkumab 100 mg subcutaneous q8w group                 │
+│ EMEA/H/C/004430  ┆ diarrhoea                            ┆ diarrhoea                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004430  ┆ diarrhoea                            ┆ diarrhoea                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004430  ┆ diarrhoea                            ┆ diarrhoea                            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004430  ┆ nausea                               ┆ nausea                               ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004430  ┆ nausea                               ┆ nausea                               ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004430  ┆ nausea                               ┆ nausea                               ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004644  ┆ bleeding fatal                       ┆ bleeding fatal                       ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel at time of PCI                                 │
+│ EMEA/H/C/004644  ┆ bleeding fatal                       ┆ bleeding fatal                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004644  ┆ bleeding fatal                       ┆ bleeding fatal                       ┆ 0.0              ┆ very rare         ┆ fatal         ┆ Prasugrel at time of PCI                                 │
+│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel at time of PCI                                 │
+│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel prior to coronary angiography                  │
+│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel at time of PCI                                 │
+│ EMEA/H/C/004644  ┆ haemorrhage intracranial symptomatic ┆ haemorrhage intracranial symptomatic ┆ 0.0              ┆ very rare         ┆ all           ┆ Prasugrel prior to coronary angiography                  │
+│ EMEA/H/C/004696  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ very rare         ┆ all           ┆ rituximab-treated patients                               │
+│ EMEA/H/C/004710  ┆ arthropathy                          ┆ arthropathy                          ┆ 0.0              ┆ very rare         ┆ all           ┆ combination therapy (deferiprone and deferoxamine)       │
+│ EMEA/H/C/004723  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ very common       ┆ all           ┆ null                                                     │
+│ EMEA/H/C/004729  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ common            ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005113  ┆ infection opportunistic              ┆ infection opportunistic              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005316  ┆ candidiasis oropharyngeal            ┆ candidiasis oropharyngeal            ┆ 0.0              ┆ very rare         ┆ all           ┆ bimekizumab                                              │
+│ EMEA/H/C/005316  ┆ candidiasis oropharyngeal            ┆ candidiasis oropharyngeal            ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ headache                             ┆ headache                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ headache                             ┆ headache                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ headache                             ┆ headache                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ headache                             ┆ headache                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ headache                             ┆ headache                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ headache                             ┆ headache                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ hyperglycaemia                       ┆ hyperglycaemia                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ hyperglycaemia                       ┆ hyperglycaemia                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ hyperglycaemia                       ┆ hyperglycaemia                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ hyperglycaemia                       ┆ hyperglycaemia                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ vomiting                             ┆ vomiting                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005391  ┆ vomiting                             ┆ vomiting                             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/005422  ┆ non proliferative retinopathy        ┆ non proliferative retinopathy        ┆ 0.0              ┆ very rare         ┆ all           ┆ semaglutide 1 mg                                         │
+│ EMEA/H/C/005422  ┆ non proliferative retinopathy        ┆ non proliferative retinopathy        ┆ 0.0              ┆ very rare         ┆ all           ┆ subcutaneous semaglutide 1 mg                            │
+│ EMEA/H/C/005475  ┆ blood decreases pressure             ┆ blood decreases pressure             ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006156  ┆ infection skin                       ┆ infection skin                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006224  ┆ neutropenia                          ┆ neutropenia                          ┆ 0.0              ┆ very common       ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006377  ┆ infection skin                       ┆ infection skin                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006426  ┆ non proliferative retinopathy        ┆ non proliferative retinopathy        ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006426  ┆ non proliferative retinopathy        ┆ non proliferative retinopathy        ┆ 0.0              ┆ very rare         ┆ all           ┆ semaglutide 1 mg                                         │
+│ EMEA/H/C/006434  ┆ infection skin                       ┆ infection skin                       ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006602  ┆ erythema injection site              ┆ erythema injection site              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006602  ┆ erythema injection site              ┆ erythema injection site              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006602  ┆ injection site swelling              ┆ injection site swelling              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+│ EMEA/H/C/006602  ┆ injection site swelling              ┆ injection site swelling              ┆ 0.0              ┆ very rare         ┆ all           ┆ null                                                     │
+└──────────────────┴──────────────────────────────────────┴──────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴──────────────────────────────────────────────────────────┘
 percent kept, band re-voted in a merged entry (T6) (0):
 shape: (0, 7)
 ┌──────────────────┬──────────┬────────┬──────────────────┬───────────────────┬───────────────┬──────────────────────┐
@@ -352,8 +252,8 @@ shape: (0, 7)
 │ str              ┆ str      ┆ str    ┆ f64              ┆ str               ┆ str           ┆ str                  │
 ╞══════════════════╪══════════╪════════╪══════════════════╪═══════════════════╪═══════════════╪══════════════════════╡
 └──────────────────┴──────────┴────────┴──────────────────┴───────────────────┴───────────────┴──────────────────────┘
-percent and band kept, in entries of their own (C1) (386):
-shape: (386, 7)
+percent and band kept, in entries of their own (C1) (390):
+shape: (390, 7)
 ┌──────────────────┬──────────────────────────────────────────────┬──────────────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┬─────────────────────────────────────────────────────────────────┐
 │ emaProductNumber ┆ eventKey                                     ┆ target                                       ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope ┆ treatmentDescription                                            │
 │ ---              ┆ ---                                          ┆ ---                                          ┆ ---              ┆ ---               ┆ ---           ┆ ---                                                             │
@@ -483,6 +383,7 @@ shape: (386, 7)
 │ EMEA/H/C/003727  ┆ impairment renal                             ┆ impairment renal                             ┆ 18.2             ┆ uncommon          ┆ all           ┆ Combination with pembrolizumab                                  │
 │ EMEA/H/C/003731  ┆ lysis syndrome tumour                        ┆ lysis syndrome tumour                        ┆ 0.8              ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/003759  ┆ sedation                                     ┆ sedation                                     ┆ 10.2             ┆ common            ┆ all           ┆ null                                                            │
+│ EMEA/H/C/003774  ┆ arthralgia                                   ┆ arthralgia                                   ┆ 9.0              ┆ very common       ┆ all           ┆ null                                                            │
 │ EMEA/H/C/003785  ┆ hypersensitivity                             ┆ hypersensitivity                             ┆ 5.0              ┆ uncommon          ┆ all           ┆ null                                                            │
 │ EMEA/H/C/003791  ┆ arthralgia                                   ┆ arthralgia                                   ┆ 24.0             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/003791  ┆ dyspepsia                                    ┆ dyspepsia                                    ┆ 11.0             ┆ common            ┆ all           ┆ null                                                            │
@@ -609,6 +510,7 @@ shape: (386, 7)
 │ EMEA/H/C/004977  ┆ anaemia                                      ┆ anaemia                                      ┆ 99.1             ┆ common            ┆ all           ┆ Isatuximab + Bortezomib + Lenalidomide + Dexamethasone          │
 │ EMEA/H/C/004977  ┆ anaemia                                      ┆ anaemia                                      ┆ 100.0            ┆ common            ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone                        │
 │ EMEA/H/C/004977  ┆ anaemia                                      ┆ anaemia                                      ┆ 99.3             ┆ common            ┆ all           ┆ Isatuximab + Pomalidomide + Dexamethasone                       │
+│ EMEA/H/C/004977  ┆ injection reaction site                      ┆ injection reaction site                      ┆ 11.9             ┆ common            ┆ all           ┆ With isatuximab subcutaneous                                    │
 │ EMEA/H/C/004977  ┆ lymphopenia                                  ┆ lymphopenia                                  ┆ 94.4             ┆ not known         ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone                        │
 │ EMEA/H/C/004977  ┆ lymphopenia                                  ┆ lymphopenia                                  ┆ 92.8             ┆ not known         ┆ all           ┆ Isatuximab + Pomalidomide + Dexamethasone                       │
 │ EMEA/H/C/004977  ┆ neutropenia                                  ┆ neutropenia                                  ┆ 56.4             ┆ common            ┆ all           ┆ Isatuximab + Carfilzomib + Dexamethasone                        │
@@ -708,6 +610,7 @@ shape: (386, 7)
 │ EMEA/H/C/006322  ┆ cholelithiasis                               ┆ cholelithiasis                               ┆ 4.4              ┆ very common       ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006375  ┆ appetite loss                                ┆ appetite loss                                ┆ 10.9             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006375  ┆ vomiting                                     ┆ vomiting                                     ┆ 1.7              ┆ very common       ┆ all           ┆ null                                                            │
+│ EMEA/H/C/006382  ┆ increased transaminase                       ┆ increased transaminase                       ┆ 9.0              ┆ very common       ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006396  ┆ hyperglycaemia                               ┆ hyperglycaemia                               ┆ 13.2             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006397  ┆ lymphopenia                                  ┆ lymphopenia                                  ┆ 41.0             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006416  ┆ anaphylaxis                                  ┆ anaphylaxis                                  ┆ 0.2              ┆ rare              ┆ all           ┆ null                                                            │
@@ -723,6 +626,7 @@ shape: (386, 7)
 │ EMEA/H/C/006500  ┆ lymphopenia                                  ┆ lymphopenia                                  ┆ 41.0             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006527  ┆ detachment retinal                           ┆ detachment retinal                           ┆ 0.3              ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006527  ┆ dislodgement septum                          ┆ dislodgement septum                          ┆ 5.0              ┆ very common       ┆ all           ┆ null                                                            │
+│ EMEA/H/C/006583  ┆ hypersensitivity                             ┆ hypersensitivity                             ┆ 11.3             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/006612  ┆ breast tenderness                            ┆ breast tenderness                            ┆ 14.4             ┆ common            ┆ all           ┆ enzalutamide as monotherapy                                     │
 │ EMEA/H/C/006612  ┆ nipple pain                                  ┆ nipple pain                                  ┆ 15.3             ┆ common            ┆ all           ┆ enzalutamide as monotherapy                                     │
 │ EMEA/H/C/006615  ┆ cholecystitis                                ┆ cholecystitis                                ┆ 1.1              ┆ uncommon          ┆ all           ┆ null                                                            │
@@ -747,30 +651,30 @@ shape: (386, 7)
 │ EMEA/H/C/006844  ┆ hypersensitivity                             ┆ hypersensitivity                             ┆ 11.3             ┆ common            ┆ all           ┆ null                                                            │
 │ EMEA/H/C/007122  ┆ maculo papular rash                          ┆ maculo papular rash                          ┆ 0.5              ┆ very common       ┆ all           ┆ null                                                            │
 └──────────────────┴──────────────────────────────────────────────┴──────────────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┴─────────────────────────────────────────────────────────────────┘
-T4 scoped-entry band changes, listed apart (10164); sample:
+T4 scoped-entry band changes, listed apart (10077); sample:
 shape: (15, 5)
-┌──────────────────┬──────────────────────────────────┬──────────────────┬───────────────────┬───────────────┐
-│ emaProductNumber ┆ eventKey                         ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope │
-│ ---              ┆ ---                              ┆ ---              ┆ ---               ┆ ---           │
-│ str              ┆ str                              ┆ f64              ┆ str               ┆ str           │
-╞══════════════════╪══════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╡
-│ EMEA/H/C/005823  ┆ bilirubin increased              ┆ null             ┆ uncommon          ┆ grade 3-4     │
-│ EMEA/H/C/005454  ┆ nausea                           ┆ 0.5              ┆ very common       ┆ grade 3-4     │
-│ EMEA/H/C/000316  ┆ incontinence urinary             ┆ null             ┆ uncommon          ┆ other         │
-│ EMEA/H/C/005454  ┆ myalgia                          ┆ 0.5              ┆ very common       ┆ grade 3-4     │
-│ EMEA/H/C/001104  ┆ pain/tenderness site vaccination ┆ null             ┆ very common       ┆ severe        │
-│ EMEA/H/C/005031  ┆ febrile neutropenia              ┆ null             ┆ common            ┆ grade ≥3      │
-│ EMEA/H/C/006624  ┆ erythema multiforme              ┆ 0.0              ┆ uncommon          ┆ grade 3       │
-│ EMEA/H/C/004751  ┆ pneumonitis                      ┆ null             ┆ not known         ┆ grade 3-4     │
-│ EMEA/H/C/000316  ┆ muscular weakness                ┆ null             ┆ uncommon          ┆ other         │
-│ EMEA/H/C/000717  ┆ arthralgia                       ┆ null             ┆ common            ┆ grade 3-4     │
-│ EMEA/H/C/006273  ┆ rash                             ┆ null             ┆ common            ┆ grade 3-4     │
-│ EMEA/H/C/002539  ┆ motor neuropathy peripheral      ┆ 0.4              ┆ common            ┆ grade 3-4     │
-│ EMEA/H/C/000123  ┆ disease interstitial lung        ┆ null             ┆ rare              ┆ other         │
-│ EMEA/H/C/002789  ┆ impairment taste                 ┆ null             ┆ very rare         ┆ other         │
-│ EMEA/H/C/000297  ┆ pruritus                         ┆ null             ┆ uncommon          ┆ grade ≥3      │
-└──────────────────┴──────────────────────────────────┴──────────────────┴───────────────────┴───────────────┘
-shadowed contexts' entries, exempt (F9) (390), by product (top 15):
+┌──────────────────┬────────────────────────────────────┬──────────────────┬───────────────────┬───────────────┐
+│ emaProductNumber ┆ eventKey                           ┆ frequencyPercent ┆ frequencyCategory ┆ severityScope │
+│ ---              ┆ ---                                ┆ ---              ┆ ---               ┆ ---           │
+│ str              ┆ str                                ┆ f64              ┆ str               ┆ str           │
+╞══════════════════╪════════════════════════════════════╪══════════════════╪═══════════════════╪═══════════════╡
+│ EMEA/H/C/005823  ┆ alanine aminotransferase increased ┆ null             ┆ common            ┆ grade 3-4     │
+│ EMEA/H/C/005454  ┆ nausea                             ┆ 0.5              ┆ very common       ┆ grade 3-4     │
+│ EMEA/H/C/000320  ┆ hypersensitivity reaction          ┆ null             ┆ very rare         ┆ other         │
+│ EMEA/H/C/005454  ┆ myalgia                            ┆ 0.5              ┆ very common       ┆ grade 3-4     │
+│ EMEA/H/C/001104  ┆ tenderness                         ┆ null             ┆ very common       ┆ severe        │
+│ EMEA/H/C/005031  ┆ lymphopenia                        ┆ null             ┆ common            ┆ grade ≥3      │
+│ EMEA/H/C/006624  ┆ dry skin                           ┆ 0.0              ┆ very common       ┆ grade 3       │
+│ EMEA/H/C/004752  ┆ alkaline increased phosphatase     ┆ 1.6              ┆ very common       ┆ grade ≥3      │
+│ EMEA/H/C/000316  ┆ nocturia                           ┆ null             ┆ uncommon          ┆ other         │
+│ EMEA/H/C/000717  ┆ back pain                          ┆ null             ┆ common            ┆ other         │
+│ EMEA/H/C/006273  ┆ count decreased platelet           ┆ null             ┆ common            ┆ grade 3-4     │
+│ EMEA/H/C/002539  ┆ neuropathy peripheral sensory      ┆ 0.8              ┆ very common       ┆ grade 3-4     │
+│ EMEA/H/C/000116  ┆ flu like symptom                   ┆ null             ┆ very rare         ┆ other         │
+│ EMEA/H/C/002789  ┆ ideation suicidal                  ┆ null             ┆ very rare         ┆ other         │
+│ EMEA/H/C/000297  ┆ thrombocytopenia                   ┆ null             ┆ very common       ┆ grade ≥3      │
+└──────────────────┴────────────────────────────────────┴──────────────────┴───────────────────┴───────────────┘
+shadowed contexts' entries, exempt (F9) (298), by product (top 15):
 shape: (15, 2)
 ┌──────────────────┬─────┐
 │ emaProductNumber ┆ len │
@@ -778,20 +682,20 @@ shape: (15, 2)
 │ str              ┆ u32 │
 ╞══════════════════╪═════╡
 │ EMEA/H/C/002352  ┆ 42  │
-│ EMEA/H/C/004124  ┆ 21  │
+│ EMEA/H/C/004124  ┆ 20  │
 │ EMEA/H/C/005348  ┆ 17  │
-│ EMEA/H/C/003960  ┆ 16  │
 │ EMEA/H/C/004644  ┆ 15  │
 │ EMEA/H/C/005124  ┆ 12  │
 │ EMEA/H/C/006380  ┆ 11  │
 │ EMEA/H/C/000984  ┆ 10  │
-│ EMEA/H/C/006251  ┆ 9   │
-│ EMEA/H/C/002532  ┆ 9   │
+│ EMEA/H/C/002532  ┆ 8   │
 │ EMEA/H/C/004112  ┆ 8   │
-│ EMEA/H/C/005763  ┆ 8   │
-│ EMEA/H/C/002552  ┆ 8   │
-│ EMEA/H/C/004077  ┆ 8   │
 │ EMEA/H/C/002264  ┆ 7   │
+│ EMEA/H/C/005763  ┆ 7   │
+│ EMEA/H/C/005182  ┆ 6   │
+│ EMEA/H/C/000514  ┆ 6   │
+│ EMEA/H/C/006643  ┆ 6   │
+│ EMEA/H/C/006006  ┆ 5   │
 └──────────────────┴─────┘
 entry groups split only by study: 8 | of them with a study-less entry: 8 | extra entries: 8
 Kaftrio unstated treatment keys holding more than one wording: 0

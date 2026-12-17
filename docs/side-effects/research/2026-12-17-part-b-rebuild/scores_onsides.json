@@ -5,13 +5,13 @@
    "pooled": {
     "string": {
      "labels": 136,
-     "recall": 0.8362149098345417,
-     "precision": 0.8381060391267366
+     "recall": 0.8359360475924893,
+     "precision": 0.8379655889582152
     },
     "concept": {
      "labels": 136,
-     "recall": 0.856014129020264,
-     "precision": 0.8562517720442302
+     "recall": 0.8558282208588958,
+     "precision": 0.8562110039705049
     }
    },
    "per_label": {
@@ -242,15 +242,15 @@
     "akynzeo": {
      "string": {
       "annotated": 105,
-      "found": 88,
-      "ours": 91,
-      "ours_matched": 88
+      "found": 86,
+      "ours": 89,
+      "ours_matched": 86
      },
      "concept": {
       "annotated": 105,
-      "found": 88,
-      "ours": 91,
-      "ours_matched": 88
+      "found": 86,
+      "ours": 89,
+      "ours_matched": 86
      }
     },
     "bemrist breezhaler": {
@@ -453,13 +453,13 @@
      "string": {
       "annotated": 276,
       "found": 201,
-      "ours": 248,
+      "ours": 250,
       "ours_matched": 189
      },
      "concept": {
       "annotated": 276,
       "found": 212,
-      "ours": 248,
+      "ours": 250,
       "ours_matched": 195
      }
     },
@@ -718,15 +718,15 @@
     "zomarist": {
      "string": {
       "annotated": 42,
-      "found": 37,
-      "ours": 45,
-      "ours_matched": 37
+      "found": 36,
+      "ours": 43,
+      "ours_matched": 36
      },
      "concept": {
       "annotated": 42,
-      "found": 37,
-      "ours": 45,
-      "ours_matched": 37
+      "found": 36,
+      "ours": 43,
+      "ours_matched": 36
      }
     },
     "matever": {
@@ -1068,15 +1068,15 @@
     "bortezomib fresenius kabi": {
      "string": {
       "annotated": 512,
-      "found": 470,
-      "ours": 527,
-      "ours_matched": 461
+      "found": 481,
+      "ours": 539,
+      "ours_matched": 472
      },
      "concept": {
       "annotated": 512,
-      "found": 472,
-      "ours": 527,
-      "ours_matched": 469
+      "found": 484,
+      "ours": 539,
+      "ours_matched": 481
      }
     },
     "aerius": {
@@ -1110,15 +1110,15 @@
     "tepadina": {
      "string": {
       "annotated": 147,
-      "found": 129,
-      "ours": 136,
-      "ours_matched": 127
+      "found": 117,
+      "ours": 123,
+      "ours_matched": 115
      },
      "concept": {
       "annotated": 147,
-      "found": 130,
-      "ours": 136,
-      "ours_matched": 128
+      "found": 118,
+      "ours": 123,
+      "ours_matched": 116
      }
     },
     "triumeq": {
@@ -1544,13 +1544,13 @@
     "thiotepa riemser": {
      "string": {
       "annotated": 148,
-      "found": 133,
+      "found": 134,
       "ours": 136,
       "ours_matched": 128
      },
      "concept": {
       "annotated": 148,
-      "found": 134,
+      "found": 135,
       "ours": 136,
       "ours_matched": 129
      }
@@ -1920,11 +1920,11 @@
      }
     }
    },
-   "missed_total": 1549,
+   "missed_total": 1551,
    "missed_by_our_role": {},
    "found_only_by_our_role": {
-    "grouping": 89,
-    "manifestation": 1014
+    "grouping": 92,
+    "manifestation": 1005
    },
    "top_missed": [
     [
@@ -2012,12 +2012,12 @@
    ],
    "median_label": {
     "string": {
-     "recall": 0.843952922077922,
+     "recall": 0.8429276315789473,
      "precision": 0.8649739583333333
     },
     "concept": {
-     "recall": 0.8722552263498271,
-     "precision": 0.8905160914573431
+     "recall": 0.8703590527119939,
+     "precision": 0.8917412149378203
     }
    }
   },
@@ -2026,13 +2026,13 @@
    "pooled": {
     "string": {
      "labels": 136,
-     "recall": 0.7374047220672988,
-     "precision": 0.861141723605907
+     "recall": 0.7377765383900353,
+     "precision": 0.8610774484961992
     },
     "concept": {
      "labels": 136,
-     "recall": 0.7534857780256553,
-     "precision": 0.8785541106458012
+     "recall": 0.753857594348392,
+     "precision": 0.8784840806433843
     }
    },
    "per_label": {
@@ -2473,15 +2473,15 @@
     "riximyo": {
      "string": {
       "annotated": 276,
-      "found": 175,
-      "ours": 212,
-      "ours_matched": 165
+      "found": 177,
+      "ours": 215,
+      "ours_matched": 167
      },
      "concept": {
       "annotated": 276,
-      "found": 185,
-      "ours": 212,
-      "ours_matched": 171
+      "found": 187,
+      "ours": 215,
+      "ours_matched": 173
      }
     },
     "uptravi": {
@@ -2739,15 +2739,15 @@
     "zomarist": {
      "string": {
       "annotated": 42,
-      "found": 36,
-      "ours": 43,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 41,
+      "ours_matched": 35
      },
      "concept": {
       "annotated": 42,
-      "found": 36,
-      "ours": 43,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 41,
+      "ours_matched": 35
      }
     },
     "matever": {
@@ -3089,15 +3089,15 @@
     "bortezomib fresenius kabi": {
      "string": {
       "annotated": 512,
-      "found": 455,
-      "ours": 482,
-      "ours_matched": 447
+      "found": 463,
+      "ours": 490,
+      "ours_matched": 455
      },
      "concept": {
       "annotated": 512,
-      "found": 457,
-      "ours": 482,
-      "ours_matched": 455
+      "found": 465,
+      "ours": 490,
+      "ours_matched": 463
      }
     },
     "aerius": {
@@ -3131,15 +3131,15 @@
     "tepadina": {
      "string": {
       "annotated": 147,
-      "found": 124,
-      "ours": 126,
-      "ours_matched": 122
+      "found": 112,
+      "ours": 113,
+      "ours_matched": 110
      },
      "concept": {
       "annotated": 147,
-      "found": 124,
-      "ours": 126,
-      "ours_matched": 122
+      "found": 112,
+      "ours": 113,
+      "ours_matched": 110
      }
     },
     "triumeq": {
@@ -3299,15 +3299,15 @@
     "xeloda": {
      "string": {
       "annotated": 251,
-      "found": 225,
-      "ours": 250,
-      "ours_matched": 222
+      "found": 230,
+      "ours": 254,
+      "ours_matched": 226
      },
      "concept": {
       "annotated": 251,
-      "found": 225,
-      "ours": 250,
-      "ours_matched": 222
+      "found": 230,
+      "ours": 254,
+      "ours_matched": 226
      }
     },
     "bemfola": {
@@ -3565,13 +3565,13 @@
     "thiotepa riemser": {
      "string": {
       "annotated": 148,
-      "found": 131,
+      "found": 132,
       "ours": 132,
       "ours_matched": 126
      },
      "concept": {
       "annotated": 148,
-      "found": 131,
+      "found": 132,
       "ours": 132,
       "ours_matched": 126
      }
@@ -3663,15 +3663,15 @@
     "retsevmo": {
      "string": {
       "annotated": 132,
-      "found": 25,
-      "ours": 47,
-      "ours_matched": 24
+      "found": 26,
+      "ours": 50,
+      "ours_matched": 25
      },
      "concept": {
       "annotated": 132,
-      "found": 25,
-      "ours": 47,
-      "ours_matched": 24
+      "found": 26,
+      "ours": 50,
+      "ours_matched": 25
      }
     },
     "besponsa": {
@@ -3941,16 +3941,16 @@
      }
     }
    },
-   "missed_total": 2652,
+   "missed_total": 2648,
    "missed_by_our_role": {
-    "grouping": 89,
-    "manifestation": 1014
+    "grouping": 92,
+    "manifestation": 1005
    },
    "found_only_by_our_role": {},
    "top_missed": [
     [
      "angioedema",
-     20
+     21
     ],
     [
      "polyps",
@@ -4037,7 +4037,7 @@
      "precision": 0.8861561119293078
     },
     "concept": {
-     "recall": 0.7824050632911392,
+     "recall": 0.7795348837209303,
      "precision": 0.9177927927927928
     }
    }
@@ -4047,13 +4047,13 @@
    "pooled": {
     "string": {
      "labels": 136,
-     "recall": 0.8260829150399702,
-     "precision": 0.8546749951200469
+     "recall": 0.8258040527979178,
+     "precision": 0.8546182386252685
     },
     "concept": {
      "labels": 136,
-     "recall": 0.8460680423870608,
-     "precision": 0.8720476283427679
+     "recall": 0.8458821342256925,
+     "precision": 0.8720952938879125
     }
    },
    "per_label": {
@@ -4284,15 +4284,15 @@
     "akynzeo": {
      "string": {
       "annotated": 105,
-      "found": 88,
-      "ours": 91,
-      "ours_matched": 88
+      "found": 86,
+      "ours": 89,
+      "ours_matched": 86
      },
      "concept": {
       "annotated": 105,
-      "found": 88,
-      "ours": 91,
-      "ours_matched": 88
+      "found": 86,
+      "ours": 89,
+      "ours_matched": 86
      }
     },
     "bemrist breezhaler": {
@@ -4760,15 +4760,15 @@
     "zomarist": {
      "string": {
       "annotated": 42,
-      "found": 36,
-      "ours": 39,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 38,
+      "ours_matched": 35
      },
      "concept": {
       "annotated": 42,
-      "found": 36,
-      "ours": 39,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 38,
+      "ours_matched": 35
      }
     },
     "matever": {
@@ -5110,15 +5110,15 @@
     "bortezomib fresenius kabi": {
      "string": {
       "annotated": 512,
-      "found": 469,
-      "ours": 518,
-      "ours_matched": 460
+      "found": 480,
+      "ours": 530,
+      "ours_matched": 471
      },
      "concept": {
       "annotated": 512,
-      "found": 471,
-      "ours": 518,
-      "ours_matched": 467
+      "found": 483,
+      "ours": 530,
+      "ours_matched": 479
      }
     },
     "aerius": {
@@ -5152,15 +5152,15 @@
     "tepadina": {
      "string": {
       "annotated": 147,
-      "found": 129,
-      "ours": 133,
-      "ours_matched": 127
+      "found": 117,
+      "ours": 120,
+      "ours_matched": 115
      },
      "concept": {
       "annotated": 147,
-      "found": 130,
-      "ours": 133,
-      "ours_matched": 128
+      "found": 118,
+      "ours": 120,
+      "ours_matched": 116
      }
     },
     "triumeq": {
@@ -5586,13 +5586,13 @@
     "thiotepa riemser": {
      "string": {
       "annotated": 148,
-      "found": 133,
+      "found": 134,
       "ours": 135,
       "ours_matched": 128
      },
      "concept": {
       "annotated": 148,
-      "found": 134,
+      "found": 135,
       "ours": 135,
       "ours_matched": 129
      }
@@ -5962,14 +5962,14 @@
      }
     }
    },
-   "missed_total": 1656,
+   "missed_total": 1658,
    "missed_by_our_role": {
     "manifestation": 51,
     "grouping": 6
    },
    "found_only_by_our_role": {
-    "grouping": 83,
-    "manifestation": 963
+    "grouping": 86,
+    "manifestation": 954
    },
    "top_missed": [
     [
@@ -6057,11 +6057,11 @@
    ],
    "median_label": {
     "string": {
-     "recall": 0.8276427469135803,
+     "recall": 0.8227486559139785,
      "precision": 0.8834414414414414
     },
     "concept": {
-     "recall": 0.8571428571428571,
+     "recall": 0.8559907834101382,
      "precision": 0.9158672126352734
     }
    }
@@ -6073,13 +6073,13 @@
    "pooled": {
     "string": {
      "labels": 136,
-     "recall": 0.8002416806097787,
-     "precision": 0.8401505397642864
+     "recall": 0.8094441345975089,
+     "precision": 0.841047264169445
     },
     "concept": {
      "labels": 136,
-     "recall": 0.819390221230712,
-     "precision": 0.8586708923442606
+     "recall": 0.8286856292991263,
+     "precision": 0.8594822514218474
     }
    },
    "per_label": {
@@ -6310,15 +6310,15 @@
     "akynzeo": {
      "string": {
       "annotated": 105,
-      "found": 78,
-      "ours": 80,
-      "ours_matched": 78
+      "found": 76,
+      "ours": 78,
+      "ours_matched": 76
      },
      "concept": {
       "annotated": 105,
-      "found": 78,
-      "ours": 80,
-      "ours_matched": 78
+      "found": 76,
+      "ours": 78,
+      "ours_matched": 76
      }
     },
     "bemrist breezhaler": {
@@ -6521,13 +6521,13 @@
      "string": {
       "annotated": 276,
       "found": 199,
-      "ours": 246,
+      "ours": 247,
       "ours_matched": 187
      },
      "concept": {
       "annotated": 276,
       "found": 210,
-      "ours": 246,
+      "ours": 247,
       "ours_matched": 193
      }
     },
@@ -6759,13 +6759,13 @@
      "string": {
       "annotated": 192,
       "found": 155,
-      "ours": 229,
+      "ours": 230,
       "ours_matched": 154
      },
      "concept": {
       "annotated": 192,
       "found": 161,
-      "ours": 229,
+      "ours": 230,
       "ours_matched": 160
      }
     },
@@ -6786,15 +6786,15 @@
     "zomarist": {
      "string": {
       "annotated": 42,
-      "found": 37,
-      "ours": 45,
-      "ours_matched": 37
+      "found": 36,
+      "ours": 43,
+      "ours_matched": 36
      },
      "concept": {
       "annotated": 42,
-      "found": 37,
-      "ours": 45,
-      "ours_matched": 37
+      "found": 36,
+      "ours": 43,
+      "ours_matched": 36
      }
     },
     "matever": {
@@ -7136,15 +7136,15 @@
     "bortezomib fresenius kabi": {
      "string": {
       "annotated": 512,
-      "found": 465,
-      "ours": 516,
-      "ours_matched": 456
+      "found": 476,
+      "ours": 528,
+      "ours_matched": 467
      },
      "concept": {
       "annotated": 512,
-      "found": 467,
-      "ours": 516,
-      "ours_matched": 464
+      "found": 479,
+      "ours": 528,
+      "ours_matched": 476
      }
     },
     "aerius": {
@@ -7192,15 +7192,15 @@
     "triumeq": {
      "string": {
       "annotated": 96,
-      "found": 74,
-      "ours": 89,
-      "ours_matched": 75
+      "found": 81,
+      "ours": 96,
+      "ours_matched": 81
      },
      "concept": {
       "annotated": 96,
-      "found": 78,
-      "ours": 89,
-      "ours_matched": 78
+      "found": 85,
+      "ours": 96,
+      "ours_matched": 84
      }
     },
     "zyclara": {
@@ -7612,15 +7612,15 @@
     "thiotepa riemser": {
      "string": {
       "annotated": 148,
-      "found": 45,
-      "ours": 45,
-      "ours_matched": 43
+      "found": 129,
+      "ours": 129,
+      "ours_matched": 123
      },
      "concept": {
       "annotated": 148,
-      "found": 46,
-      "ours": 45,
-      "ours_matched": 44
+      "found": 130,
+      "ours": 129,
+      "ours_matched": 124
      }
     },
     "litak": {
@@ -7988,11 +7988,11 @@
      }
     }
    },
-   "missed_total": 1943,
+   "missed_total": 1843,
    "missed_by_our_role": {},
    "found_only_by_our_role": {
-    "grouping": 86,
-    "manifestation": 972
+    "grouping": 89,
+    "manifestation": 965
    },
    "top_missed": [
     [
@@ -8012,16 +8012,16 @@
      10
     ],
     [
-     "pruritus",
+     "allergic reaction",
      10
+    ],
+    [
+     "pruritus",
+     9
     ],
     [
      "hypersensitivity nos",
-     10
-    ],
-    [
-     "allergic reaction",
-     10
+     9
     ],
     [
      "immunogenicity",
@@ -8032,7 +8032,7 @@
      7
     ],
     [
-     "pain",
+     "swelling",
      7
     ]
    ],
@@ -8080,12 +8080,12 @@
    ],
    "median_label": {
     "string": {
-     "recall": 0.8158555729984301,
+     "recall": 0.8204833141542003,
      "precision": 0.8681159420289855
     },
     "concept": {
-     "recall": 0.8479636763896532,
-     "precision": 0.8991073525957247
+     "recall": 0.8492424242424242,
+     "precision": 0.9001387263189838
     }
    }
   },
@@ -8094,13 +8094,13 @@
    "pooled": {
     "string": {
      "labels": 136,
-     "recall": 0.7055214723926381,
-     "precision": 0.8642303689140742
+     "recall": 0.7151886967837888,
+     "precision": 0.8650594149908593
     },
     "concept": {
      "labels": 136,
-     "recall": 0.7210448038668897,
-     "precision": 0.8820400138776454
+     "recall": 0.7307120282580405,
+     "precision": 0.8826553930530164
     }
    },
    "per_label": {
@@ -8541,15 +8541,15 @@
     "riximyo": {
      "string": {
       "annotated": 276,
-      "found": 173,
-      "ours": 210,
-      "ours_matched": 163
+      "found": 175,
+      "ours": 212,
+      "ours_matched": 165
      },
      "concept": {
       "annotated": 276,
-      "found": 183,
-      "ours": 210,
-      "ours_matched": 169
+      "found": 185,
+      "ours": 212,
+      "ours_matched": 171
      }
     },
     "uptravi": {
@@ -8780,13 +8780,13 @@
      "string": {
       "annotated": 192,
       "found": 154,
-      "ours": 225,
+      "ours": 226,
       "ours_matched": 153
      },
      "concept": {
       "annotated": 192,
       "found": 160,
-      "ours": 225,
+      "ours": 226,
       "ours_matched": 159
      }
     },
@@ -8807,15 +8807,15 @@
     "zomarist": {
      "string": {
       "annotated": 42,
-      "found": 36,
-      "ours": 43,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 41,
+      "ours_matched": 35
      },
      "concept": {
       "annotated": 42,
-      "found": 36,
-      "ours": 43,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 41,
+      "ours_matched": 35
      }
     },
     "matever": {
@@ -9157,15 +9157,15 @@
     "bortezomib fresenius kabi": {
      "string": {
       "annotated": 512,
-      "found": 450,
-      "ours": 477,
-      "ours_matched": 442
+      "found": 458,
+      "ours": 485,
+      "ours_matched": 450
      },
      "concept": {
       "annotated": 512,
-      "found": 452,
-      "ours": 477,
-      "ours_matched": 450
+      "found": 460,
+      "ours": 485,
+      "ours_matched": 458
      }
     },
     "aerius": {
@@ -9213,15 +9213,15 @@
     "triumeq": {
      "string": {
       "annotated": 96,
-      "found": 54,
-      "ours": 67,
-      "ours_matched": 55
+      "found": 61,
+      "ours": 74,
+      "ours_matched": 61
      },
      "concept": {
       "annotated": 96,
-      "found": 57,
-      "ours": 67,
-      "ours_matched": 57
+      "found": 64,
+      "ours": 74,
+      "ours_matched": 63
      }
     },
     "zyclara": {
@@ -9367,15 +9367,15 @@
     "xeloda": {
      "string": {
       "annotated": 251,
-      "found": 166,
-      "ours": 180,
-      "ours_matched": 164
+      "found": 171,
+      "ours": 184,
+      "ours_matched": 168
      },
      "concept": {
       "annotated": 251,
-      "found": 166,
-      "ours": 180,
-      "ours_matched": 164
+      "found": 171,
+      "ours": 184,
+      "ours_matched": 168
      }
     },
     "bemfola": {
@@ -9633,15 +9633,15 @@
     "thiotepa riemser": {
      "string": {
       "annotated": 148,
-      "found": 45,
-      "ours": 43,
-      "ours_matched": 43
+      "found": 127,
+      "ours": 125,
+      "ours_matched": 121
      },
      "concept": {
       "annotated": 148,
-      "found": 45,
-      "ours": 43,
-      "ours_matched": 43
+      "found": 127,
+      "ours": 125,
+      "ours_matched": 121
      }
     },
     "litak": {
@@ -9731,15 +9731,15 @@
     "retsevmo": {
      "string": {
       "annotated": 132,
-      "found": 25,
-      "ours": 47,
-      "ours_matched": 24
+      "found": 26,
+      "ours": 50,
+      "ours_matched": 25
      },
      "concept": {
       "annotated": 132,
-      "found": 25,
-      "ours": 47,
-      "ours_matched": 24
+      "found": 26,
+      "ours": 50,
+      "ours_matched": 25
      }
     },
     "besponsa": {
@@ -10009,16 +10009,16 @@
      }
     }
    },
-   "missed_total": 3001,
+   "missed_total": 2897,
    "missed_by_our_role": {
-    "grouping": 86,
-    "manifestation": 972
+    "grouping": 89,
+    "manifestation": 965
    },
    "found_only_by_our_role": {},
    "top_missed": [
     [
      "angioedema",
-     20
+     21
     ],
     [
      "urticaria",
@@ -10026,22 +10026,14 @@
     ],
     [
      "pruritus",
-     18
+     17
     ],
     [
      "polyps",
      17
     ],
     [
-     "pain",
-     16
-    ],
-    [
      "death",
-     16
-    ],
-    [
-     "rash",
      16
     ],
     [
@@ -10049,11 +10041,19 @@
      16
     ],
     [
-     "erythema",
+     "pain",
+     15
+    ],
+    [
+     "rash",
      15
     ],
     [
      "swelling",
+     14
+    ],
+    [
+     "fever",
      14
     ]
    ],
@@ -10101,11 +10101,11 @@
    ],
    "median_label": {
     "string": {
-     "recall": 0.7341588785046729,
+     "recall": 0.7389505451713396,
      "precision": 0.8897275405007363
     },
     "concept": {
-     "recall": 0.7640733712839974,
+     "recall": 0.7647058823529411,
      "precision": 0.9203969594594594
     }
    }
@@ -10115,13 +10115,13 @@
    "pooled": {
     "string": {
      "labels": 136,
-     "recall": 0.7904815021379439,
-     "precision": 0.8563541560167672
+     "recall": 0.7996839561256739,
+     "precision": 0.8571139445456385
     },
     "concept": {
      "labels": 136,
-     "recall": 0.8098159509202454,
-     "precision": 0.8740415090481546
+     "recall": 0.8191113589886596,
+     "precision": 0.8747217162517709
     }
    },
    "per_label": {
@@ -10352,15 +10352,15 @@
     "akynzeo": {
      "string": {
       "annotated": 105,
-      "found": 78,
-      "ours": 80,
-      "ours_matched": 78
+      "found": 76,
+      "ours": 78,
+      "ours_matched": 76
      },
      "concept": {
       "annotated": 105,
-      "found": 78,
-      "ours": 80,
-      "ours_matched": 78
+      "found": 76,
+      "ours": 78,
+      "ours_matched": 76
      }
     },
     "bemrist breezhaler": {
@@ -10801,13 +10801,13 @@
      "string": {
       "annotated": 192,
       "found": 155,
-      "ours": 228,
+      "ours": 229,
       "ours_matched": 154
      },
      "concept": {
       "annotated": 192,
       "found": 161,
-      "ours": 228,
+      "ours": 229,
       "ours_matched": 160
      }
     },
@@ -10828,15 +10828,15 @@
     "zomarist": {
      "string": {
       "annotated": 42,
-      "found": 36,
-      "ours": 39,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 38,
+      "ours_matched": 35
      },
      "concept": {
       "annotated": 42,
-      "found": 36,
-      "ours": 39,
-      "ours_matched": 36
+      "found": 35,
+      "ours": 38,
+      "ours_matched": 35
      }
     },
     "matever": {
@@ -11178,15 +11178,15 @@
     "bortezomib fresenius kabi": {
      "string": {
       "annotated": 512,
-      "found": 464,
-      "ours": 510,
-      "ours_matched": 455
+      "found": 475,
+      "ours": 522,
+      "ours_matched": 466
      },
      "concept": {
       "annotated": 512,
-      "found": 466,
-      "ours": 510,
-      "ours_matched": 462
+      "found": 478,
+      "ours": 522,
+      "ours_matched": 474
      }
     },
     "aerius": {
@@ -11234,15 +11234,15 @@
     "triumeq": {
      "string": {
       "annotated": 96,
-      "found": 73,
-      "ours": 87,
-      "ours_matched": 74
+      "found": 80,
+      "ours": 94,
+      "ours_matched": 80
      },
      "concept": {
       "annotated": 96,
-      "found": 77,
-      "ours": 87,
-      "ours_matched": 77
+      "found": 84,
+      "ours": 94,
+      "ours_matched": 83
      }
     },
     "zyclara": {
@@ -11654,15 +11654,15 @@
     "thiotepa riemser": {
      "string": {
       "annotated": 148,
-      "found": 45,
-      "ours": 44,
-      "ours_matched": 43
+      "found": 129,
+      "ours": 128,
+      "ours_matched": 123
      },
      "concept": {
       "annotated": 148,
-      "found": 46,
-      "ours": 44,
-      "ours_matched": 44
+      "found": 130,
+      "ours": 128,
+      "ours_matched": 124
      }
     },
     "litak": {
@@ -12030,14 +12030,14 @@
      }
     }
    },
-   "missed_total": 2046,
+   "missed_total": 1946,
    "missed_by_our_role": {
     "manifestation": 48,
     "grouping": 5
    },
    "found_only_by_our_role": {
-    "grouping": 81,
-    "manifestation": 924
+    "grouping": 84,
+    "manifestation": 917
    },
    "top_missed": [
     [
@@ -12057,27 +12057,27 @@
      11
     ],
     [
-     "pruritus",
+     "allergic reaction",
      10
+    ],
+    [
+     "pruritus",
+     9
     ],
     [
      "hypersensitivity nos",
-     10
-    ],
-    [
-     "allergic reaction",
-     10
+     9
     ],
     [
      "bleeding",
      8
     ],
     [
-     "pain",
+     "swelling",
      8
     ],
     [
-     "swelling",
+     "immunogenicity",
      8
     ]
    ],
@@ -12125,11 +12125,11 @@
    ],
    "median_label": {
     "string": {
-     "recall": 0.8010416666666667,
+     "recall": 0.8035344572611653,
      "precision": 0.8825827205882353
     },
     "concept": {
-     "recall": 0.8292682926829268,
+     "recall": 0.8317610062893082,
      "precision": 0.915587044534413
     }
    }

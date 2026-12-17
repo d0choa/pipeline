@@ -156,8 +156,8 @@
  "full arm, reactions only": {
   "pooled": {
    "events": [
-    0.8228476821192053,
-    0.8452380952380952
+    0.8245033112582781,
+    0.8455008488964346
    ],
    "category": [
     0.8966861598440545,
@@ -256,9 +256,9 @@
    },
    "palbociclib-viatris-epar-product-information_en": {
     "events": [
-     32,
+     33,
      0,
-     3
+     2
     ],
     "category": [
      30,
@@ -464,8 +464,8 @@
  "default arm, reactions only": {
   "pooled": {
    "events": [
-    0.7615894039735099,
-    0.8455882352941176
+    0.7632450331125827,
+    0.8458715596330275
    ],
    "category": [
     0.8557504873294347,
@@ -564,9 +564,9 @@
    },
    "palbociclib-viatris-epar-product-information_en": {
     "events": [
-     32,
+     33,
      0,
-     3
+     2
     ],
     "category": [
      30,
