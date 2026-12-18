@@ -1877,17 +1877,55 @@ def test_regimen_columns_decide_over_a_listing_caption():
     assert labels.select('regimenAmbiguous', 'treatmentFrom', 'attribution').rows() == [(False, 'column', 'product')]
 
 
+OPDIVO_TABLE_21 = (
+    'Immune-related adverse reactions leading to permanent discontinuation or requiring high-dose corticosteroids by '
+    'dosing regimen (nivolumab monotherapy, nivolumab in combination with ipilimumab (with or without chemotherapy), '
+    'nivolumab in combination with other therapeutic agents)'
+)
+
+
 def test_listing_with_another_drug_is_a_combination_without_headline():
-    # the same rule on a listing whose other regimen names a partner: nobody's headline
-    lead_in = 'Table 1 reflects adverse reactions observed with drugx monotherapy and drugx in combination with drugy'
+    # Opdivo Table 21's caption lists nivolumab alone and with partners; a row no column places is nobody's headline
     contexts = [
         ctx(
-            '3', 'Rash', frequencyWord='common', evidenceQuote='Rash common', tableNumber='Table 1', captionText=lead_in
+            '40',
+            'Pneumonitis',
+            frequencyWord='common',
+            evidenceQuote='Pneumonitis common',
+            tableNumber='Table 21',
+            captionText=OPDIVO_TABLE_21,
         )
     ]
-    labels = labelled(contexts, inn='drugx', read=ALONE_READ)
+    labels = labelled(contexts, inn='nivolumab', read=ALONE_READ)
     assert labels.select('regimenAmbiguous', 'attribution').rows() == [(True, 'combination')]
-    assert summary(contexts, inn='drugx', read=ALONE_READ)['frequencyCategory'].to_list() == [None]
+    assert summary(contexts, inn='nivolumab', read=ALONE_READ)['frequencyCategory'].to_list() == [None]
+
+
+SYMKEVI = 'tezacaftor;ivacaftor'
+SYMKEVI_LEAD_IN = 'Symkevi in combination with ivacaftor and with ivacaftor monotherapy'
+
+
+@pytest.mark.parametrize(
+    ('inn', 'lead_in', 'typing'),
+    [
+        (KAFTRIO, KAFTRIO_LEAD_IN, ('pooled', [])),
+        (KAFTRIO, KAFTRIO_LEAD_IN, ('combination', ['ivacaftor', 'tezacaftor'])),
+        (SYMKEVI, SYMKEVI_LEAD_IN, ('pooled', [])),
+        (SYMKEVI, SYMKEVI_LEAD_IN, ('combination', ['ivacaftor'])),
+    ],
+)
+def test_a_typed_listing_caption_still_leaves_unmarked_rows_ambiguous(inn, lead_in, typing):
+    # the run types the lead-in: the caption wins as a level, and is still the listing
+    table = {'tableNumber': 'Table 4', 'captionText': lead_in, 'columnText': 'Frequency'}
+    contexts = [ctx('12', 'Ear pain', frequencyWord='common', evidenceQuote='Ear pain common', **table)]
+    types = {lead_in: typing}
+    name = 'Symkevi' if inn == SYMKEVI else 'Kaftrio'
+    labels = labelled(contexts, inn=inn, read=KAFTRIO_READ, types=types, name=name)
+    assert labels.select('treatmentFrom', 'regimenType', 'regimenAmbiguous', 'attribution').rows() == [
+        ('caption', 'pooled', True, 'component')
+    ]
+    row = summary(contexts, inn=inn, read=KAFTRIO_READ, types=types, name=name).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('component', None)
 
 
 RYBELSUS_SOUL = (

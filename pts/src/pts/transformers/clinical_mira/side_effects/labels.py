@@ -367,12 +367,12 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
     caption's treatment into the row.
 
     A table whose caption lists several regimens (see :py:func:`.regimens.listed_regimens`, Kaftrio Table 4 "IVA/TEZ/
-    ELX in combination with IVA, TEZ/IVA in combination with IVA, and IVA monotherapy") says which row is which by
-    its marks, unless its column names a substance (Opdivo Table 21's regimen columns). A marked row whose text
-    repeats its footnote is from the ``footnote``; a row with no footnote or column
-    stating its regimen, and no treatment of its own in its quote, is from one of the regimens the marks leave:
-    ``regimenAmbiguous``, ``pooled`` from the ``caption``, and ``componentAlone`` when each listed regimen not naming
-    every substance names some of them. ``source`` and
+    ELX in combination with IVA, TEZ/IVA in combination with IVA, and IVA monotherapy") says which row is which by its
+    marks, unless its column names a substance (Opdivo Table 21's regimen columns), whether the caption wins as a level
+    (the typing pass typed the listing) or a farther level does. A marked row whose text repeats its footnote is from
+    the ``footnote``; a row with no footnote or column stating its regimen, and no treatment of its own in its quote, is
+    from one of the regimens the marks leave: ``regimenAmbiguous``, ``pooled`` from the ``caption``, and
+    ``componentAlone`` when each listed regimen not naming every substance names some of them. ``source`` and
     ``sourceFrom`` are :py:func:`_source`'s. ``footnoteSays`` is the first of the row footnotes'
     :py:func:`.structure.footnote_says`; ``componentAlone`` is true when it is ``component_alone`` or
     :py:func:`.regimens.component_alone` accepts the winning text, or it types ``alone`` and names one substance
@@ -459,9 +459,7 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
         column = texts['column'] or ''
         names_column = any(_named_in(column, s) for s in own)
         listing = (
-            listed_regimens(texts['caption'], own)
-            if level not in {'footnote', 'column', 'caption'} and not names_column
-            else []
+            listed_regimens(texts['caption'], own) if level not in {'footnote', 'column'} and not names_column else []
         )
         if listing:
             note = texts['footnote']
