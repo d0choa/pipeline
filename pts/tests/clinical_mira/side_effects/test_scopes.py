@@ -329,7 +329,73 @@ def test_own_caption_wins_and_gives_its_source():
     assert carried['Dehydration']['captionSource'] is None
     assert carried['Cardiomyopathy']['captionText'] == CAPECITABINE_LIST
     assert carried['Cardiomyopathy']['captionSource'] == 'clinical_trial'
-    assert carried['Skin rash']['captionSource'] == 'postmarketing'
+    assert carried['Skin rash']['captionSource'] is None  # both sources named
+
+
+def test_statement_naming_both_sources_has_no_source():
+    units = [_unit(SPRYCEL, 13, SPRYCEL_P13), _unit(SPRYCEL, 15, SPRYCEL_P15)]
+    key = units[0].unit_key
+    intro = _statement(SPRYCEL_INTRO, 'SPRYCEL used as single-agent therapy', 'Table 5', 'postmarketing')
+    opening = _statement(SPRYCEL_OPENING, 'SPRYCEL as single-agent therapy', 'section', 'clinical_trial')
+    scopes = _scopes(units, {key: [opening, intro]})
+
+    assert scopes.select('level', 'source').rows() == [('section', 'clinical_trial'), ('caption', None)]
+    carried = _carried([_context(SPRYCEL, 15, 'Arthralgia', 'Common arthralgia', table='Table 5')], units, scopes)
+    assert carried['Arthralgia']['captionText'] == 'SPRYCEL used as single-agent therapy'
+    assert carried['Arthralgia']['captionSource'] is None
+    assert carried['Arthralgia']['sectionSource'] == 'clinical_trial'
+
+
+def test_treatment_and_source_carry_apart():
+    """A later statement stating only a treatment keeps the earlier source, and one stating only a source keeps the
+    earlier treatment."""
+    sjs = (
+        'In the post-marketing setting, individual cases of Stevens-Johnson syndrome have been reported. It could not '
+        'be determined whether these mucocutaneous adverse reactions were directly related to SPRYCEL or to '
+        'concomitant medicinal product.'
+    )
+    p15 = f'{SPRYCEL_P15}Rare leukocytoclastic vasculitis, skin fibrosis\n{sjs}\nNot known Stevens-Johnson syndrome\n'
+    units = [_unit(SPRYCEL, 13, SPRYCEL_P13), _unit(SPRYCEL, 15, p15)]
+    scopes = _scopes(
+        units,
+        {
+            units[0].unit_key: [
+                _statement(SPRYCEL_OPENING, 'SPRYCEL as single-agent therapy', 'following text', 'clinical_trial'),
+                _statement(SPRYCEL_INTRO, 'SPRYCEL used as single-agent therapy', 'following text', 'postmarketing'),
+            ],
+            units[1].unit_key: [_statement(sjs, None, 'following text', 'postmarketing')],
+        },
+    )
+    carried = _carried(
+        [
+            _context(SPRYCEL, 15, 'Arthralgia', 'Common arthralgia, myalgia', table='Table 5'),
+            _context(SPRYCEL, 15, 'Stevens-Johnson syndrome', 'Not known Stevens-Johnson syndrome', table='Table 5'),
+        ],
+        units,
+        scopes,
+    )
+
+    # the introducing sentence names both sources, so it states only a treatment
+    assert carried['Arthralgia']['headingText'] == 'SPRYCEL used as single-agent therapy'
+    assert carried['Arthralgia']['headingSource'] == 'clinical_trial'
+    assert carried['Stevens-Johnson syndrome']['headingText'] == 'SPRYCEL used as single-agent therapy'
+    assert carried['Stevens-Johnson syndrome']['headingSource'] == 'postmarketing'
+
+
+def test_section_statement_ends_heading_per_field():
+    scopes = _scopes(
+        OPDIVO_UNITS,
+        {
+            OPDIVO_UNITS[0].unit_key: [
+                _statement(OPDIVO_MONO, 'Nivolumab as monotherapy', 'following text', 'clinical_trial')
+            ],
+            OPDIVO_UNITS[2].unit_key: [_statement(OPDIVO_REFER, 'nivolumab administered in combination', 'section')],
+        },
+    )
+    carried = _carried([_context(OPDIVO, 30, 'Pneumonia', 'Common pneumonia', table='Table 19')], OPDIVO_UNITS, scopes)
+
+    assert carried['Pneumonia']['headingText'] is None
+    assert carried['Pneumonia']['headingSource'] == 'clinical_trial'
 
 
 def test_caption_after_table_applies():

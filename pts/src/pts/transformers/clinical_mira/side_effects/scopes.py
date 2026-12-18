@@ -64,7 +64,8 @@ def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> p
     ``scopeKey`` is the statement's searchable text and ``appliesTo`` the table key of a table number, else
     ``following text`` or ``section``. ``level`` is ``caption``, ``heading`` or ``section`` from it; a statement
     applying to anything else is dropped. ``text``, ``treatment`` and ``source`` are the most frequent over the runs,
-    and ``agreement`` the share of the ``runs`` configured runs that give the statement. A statement is kept when at
+    and ``agreement`` the share of the ``runs`` configured runs that give the statement. A statement whose text names
+    both clinical trials and post-marketing data has no source. A statement is kept when at
     least half the runs give it. ``position`` is where the statement's text is in its unit's page text, or 0 (the top
     of the page) when it is not found.
     """
@@ -99,7 +100,7 @@ def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> p
             'run',
             pl.col('text').str.normalize('NFKC').str.replace_all(r'\s+', ' ').str.strip_chars(),
             pl.col('treatment').str.strip_chars().replace('', None),
-            'source',
+            pl.when(~_both_sources(pl.col('text'))).then(pl.col('source')).alias('source'),
             'level',
             'tableKey',
             pl
@@ -147,9 +148,17 @@ def _statements(scopes: pl.DataFrame, level: str, *, by: list[str]) -> pl.DataFr
     )
 
 
+def _both_sources(text: pl.Expr) -> pl.Expr:
+    """True for a text naming both clinical trials and post-marketing data."""
+    return text.str.contains(f'(?i){POSTMARKETING.pattern}') & text.str.contains(f'(?i){CLINICAL.pattern}')
+
+
 def _caption_source(caption: pl.Expr) -> pl.Expr:
+    """The source a caption names; null when it names none, or both."""
     return (
         pl
+        .when(_both_sources(caption))
+        .then(pl.lit(None, dtype=pl.String))
         .when(caption.str.contains(f'(?i){POSTMARKETING.pattern}'))
         .then(pl.lit('postmarketing'))
         .when(caption.str.contains(f'(?i){CLINICAL.pattern}'))
@@ -157,15 +166,37 @@ def _caption_source(caption: pl.Expr) -> pl.Expr:
     )
 
 
+def _carry(
+    frame: pl.DataFrame, scopes: pl.DataFrame, level: str, field: str, name: str, *, by: list[str], strategy: str
+) -> pl.DataFrame:
+    """``frame`` with ``name``, the ``field`` of the nearest ``level`` statement stating one, and ``_<name>Order``."""
+    stated = _statements(scopes.filter(pl.col(field).is_not_null()), level, by=by).select(
+        *by, pl.col('_order').alias(f'_{name}Order'), pl.col(field).alias(name)
+    )
+    return frame.join_asof(
+        stated,
+        left_on='_order',
+        right_on=f'_{name}Order',
+        by=by,
+        strategy=strategy,  # ty: ignore[invalid-argument-type]
+        # both sides are sorted by order, so sorted within each group
+        check_sortedness=False,
+    )
+
+
 def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """``contexts`` with the treatment and source each level states for them.
 
     Each SmPC is read in ``(page, position)`` order. A context's position is where its ``evidenceQuote`` is in its
-    page text, or the end of the page when it is not found. A context takes:
+    page text, or the end of the page when it is not found. Treatment and source are carried apart: a statement
+    stating only one replaces only that one. For each, a context takes:
     - the latest ``section`` statement at or before it;
     - the latest ``heading`` statement at or before it with no ``section`` statement between the two;
     - its own ``tableCaption``, else a ``caption`` statement with its table key in the same SmPC: the latest before
-      it, else the first after it (a paragraph after the table).
+      it, else the first after it (a paragraph after the table). A source the own caption does not name comes from
+      the statements.
+
+    A caption or statement naming both clinical trials and post-marketing data states no source.
 
     Adds ``footnoteText`` (the first row footnote's text), ``columnText`` (the column header), ``captionText``,
     ``headingText`` and ``sectionText`` (the statements' treatments, or the model's own caption), and
@@ -192,66 +223,37 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
         .drop('pageText')
         .sort('_order')
     )
-    section = _statements(scopes, 'section', by=smpc).rename({
-        '_order': '_sectionOrder',
-        'treatment': 'sectionText',
-        'source': 'sectionSource',
-    })
-    heading = _statements(scopes, 'heading', by=smpc).rename({
-        '_order': '_headingOrder',
-        'treatment': '_headingText',
-        'source': '_headingSource',
-    })
-    captions = _statements(scopes, 'caption', by=[*smpc, 'tableKey']).rename({'tableKey': '_tableKey'})
-    before = captions.rename({'_order': '_before', 'treatment': '_beforeText', 'source': '_beforeSource'})
-    after = captions.rename({'_order': '_after', 'treatment': '_afterText', 'source': '_afterSource'})
+    table = [*smpc, '_tableKey']
     keyed = pl.col('_tableKey').is_not_null()
-    later_heading = pl.col('_sectionOrder').is_null() | (pl.col('_headingOrder') > pl.col('_sectionOrder'))
     own = pl.col('tableCaption').is_not_null()
-    # both sides are sorted by order, so sorted within each SmPC and table
+    captions = scopes.rename({'tableKey': '_tableKey'})
+    carried = placed
+    for field, kind in (('treatment', 'Text'), ('source', 'Source')):
+        carried = (
+            carried
+            .pipe(_carry, scopes, 'section', field, f'section{kind}', by=smpc, strategy='backward')
+            .pipe(_carry, scopes, 'heading', field, f'_heading{kind}', by=smpc, strategy='backward')
+            .pipe(_carry, captions, 'caption', field, f'_before{kind}', by=table, strategy='backward')
+            .pipe(_carry, captions, 'caption', field, f'_after{kind}', by=table, strategy='forward')
+            .with_columns(
+                # a section statement ends the heading before it
+                pl
+                .when(
+                    pl.col(f'_section{kind}Order').is_null()
+                    | (pl.col(f'__heading{kind}Order') > pl.col(f'_section{kind}Order'))
+                )
+                .then(pl.col(f'_heading{kind}'))
+                .alias(f'heading{kind}'),
+                pl.when(keyed).then(pl.coalesce(f'_before{kind}', f'_after{kind}')).alias(f'_caption{kind}'),
+            )
+        )
     return (
-        placed
-        .join_asof(
-            section, left_on='_order', right_on='_sectionOrder', by=smpc, strategy='backward', check_sortedness=False
-        )
-        .join_asof(
-            heading, left_on='_order', right_on='_headingOrder', by=smpc, strategy='backward', check_sortedness=False
-        )
-        .join_asof(
-            before,
-            left_on='_order',
-            right_on='_before',
-            by=[*smpc, '_tableKey'],
-            strategy='backward',
-            check_sortedness=False,
-        )
-        .join_asof(
-            after,
-            left_on='_order',
-            right_on='_after',
-            by=[*smpc, '_tableKey'],
-            strategy='forward',
-            check_sortedness=False,
-        )
+        carried
         .with_columns(
             footnoteText=pl.col('rowFootnotes').list.first().struct.field('text'),
             columnText=pl.col('columnHeader'),
-            captionText=pl
-            .when(own)
-            .then(pl.col('tableCaption'))
-            .when(keyed & pl.col('_before').is_not_null())
-            .then(pl.col('_beforeText'))
-            .when(keyed)
-            .then(pl.col('_afterText')),
-            captionSource=pl
-            .when(own)
-            .then(_caption_source(pl.col('tableCaption')))
-            .when(keyed & pl.col('_before').is_not_null())
-            .then(pl.col('_beforeSource'))
-            .when(keyed)
-            .then(pl.col('_afterSource')),
-            headingText=pl.when(later_heading).then(pl.col('_headingText')),
-            headingSource=pl.when(later_heading).then(pl.col('_headingSource')),
+            captionText=pl.when(own).then(pl.col('tableCaption')).otherwise(pl.col('_captionText')),
+            captionSource=pl.coalesce(pl.when(own).then(_caption_source(pl.col('tableCaption'))), '_captionSource'),
         )
         .sort('_row')
         .select(
