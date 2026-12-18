@@ -1213,14 +1213,14 @@ def test_block_is_the_named_table_on_its_smpc(location, smpc, votes):
 
 
 @pytest.mark.parametrize(
-    ('combination_location', 'votes'),
+    'combination_location',
     [
-        # a table named mid-string is not read as that table: the context's block is its page
-        (CAPECITABINE_TABLE_6, True),
-        ('Blood and lymphatic system disorders, Very Common All grades', False),
+        CAPECITABINE_TABLE_6,
+        # a page holding a combination is no table: only a table key makes one (F8)
+        'Blood and lymphatic system disorders, Very Common All grades',
     ],
 )
-def test_table_named_mid_string_falls_back_to_the_page_block(combination_location, votes):
+def test_table_named_mid_string_is_no_table(combination_location):
     row = _capecitabine_row(
         [
             _capecitabine(
@@ -1238,11 +1238,11 @@ def test_table_named_mid_string_falls_back_to_the_page_block(combination_locatio
         ],
         'Constipation',
     )
-    assert row['frequencyCategory'] == ('very common' if votes else None)
+    assert row['frequencyCategory'] == 'very common'
 
 
-def test_rybelsus_p9_unnamed_table_shares_its_page_block_with_prose_combination():
-    # Rybelsus p9: a table without a name is its page's block, with the prose under it (Part A; plan C's captions)
+def test_rybelsus_p9_unnamed_table_votes_beside_prose_combination():
+    # Rybelsus p9: a table without a number is in no table block; the prose combination under it does not stop it
     row = summary(
         [
             ctx(
@@ -1266,7 +1266,7 @@ def test_rybelsus_p9_unnamed_table_shares_its_page_block_with_prose_combination(
         types={'with sulfonylurea': ('combination', ['sulfonylurea'])},
     )
     flatulence = rows_by_event(row)['Flatulence']
-    assert _headline(flatulence) == ('product', None, None)
+    assert _headline(flatulence) == ('product', 'common', None)
 
 
 KALYDECO_TABLE_4 = 'Table 4, Nervous system disorders'
@@ -1318,8 +1318,8 @@ def _kalydeco_dizziness() -> list[dict]:
     ]
 
 
-def test_kalydeco_dizziness_table_of_combination_rows_gives_no_band():
-    # Table 4 holds the combination's marked rows: its band does not vote; the monotherapy percent derives it (Part A)
+def test_kalydeco_dizziness_without_caption_follows_its_combination_table():
+    # a v7 record: Table 4's typed rows are all the combination's, so its unstated band does not vote (safety net)
     row = _kalydeco(_kalydeco_dizziness())['Dizziness']
     assert _headline(row) == ('product', 'common', None)
     assert row['frequencyCategorySource'] == 'derived'
@@ -1341,19 +1341,275 @@ def test_kalydeco_dizziness_beside_its_combination_row_derives_its_band():
     assert row['frequencyCategorySource'] == 'derived'
 
 
-def test_kalydeco_monotherapy_row_without_primary_stays_null():
-    # D46: a table holding the combination's rows gives no band to a row with no drug-alone rate (Part C's captions)
-    ear_pain = ctx(
-        '14',
-        'Ear pain',
+KALYDECO_CAPTION = (
+    'Table 4 reflects the adverse reactions observed with ivacaftor monotherapy in clinical trials (placebo-'
+    'controlled and uncontrolled studies)'
+)
+KALYDECO_DAGGER = (
+    'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+    'ivacaftor/tezacaftor/elexacaftor.'
+)
+KALYDECO_V8_TYPES = {
+    KALYDECO_CAPTION: ('alone', []),
+    KALYDECO_DAGGER: ('combination', ['ivacaftor', 'tezacaftor', 'elexacaftor']),
+    'ivacaftor monotherapy': ('alone', []),
+}
+
+
+def _kalydeco_cell(page: str, name: str, word: str, *, dagger: bool = False, **kw) -> dict:
+    """A v8 Table 4 cell: numbered, captioned for ivacaftor alone; a dagger marks the combination's rows."""
+    notes = [{'marker': '†', 'text': KALYDECO_DAGGER, 'page': 14}] if dagger else []
+    return ctx(
+        page,
+        name,
         smpcId='P1#1',
-        frequencyWord='common',
-        tableLocation='Table 4, Ear and labyrinth disorders',
-        evidenceQuote='Ear pain common',
+        frequencyWord=word,
+        tableNumber='Table 4',
+        captionText=KALYDECO_CAPTION,
+        rowFootnotes=notes,
+        footnoteText=KALYDECO_DAGGER if dagger else None,
+        evidenceQuote=f'{name}{"†" if dagger else ""} {word}',
+        **kw,
     )
-    row = _kalydeco([ear_pain])['Ear pain']
-    assert _headline(row) == ('product', None, None)
-    assert row['frequencyCategorySource'] is None
+
+
+def _kalydeco_v8(contexts: list[dict]) -> dict:
+    flatulence = _kalydeco_cell('14', 'Flatulence', 'common', dagger=True)
+    rows = summary(
+        [flatulence, *contexts], inn='ivacaftor', read=regimens(alone=True, partners=[]), types=KALYDECO_V8_TYPES
+    )
+    return rows_by_event(rows)
+
+
+def test_kalydeco_ear_pain_gets_headline():
+    # plan B's "monotherapy row without primary stays null", turned around: Table 4's caption types it alone
+    row = _kalydeco_v8([_kalydeco_cell('14', 'Ear pain', 'common')])['Ear pain']
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'stated'
+
+
+def test_stated_table_band_wins_over_prose_band():
+    # Kalydeco dizziness: very common in Table 4 for ivacaftor alone, 9.2% (common) in the prose
+    prose = ctx(
+        '13',
+        'Dizziness',
+        smpcId='P1#1',
+        frequencyPercent=9.2,
+        treatmentDescription='ivacaftor monotherapy',
+        evidenceQuote='dizziness (9.2%)',
+    )
+    row = _kalydeco_v8([prose, _kalydeco_cell('13', 'Dizziness', 'very common')])['Dizziness']
+    assert _headline(row) == ('product', 'very common', None)
+    assert row['frequencyCategorySource'] == 'stated'
+    assert row['evidenceQuote'] == 'Dizziness very common'
+
+
+def test_kalydeco_dagger_row_does_not_vote():
+    row = _kalydeco_v8([])['Flatulence']
+    assert _headline(row) == ('combination', 'common', KALYDECO_COMBINATION_SCOPE)
+
+
+KALYDECO_COMBINATION_SCOPE = 'with elexacaftor and ivacaftor and tezacaftor'
+
+ISENTRESS_DARUNAVIR = 'regimens containing raltegravir and darunavir'
+
+
+def test_unstated_in_unnamed_page_with_combination_votes():
+    # Isentress p13: rash with darunavir and osteonecrosis in prose; no table number, so no table block
+    contexts = [
+        ctx(
+            '13',
+            'Rash',
+            treatmentDescription=ISENTRESS_DARUNAVIR,
+            agreement=0.67,
+            evidenceQuote='rash, irrespective of causality, was more commonly observed with regimens containing '
+            'raltegravir and darunavir',
+        ),
+        ctx(
+            '13',
+            'Osteonecrosis',
+            frequencyWord='not known',
+            evidenceQuote='Cases of osteonecrosis have been reported',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='raltegravir',
+        read=regimens(alone=True, partners=[]),
+        types={ISENTRESS_DARUNAVIR: ('combination', ['darunavir'])},
+    )
+    assert _headline(rows_by_event(rows)['Osteonecrosis']) == ('product', 'not known', None)
+
+
+REVLIMID_COMBINATION = (
+    'Lenalidomide in combination with bortezomib and dexamethasone, dexamethasone, or melphalan and prednisone'
+)
+
+
+def _revlimid_cell(name: str, word: str, location: str, **kw) -> dict:
+    return ctx('29', name, frequencyWord=word, tableNumber='Table 2', tableLocation=location, **kw)
+
+
+def _revlimid(contexts: list[dict], name: str) -> dict:
+    rows = summary(
+        contexts,
+        inn='lenalidomide',
+        read=regimens(alone=True, partners=[]),
+        types={'lenalidomide maintenance therapy': ('alone', [])},
+    )
+    return rows_by_event(rows)[name]
+
+
+REVLIMID_TABLE_2 = [
+    _revlimid_cell(
+        'Pneumonia',
+        'very common',
+        'Infections and Infestations, All ADRs/Frequency',
+        treatmentDescription=REVLIMID_COMBINATION,
+    ),
+    _revlimid_cell(
+        'Sepsis', 'common', 'Infections and Infestations, All ADRs/Frequency', treatmentDescription=REVLIMID_COMBINATION
+    ),
+    _revlimid_cell('Pharyngitis', 'very common', 'Infections and Infestations, All ADRs/Frequency'),
+]
+
+
+def test_unstated_in_all_combination_table_does_not_vote():
+    # Revlimid Table 2 states the combinations: its unstated pharyngitis follows the table
+    assert _headline(_revlimid(REVLIMID_TABLE_2, 'Pharyngitis')) == ('product', None, None)
+
+
+def test_placebo_column_does_not_let_unstated_vote_in_a_combination_table():
+    # a comparator arm is not a regimen of the drug: the table stays all combination
+    placebo = _revlimid_cell(
+        'Pneumonia', 'common', 'Infections and Infestations, All ADRs/Frequency', treatmentDescription='placebo'
+    )
+    assert _headline(_revlimid([*REVLIMID_TABLE_2, placebo], 'Pharyngitis')) == ('product', None, None)
+
+
+def test_unstated_in_mixed_table_votes():
+    # Revlimid Table 1 states lenalidomide maintenance therapy beside the table's combination rows
+    alone = _revlimid_cell(
+        'Bronchitis',
+        'very common',
+        'Infections and Infestations, All ADRs/Frequency',
+        treatmentDescription='lenalidomide maintenance therapy',
+    )
+    assert _headline(_revlimid([*REVLIMID_TABLE_2, alone], 'Pharyngitis')) == ('product', 'very common', None)
+
+
+AKYNZEO = 'netupitant;palonosetron'
+
+
+@pytest.mark.parametrize(
+    ('inn', 'other'),
+    [
+        # a combination column, better agreed than the drug-alone one
+        ('ivacaftor', {'treatmentDescription': KALYDECO_COMBINATION}),
+        # one of the product's substances alone (Akynzeo): a component, on a page of its own
+        (AKYNZEO, {'treatmentDescription': 'palonosetron alone', 'page': 25, 'smpcId': 'P1#25'}),
+    ],
+)
+def test_combination_and_component_never_vote(inn, other):
+    contexts = [
+        ctx('13', 'Headache', frequencyWord='common', agreement=0.67),
+        ctx('14', 'Headache', frequencyWord='very common', **other),
+    ]
+    rows = summary(
+        contexts,
+        inn=inn,
+        read=regimens(alone=True, partners=[]),
+        types={KALYDECO_COMBINATION: ('combination', ['ivacaftor', 'tezacaftor', 'elexacaftor'])},
+    )
+    row = rows_by_event(rows)['Headache']
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'common')
+
+
+def test_no_drug_alone_rule_unchanged():
+    # Ibrance: no drug-alone data; a table of the main regimen's rows lets its unstated rows vote
+    read = regimens(alone=False, studied_with='with letrozole or fulvestrant', partners=['fulvestrant', 'letrozole'])
+    contexts = [
+        ctx(
+            '11',
+            'Neutropenia',
+            frequencyWord='very common',
+            tableNumber='Table 4',
+            treatmentDescription='IBRANCE plus letrozole or fulvestrant',
+        ),
+        ctx('11', 'Anaemia', frequencyWord='very common', tableNumber='Table 4'),
+    ]
+    rows = rows_by_event(summary(contexts, inn='palbociclib', read=read))
+    assert _headline(rows['Anaemia']) == ('product', 'very common', None)
+    assert _headline(rows['Neutropenia']) == ('product', 'very common', None)
+
+
+CABOMETYX_TABLE_3 = 'Adverse reactions with cabozantinib in combination with nivolumab'
+
+
+def test_continuation_page_joins_its_table_block():
+    # Cabometyx Table 3 (caption p13) ends on p15, whose cells carry the table number but no caption
+    contexts = [
+        ctx(
+            '13',
+            'Diarrhoea',
+            smpcId='P1#1',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            captionText=CABOMETYX_TABLE_3,
+            tableLocation='Gastrointestinal disorders, Very common',
+        ),
+        ctx(
+            '15',
+            'Leucopenia',
+            smpcId='P1#1',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            tableLocation='Investigations, Very common',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='cabozantinib',
+        read=regimens(alone=True, partners=[]),
+        types={CABOMETYX_TABLE_3: ('combination', ['nivolumab'])},
+    )
+    assert _headline(rows_by_event(rows)['Leucopenia']) == ('product', None, None)
+
+
+LIBTAYO_MONOTHERAPY = 'Cemiplimab Monotherapy'
+LIBTAYO_COMBINATION = 'Cemiplimab in Combination with Chemotherapy'
+
+
+def test_libtayo_column_group_is_combination():
+    """Libtayo p14 Table 2: the group header carried to each cell types the combination group's cells combination."""
+    quote = 'Arthritis Uncommon 0.9 0.2 Common 1.0 0'
+    cells = [
+        ('Uncommon', 0.9, LIBTAYO_MONOTHERAPY),
+        ('Uncommon', 0.2, LIBTAYO_MONOTHERAPY),
+        ('Common', 1.0, LIBTAYO_COMBINATION),
+        ('Common', 0.0, LIBTAYO_COMBINATION),
+    ]
+    contexts = [
+        ctx(
+            '14',
+            'Arthritis',
+            frequencyWord=word,
+            frequencyPercent=percent,
+            tableNumber='Table 2',
+            columnText=header,
+            agreement=0.67,
+            evidenceQuote=quote,
+        )
+        for word, percent, header in cells
+    ]
+    rows = summary(
+        contexts,
+        inn='cemiplimab',
+        read=regimens(alone=True, partners=[]),
+        types={LIBTAYO_COMBINATION: ('combination', ['chemotherapy'])},
+    )
+    row = rows.row(0, named=True)
+    assert _headline(row) == ('product', 'uncommon', None)
 
 
 IBRANCE_TABLE_4 = 'Table 4, Investigations, Very common'

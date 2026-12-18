@@ -865,6 +865,24 @@ def test_row_repeating_caption_is_from_caption():
     ]
 
 
+TRASTUZUMAB_TABLE_1 = 'trastuzumab monotherapy or in combination with chemotherapy'
+
+
+def test_row_repeating_a_level_that_types_otherwise_is_from_the_row():
+    """T7 Minor 2: a row "monotherapy" under a caption pooling monotherapy and combination is the row's own type."""
+    contexts = [
+        ctx(
+            '14',
+            'Oedema',
+            frequencyWord='common',
+            treatmentDescription='trastuzumab monotherapy',
+            tableNumber='Table 1',
+            captionText=TRASTUZUMAB_TABLE_1,
+        )
+    ]
+    assert _precedence(contexts, inn='trastuzumab', read=ALONE_READ) == [('alone', 'row', 'trastuzumab monotherapy')]
+
+
 def _sources(contexts, **kw) -> list[tuple]:
     return labelled(contexts, **kw).select('source', 'sourceFrom').rows()
 
@@ -1026,12 +1044,21 @@ def _ultibro(event: str, word: str, marker: str, text: str) -> dict:
 
 def test_ultibro_footnote_1_not_components():
     contexts = [_ultibro('Glaucoma', 'Uncommon', '1', ULTIBRO_1), _ultibro('Pyrexia', 'Common', '1', ULTIBRO_1)]
-    # whatever the footnote types to, the row is the product's
+    # whatever the footnote types to, it states the product, not a regimen (T7 Minor 3): the row is the product's
     types = {ULTIBRO_1: ('combination', [])}
     labels = labelled(contexts, inn=ULTIBRO, read=ALONE_READ, types=types)
-    assert labels.select('footnoteSays', 'regimenType', 'attribution').rows() == [
-        ('not_components', 'combination', 'product'),
-        ('not_components', 'combination', 'product'),
+    assert labels.select('footnoteSays', 'regimenType', 'treatmentFrom', 'attribution').rows() == [
+        ('not_components', 'unstated', None, 'product'),
+        ('not_components', 'unstated', None, 'product'),
+    ]
+
+
+def test_postmarketing_footnote_states_no_regimen():
+    # T7 Minor 3: a footnote typed by the typing pass but saying post-marketing gives the source only
+    contexts = [_ultibro('Dysphonia', 'Uncommon', '2', ULTIBRO_2)]
+    labels = labelled(contexts, inn=ULTIBRO, read=ALONE_READ, types={ULTIBRO_2: ('alone', [])})
+    assert labels.select('footnoteSays', 'regimenType', 'treatmentFrom', 'source', 'sourceFrom').rows() == [
+        ('postmarketing', 'unstated', None, 'postmarketing', 'footnote')
     ]
 
 

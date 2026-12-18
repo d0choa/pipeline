@@ -9,6 +9,7 @@ from pts.transformers.clinical_mira.side_effects.grounding import ground, quote_
 from pts.transformers.clinical_mira.side_effects.labels import (
     ATTRIBUTIONS,
     canonical_event_key,
+    context_table_key,
     family,
     filled_canonical,
     page_vote,
@@ -687,24 +688,24 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-_TABLE = r'(?i)^\s*(table\s*\d+[a-z]?)'
+def _all_combination_table() -> pl.Expr:
+    """True for a context in a table whose typed contexts are all ``combination``, at least one of them.
 
-
-def _combination_block() -> pl.Expr:
-    """True for a context in a block that states a combination and not the drug alone.
-
-    A context's block is its table on the product's SmPC when ``tableLocation`` names one ("Table 5, ..."), else its
-    page. A combination block holds a ``combination`` context of the product that wins its page, own or
-    ``combination``, and no ``alone`` context of the product: Capecitabine Accord's Table 6, beside its drug-alone
-    Table 5.
+    A context's table is its product, SmPC and table key (:py:func:`.labels.context_table_key`: ``tableNumber``, else
+    the "Table N" a v7 ``tableLocation`` starts with), so a continuation page of a numbered table is in that table
+    (Cabometyx Table 3 on p15). The typed contexts are those stating a side effect of the product or a combination
+    with a ``regimenType`` other than ``unstated``; comparator arms are not the drug's regimens and do not count
+    (Revlimid's placebo column). A context without a table key is in no table: false (Isentress' prose beside its
+    darunavir rash).
     """
-    table = pl.col('tableLocation').str.extract(_TABLE, 1).str.to_lowercase().str.replace_all(r'\s+', '')
-    block = pl.coalesce(table, pl.format('page {}', pl.col('page')))
-    over = ('emaProductNumber', 'smpcId', block)
+    table = context_table_key()
+    over = ('emaProductNumber', 'smpcId', table)
     regimen = pl.col('regimenType')
-    combination = (regimen == 'combination') & pl.col('attribution').is_in(['product', 'combination']) & pl.col('won')
-    alone = (regimen == 'alone') & (pl.col('attribution') == 'product')
-    return combination.fill_null(value=False).any().over(over) & ~alone.fill_null(value=False).any().over(over)
+    typed = (
+        (regimen != 'unstated') & ~pl.col('isComparator') & pl.col('attribution').is_in(['product', 'combination'])
+    ).fill_null(value=False)
+    other = typed & (regimen != 'combination').fill_null(value=False)
+    return table.is_not_null() & typed.any().over(over) & ~other.any().over(over)
 
 
 def _headline_flags() -> list[pl.Expr]:
@@ -713,10 +714,16 @@ def _headline_flags() -> list[pl.Expr]:
     Only the product's own contexts that win their page, on a ``product`` row, all grades, not a subset or comparator,
     are primary:
 
-    1. with drug-alone data, the ``alone`` contexts, and the ``unstated`` ones outside a combination block (see
-       :py:func:`_combination_block`);
+    1. with drug-alone data, the ``alone`` and main-regimen contexts, and the ``unstated`` ones but in a table whose
+       typed contexts are all ``combination`` (see :py:func:`_all_combination_table`): every context the label does
+       not state as another regimen. ``combination``, ``sequence``, ``comparator`` and ``component`` contexts never
+       vote, and ``pooled`` ones only as the fallback below;
     2. without, the main regimen's, ``pooled`` and ``unstated`` contexts;
     3. when the read returned nothing, the ``alone``, ``pooled`` and ``unstated`` contexts.
+
+    A stated band of a primary context, in a table column or in prose, comes before a band derived from a percentage
+    (see :py:func:`summary_frame`): Kalydeco's Table 4, captioned for ivacaftor alone, makes dizziness very common
+    over the prose's 9.2%.
 
     The fallback contexts are the ``combination`` ones, all grades, not a subset, whether or not they win their page,
     of a ``combination`` row, or of a ``product`` row whose primary contexts name the event and none of whose own
@@ -732,7 +739,7 @@ def _headline_flags() -> list[pl.Expr]:
     regimen_votes = (
         pl
         .when(alone)
-        .then((regimen == 'alone') | ((regimen == 'unstated') & ~_combination_block()))
+        .then((regimen == 'alone') | pl.col('isMainRegimen') | ((regimen == 'unstated') & ~_all_combination_table()))
         .when(alone.not_())
         .then(pl.col('isMainRegimen') | regimen.is_in(['pooled', 'unstated']))
         .otherwise(regimen.is_in(['alone', 'pooled', 'unstated']))

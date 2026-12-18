@@ -10,6 +10,8 @@ SPECIFIC_LAB_FORMS = frozenset(event_key(t) for t in ('ALT increased', 'AST incr
 """Event keys of the specific transaminase tests."""
 PREFIXES = ('immune-mediated', 'immune mediated', 'severe', 'serious')
 """Leading words a term loses to fold into the product's row of its remainder."""
+GENERIC_GROUPINGS = frozenset(event_key(t) for t in ('Adverse reactions', 'Adverse events', 'Adverse drug reactions'))
+"""Event keys of groupings that name no event: a qualified grouping never folds into one."""
 _SCOPE_PREFIXES = ('severe', 'serious')
 """Prefixes that scope the folded contexts' rates."""
 
@@ -38,7 +40,14 @@ def _product_folds(counts: dict[str, int], terms: dict[str, list[str]]) -> dict[
         folds.update({key: (target, None) for key in generic if key != target})
     for key in sorted(set(counts) - set(generic)):
         for term in sorted(terms.get(key, [])):
-            found = next(((event_key(r), s) for r, s in _strip(term) if event_key(r) in counts), None)
+            found = next(
+                (
+                    (event_key(r), s)
+                    for r, s in _strip(term)
+                    if event_key(r) in counts and event_key(r) not in GENERIC_GROUPINGS
+                ),
+                None,
+            )
             if found is not None:
                 folds[key] = found
                 break
@@ -63,7 +72,9 @@ def variant_keys(contexts: pl.DataFrame) -> pl.DataFrame:
        (:py:data:`SPECIFIC_LAB_FORMS`) when it has exactly one, else the product's commonest generic key.
     2. A term (``termCanonical``, else ``adverseEvent``) starting with one of :py:data:`PREFIXES` loses them one at a
        time and takes the first remainder whose event key is a row key. A ``severe`` or ``serious`` prefix stripped on
-       the way becomes the ``severityScope`` of the key's contexts scoped ``all``; ``immune-mediated`` leaves it.
+       the way becomes the ``severityScope`` of the key's contexts scoped ``all``; ``immune-mediated`` leaves it. A
+       remainder that is a generic grouping (:py:data:`GENERIC_GROUPINGS`) is not taken: Keytruda's
+       "immune-mediated adverse reactions" stays apart from "adverse reactions".
     3. Any other key is its own.
 
     A key folding into one that folds further follows it. No key folds across products or attributions (Jemperli's

@@ -77,6 +77,8 @@ _PRECEDENCE = pl.Struct({
 })
 _COLUMN_TYPES = ('alone', 'combination', 'sequence', 'pooled')
 """Regimen types a table context states as a column of its own."""
+_NOT_REGIMEN_FOOTNOTES = ('not_components', 'postmarketing')
+"""What a footnote says that states the product or the source, not a regimen: the treatment walk skips it."""
 _SHADOWING_LEVELS = ('row', 'column')
 """Where a shadowing context's treatment comes from: its own cell (D51), not a scope over many."""
 
@@ -177,6 +179,11 @@ def _repeats(text: str, level_text: str | None, substances: list[str]) -> bool:
     return False
 
 
+def _same(decided: tuple[str, list[str]] | None, kind: str, partners: list[str]) -> bool:
+    """True when ``decided`` is the regimen ``kind`` with the same ``partners``."""
+    return decided is not None and decided[0] == kind and sorted(decided[1] or []) == sorted(partners or [])
+
+
 def _source(row: dict, footnote_postmarketing: bool) -> tuple[str, str | None]:
     """``source`` and ``sourceFrom``: the row's stated source, else the nearest level stating one.
 
@@ -202,11 +209,13 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Exp
     A level's text states a regimen when it passes :py:func:`.regimens.regimen_candidate` and types, by the rules
     or else by the typing pass ``typed``, to anything but ``unstated``. The nearest such level wins: ``regimenType``,
     ``regimenPartners``, ``scopedTreatment`` (its text) and ``treatmentFrom`` (the level). When none does, the
-    context is ``unstated``, ``scopedTreatment`` its own ``treatmentDescription`` and ``treatmentFrom`` null. A row
-    whose text repeats a structural level's (see :py:func:`_repeats`) is from the nearest such level: v8 copies a
-    caption's treatment into the row. ``source`` and ``sourceFrom`` are :py:func:`_source`'s. ``footnoteSays`` is the
-    first of the row footnotes' :py:func:`.structure.footnote_says`; ``componentAlone`` is true when it is
-    ``component_alone`` or :py:func:`.regimens.component_alone` accepts the winning text.
+    context is ``unstated``, ``scopedTreatment`` its own ``treatmentDescription`` and ``treatmentFrom`` null. A
+    footnote saying ``not_components`` or ``postmarketing`` states the product or the source, not a regimen, and is
+    skipped. A row whose text repeats a structural level's (see :py:func:`_repeats`) that types to the same regimen
+    and partners is from the nearest such level: v8 copies a caption's treatment into the row. ``source`` and
+    ``sourceFrom`` are :py:func:`_source`'s. ``footnoteSays`` is the first of the row footnotes'
+    :py:func:`.structure.footnote_says`; ``componentAlone`` is true when it is ``component_alone`` or
+    :py:func:`.regimens.component_alone` accepts the winning text.
     """
     passed = {
         (row['emaProductNumber'], row['text']): (row['regimenType'], row['regimenPartners'] or [])
@@ -224,6 +233,9 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Exp
         product = row['emaProductNumber']
         own = substances.get(product, [])
         texts = {level: row[column] for level, column in LEVEL_COLUMNS.items()}
+        note = texts['footnote']
+        if note and footnote_says(note, own, passed.get((product, note))) in _NOT_REGIMEN_FOOTNOTES:
+            texts['footnote'] = None
         found = next(
             ((level, decided) for level in LEVELS if (decided := regimen(product, texts[level], own)) is not None),
             None,
@@ -233,7 +245,14 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Exp
         else:
             (level, (kind, partners)), text = found, texts[found[0]]
             if level == 'row':
-                level = next((s for s in STRUCTURAL_LEVELS if _repeats(text, texts[s], own)), 'row')
+                level = next(
+                    (
+                        s
+                        for s in STRUCTURAL_LEVELS
+                        if _repeats(text, texts[s], own) and _same(regimen(product, texts[s], own), kind, partners)
+                    ),
+                    'row',
+                )
         says = [
             footnote_says(note['text'], own, passed.get((product, note['text']))) for note in row['rowFootnotes'] or []
         ]
@@ -278,7 +297,7 @@ def _treatment_key(substances: dict[str, list[str]]) -> pl.Expr:
     return pl.struct('emaProductNumber', 'scopedTreatment').map_elements(key, return_dtype=pl.String, skip_nulls=False)
 
 
-def _table_key() -> pl.Expr:
+def context_table_key() -> pl.Expr:
     """The context's table key.
 
     :py:func:`.structure.table_key` of ``tableNumber``, else the "Table N" ``tableLocation`` starts with (a record
@@ -313,8 +332,8 @@ def _shadowed() -> pl.Expr:
     same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows. Its
     regimen must come from its own row or column (``treatmentFrom``, D51): a caption, heading, section or default
     types many cells at once, so a context it types shadows nothing. When both have a table key (see
-    :py:func:`_table_key`) they must share it: Ibrance's Table 5 does not shadow Table 4's grade cells on the same
-    page. It must state a rate for a side effect: a negated or placebo-only typed context, or one without a band or
+    :py:func:`context_table_key`) they must share it: Ibrance's Table 5 does not shadow Table 4's grade cells on the
+    same page. It must state a rate for a side effect: a negated or placebo-only typed context, or one without a band or
     percentage, shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool"). It
     must be at least as agreed as the ``unstated`` one: one run typing a cell the other two read unstated shadows
     nothing (Thiotepa Riemser's conditioning combination, 0.33 against 0.67). An ``unstated`` context with a null
@@ -329,7 +348,7 @@ def _shadowed() -> pl.Expr:
         & rated
         & side_effect
     )
-    table = _table_key()
+    table = context_table_key()
     page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')
     agreement = pl.col('agreement')
     best = (
