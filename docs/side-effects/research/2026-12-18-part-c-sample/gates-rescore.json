@@ -1,0 +1,4135 @@
+{
+ "products": 123,
+ "fillRates": {
+  "C": {
+   "tableContexts": 25127,
+   "tableNumber": {
+    "count": 18995,
+    "of": 25127,
+    "share": 0.756
+   },
+   "captionedTables": {
+    "count": 158,
+    "of": 158,
+    "share": 1.0
+   },
+   "nullTreatment": {
+    "count": 0,
+    "of": 25127,
+    "share": 0.0
+   },
+   "unspecifiedSource": {
+    "count": 4779,
+    "of": 25127,
+    "share": 0.1902
+   }
+  },
+  "A": {
+   "tableContexts": 21356,
+   "nullTreatment": {
+    "count": 15626,
+    "of": 21356,
+    "share": 0.7317
+   },
+   "unspecifiedSource": {
+    "count": 11573,
+    "of": 21356,
+    "share": 0.5419
+   }
+  },
+  "B": {
+   "tableContexts": 21526,
+   "nullTreatment": {
+    "count": 15687,
+    "of": 21526,
+    "share": 0.7287
+   },
+   "unspecifiedSource": {
+    "count": 11573,
+    "of": 21526,
+    "share": 0.5376
+   }
+  }
+ },
+ "provenance": {
+  "treatmentFrom": {
+   "caption": 4425,
+   "column": 3699,
+   "footnote": 345,
+   "heading": 4948,
+   "indication": 6429,
+   "main_regimen": 1185,
+   "null": 6353,
+   "row": 7706,
+   "section": 1289
+  },
+  "treatmentFromByProduct": [
+   {
+    "emaProductNumber": "EMEA/H/C/000112",
+    "medicineName": "Twinrix Adult",
+    "row": 26,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 44,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 33,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000132",
+    "medicineName": "Tasmar",
+    "row": 17,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 68,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000169",
+    "medicineName": "Exelon",
+    "row": 282,
+    "footnote": 0,
+    "column": 8,
+    "caption": 47,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 84
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000233",
+    "medicineName": "Cetrotide",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 25
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000249",
+    "medicineName": "Sustiva",
+    "row": 98,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 81,
+    "section": 0,
+    "main_regimen": 27,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000254",
+    "medicineName": "Renagel",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 17,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 53
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000297",
+    "medicineName": "Myocet liposomal (previously Myocet)",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 196,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000379",
+    "medicineName": "Cancidas (previously Caspofungin MSD)",
+    "row": 6,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 265
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000408",
+    "medicineName": "Inductos",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 51
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000481",
+    "medicineName": "Humira",
+    "row": 66,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 676
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000501",
+    "medicineName": "Bonviva",
+    "row": 96,
+    "footnote": 0,
+    "column": 0,
+    "caption": 38,
+    "heading": 17,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 32,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000514",
+    "medicineName": "Fuzeon",
+    "row": 44,
+    "footnote": 0,
+    "column": 28,
+    "caption": 33,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 25,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000581",
+    "medicineName": "Kivexa",
+    "row": 3,
+    "footnote": 0,
+    "column": 46,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 88
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000619",
+    "medicineName": "Fosavance",
+    "row": 77,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 8
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000626",
+    "medicineName": "Neupro",
+    "row": 41,
+    "footnote": 39,
+    "column": 0,
+    "caption": 55,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 862
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000668",
+    "medicineName": "Ganfort",
+    "row": 139,
+    "footnote": 0,
+    "column": 0,
+    "caption": 48,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 187
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000709",
+    "medicineName": "Sprycel",
+    "row": 186,
+    "footnote": 0,
+    "column": 0,
+    "caption": 208,
+    "heading": 61,
+    "section": 194,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000717",
+    "medicineName": "Revlimid",
+    "row": 627,
+    "footnote": 44,
+    "column": 0,
+    "caption": 383,
+    "heading": 278,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 60
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000746",
+    "medicineName": "Invega",
+    "row": 11,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 638
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000771",
+    "medicineName": "Galvus",
+    "row": 41,
+    "footnote": 0,
+    "column": 0,
+    "caption": 61,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 6
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000802",
+    "medicineName": "Mepact",
+    "row": 195,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 148,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000823",
+    "medicineName": "Thalidomide BMS (previously Thalidomide Celgene)",
+    "row": 32,
+    "footnote": 0,
+    "column": 0,
+    "caption": 91,
+    "heading": 13,
+    "section": 0,
+    "main_regimen": 32,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000918",
+    "medicineName": "Filgrastim Hexal",
+    "row": 7,
+    "footnote": 11,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 217
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001036",
+    "medicineName": "Biopoin",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 70
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001086",
+    "medicineName": "Olanzapine Glenmark Europe",
+    "row": 125,
+    "footnote": 55,
+    "column": 0,
+    "caption": 0,
+    "heading": 36,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 240,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001093",
+    "medicineName": "Irbesartan Teva",
+    "row": 7,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 107
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001097",
+    "medicineName": "Controloc Control",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 67,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001106",
+    "medicineName": "Elonva",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 29,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 51,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001114",
+    "medicineName": "Onbrez Breezhaler",
+    "row": 7,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 73,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001178",
+    "medicineName": "Olanzapine Apotex",
+    "row": 120,
+    "footnote": 90,
+    "column": 0,
+    "caption": 5,
+    "heading": 63,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 617,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001249",
+    "medicineName": "Vpriv",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 75,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002015",
+    "medicineName": "Benlysta",
+    "row": 170,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 103,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 139
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002036",
+    "medicineName": "Rivastigmine Actavis",
+    "row": 149,
+    "footnote": 0,
+    "column": 15,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 44
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002148",
+    "medicineName": "Eliquis",
+    "row": 126,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 1515,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002185",
+    "medicineName": "Plenadren",
+    "row": 9,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 61,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002202",
+    "medicineName": "Gilenya",
+    "row": 28,
+    "footnote": 3,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 153,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002277",
+    "medicineName": "Pioglitazone Accord",
+    "row": 59,
+    "footnote": 1,
+    "column": 124,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 19
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002280",
+    "medicineName": "Giotrif",
+    "row": 253,
+    "footnote": 0,
+    "column": 80,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 27,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002386",
+    "medicineName": "Capecitabine Accord",
+    "row": 79,
+    "footnote": 0,
+    "column": 0,
+    "caption": 188,
+    "heading": 388,
+    "section": 16,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002393",
+    "medicineName": "Defitelio",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 36
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002494",
+    "medicineName": "Kalydeco",
+    "row": 120,
+    "footnote": 23,
+    "column": 0,
+    "caption": 52,
+    "heading": 45,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 68
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002511",
+    "medicineName": "Telmisartan Teva Pharma",
+    "row": 4,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 132
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002568",
+    "medicineName": "Capecitabine Medac",
+    "row": 8,
+    "footnote": 0,
+    "column": 0,
+    "caption": 440,
+    "heading": 68,
+    "section": 43,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002618",
+    "medicineName": "Nexium Control",
+    "row": 4,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 106,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002679",
+    "medicineName": "Ultibro Breezhaler",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 41
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002790",
+    "medicineName": "Ongentys",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 1,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 46,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002806",
+    "medicineName": "Busulfan Fresenius Kabi",
+    "row": 63,
+    "footnote": 0,
+    "column": 0,
+    "caption": 55,
+    "heading": 154,
+    "section": 0,
+    "main_regimen": 3,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002840",
+    "medicineName": "Xydalba",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 49,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003728",
+    "medicineName": "Akynzeo",
+    "row": 85,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 14,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 383,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003820",
+    "medicineName": "Keytruda",
+    "row": 111,
+    "footnote": 0,
+    "column": 712,
+    "caption": 0,
+    "heading": 551,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 173
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003852",
+    "medicineName": "Gardasil 9",
+    "row": 9,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 15,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 21,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003853",
+    "medicineName": "Ibrance",
+    "row": 72,
+    "footnote": 0,
+    "column": 22,
+    "caption": 176,
+    "heading": 0,
+    "section": 47,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003855",
+    "medicineName": "Coagadex",
+    "row": 3,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 46,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003876",
+    "medicineName": "Vaxchora",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 59,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003898",
+    "medicineName": "Briviact (in Italy: Nubriveo)",
+    "row": 17,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 169
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003918",
+    "medicineName": "Qarziba (previously Dinutuximab beta EUSA and Dinutuximab beta Apeiron)",
+    "row": 15,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 26,
+    "section": 0,
+    "main_regimen": 357,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003935",
+    "medicineName": "Duloxetine Zentiva",
+    "row": 0,
+    "footnote": 5,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 254
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003954",
+    "medicineName": "Orkambi",
+    "row": 73,
+    "footnote": 43,
+    "column": 0,
+    "caption": 144,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 104,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003985",
+    "medicineName": "Opdivo",
+    "row": 537,
+    "footnote": 0,
+    "column": 1605,
+    "caption": 48,
+    "heading": 675,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 2
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004075",
+    "medicineName": "Afstyla",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 50,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004077",
+    "medicineName": "Darzalex",
+    "row": 507,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 38,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 240
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004109",
+    "medicineName": "Armisarte (previously Pemetrexed Actavis)",
+    "row": 178,
+    "footnote": 3,
+    "column": 0,
+    "caption": 35,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004143",
+    "medicineName": "Tecentriq",
+    "row": 53,
+    "footnote": 0,
+    "column": 701,
+    "caption": 0,
+    "heading": 197,
+    "section": 120,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004186",
+    "medicineName": "Mysildecard",
+    "row": 70,
+    "footnote": 6,
+    "column": 0,
+    "caption": 0,
+    "heading": 10,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 162,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004237",
+    "medicineName": "Xerava",
+    "row": 51,
+    "footnote": 0,
+    "column": 0,
+    "caption": 19,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 64,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004271",
+    "medicineName": "Tremfya",
+    "row": 283,
+    "footnote": 0,
+    "column": 87,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 268,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004320",
+    "medicineName": "Hyrimoz",
+    "row": 34,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 372
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004338",
+    "medicineName": "Bavencio",
+    "row": 51,
+    "footnote": 0,
+    "column": 0,
+    "caption": 292,
+    "heading": 29,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 2
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004363",
+    "medicineName": "Trelegy Ellipta",
+    "row": 7,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 55,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004452",
+    "medicineName": "Erleada",
+    "row": 57,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 292
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004480",
+    "medicineName": "Yescarta",
+    "row": 10,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 452,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004514",
+    "medicineName": "Ilumetri",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 15
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004666",
+    "medicineName": "Tadalafil Lilly",
+    "row": 22,
+    "footnote": 3,
+    "column": 0,
+    "caption": 1,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 224,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004682",
+    "medicineName": "Symkevi",
+    "row": 4,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 34,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004692",
+    "medicineName": "Lyvdelzi (previously Seladelpar Gilead)",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 18,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004751",
+    "medicineName": "Trecondi",
+    "row": 66,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 557,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004759",
+    "medicineName": "Skyrizi",
+    "row": 76,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 149
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004773",
+    "medicineName": "Febuxostat Krka",
+    "row": 1,
+    "footnote": 8,
+    "column": 0,
+    "caption": 333,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 297,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004802",
+    "medicineName": "Ziextenzo",
+    "row": 53,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 61
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004850",
+    "medicineName": "Xenpozyme",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 59,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 99,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004878",
+    "medicineName": "Daurismo",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 3,
+    "section": 0,
+    "main_regimen": 178,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004917",
+    "medicineName": "Palforzia",
+    "row": 40,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 73,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004953",
+    "medicineName": "Rybelsus",
+    "row": 34,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 94,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004976",
+    "medicineName": "Vocabria",
+    "row": 9,
+    "footnote": 0,
+    "column": 88,
+    "caption": 0,
+    "heading": 17,
+    "section": 0,
+    "main_regimen": 2,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004978",
+    "medicineName": "Brukinsa",
+    "row": 10,
+    "footnote": 0,
+    "column": 0,
+    "caption": 609,
+    "heading": 46,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004983",
+    "medicineName": "Trixeo Aerosphere",
+    "row": 16,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 136,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005012",
+    "medicineName": "Tavlesse",
+    "row": 15,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 111,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005102",
+    "medicineName": "Tecartus",
+    "row": 8,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 250,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005156",
+    "medicineName": "Deferasirox Accord",
+    "row": 18,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 119
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005178",
+    "medicineName": "Cabazitaxel Accord",
+    "row": 15,
+    "footnote": 0,
+    "column": 0,
+    "caption": 169,
+    "heading": 165,
+    "section": 0,
+    "main_regimen": 22,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005182",
+    "medicineName": "Trodelvy",
+    "row": 48,
+    "footnote": 0,
+    "column": 172,
+    "caption": 0,
+    "heading": 56,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005256",
+    "medicineName": "Lupkynis",
+    "row": 114,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 50
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005269",
+    "medicineName": "Kaftrio",
+    "row": 45,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 99,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005287",
+    "medicineName": "Vyepti",
+    "row": 16,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 50,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005422",
+    "medicineName": "Wegovy",
+    "row": 230,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 149,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005493",
+    "medicineName": "Qalsody",
+    "row": 27,
+    "footnote": 0,
+    "column": 0,
+    "caption": 46,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 23,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005524",
+    "medicineName": "Tepmetko",
+    "row": 19,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 141,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 19,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005556",
+    "medicineName": "Oyavas",
+    "row": 248,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 44,
+    "section": 348,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005637",
+    "medicineName": "Amversio",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 24,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005652",
+    "medicineName": "Bekemv",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 103,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 73,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005863",
+    "medicineName": "Jaypirca",
+    "row": 87,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 9,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005865",
+    "medicineName": "Tecvayli",
+    "row": 21,
+    "footnote": 0,
+    "column": 0,
+    "caption": 146,
+    "heading": 398,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005900",
+    "medicineName": "Rezzayo",
+    "row": 35,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 10
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005961",
+    "medicineName": "Tolvaptan Accord",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 96,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005973",
+    "medicineName": "Paxlovid",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 19,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005975",
+    "medicineName": "Tuzulby",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 180,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005985",
+    "medicineName": "Tepkinly",
+    "row": 217,
+    "footnote": 0,
+    "column": 0,
+    "caption": 97,
+    "heading": 218,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006123",
+    "medicineName": "Gohibic",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 26
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006179",
+    "medicineName": "Nintedanib Accord",
+    "row": 35,
+    "footnote": 0,
+    "column": 6,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 94
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006192",
+    "medicineName": "Vgenfli",
+    "row": 25,
+    "footnote": 0,
+    "column": 0,
+    "caption": 55,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 19
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006219",
+    "medicineName": "Dazublys",
+    "row": 96,
+    "footnote": 0,
+    "column": 0,
+    "caption": 57,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 56
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006239",
+    "medicineName": "Degevma",
+    "row": 25,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 89
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006267",
+    "medicineName": "Capvaxive",
+    "row": 8,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 45,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006268",
+    "medicineName": "Conexxence",
+    "row": 6,
+    "footnote": 0,
+    "column": 0,
+    "caption": 42,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 57
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006279",
+    "medicineName": "Kyinsu",
+    "row": 25,
+    "footnote": 3,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 75
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006302",
+    "medicineName": "Pomalidomide Teva",
+    "row": 207,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 246,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006339",
+    "medicineName": "Pavblu",
+    "row": 23,
+    "footnote": 0,
+    "column": 0,
+    "caption": 135,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 19
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006382",
+    "medicineName": "Alyftrek",
+    "row": 55,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 30
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006426",
+    "medicineName": "Kayshild",
+    "row": 64,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 96
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006451",
+    "medicineName": "Imdylltra",
+    "row": 8,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 174,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006622",
+    "medicineName": "Anktiva",
+    "row": 18,
+    "footnote": 0,
+    "column": 0,
+    "caption": 76,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 18,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006624",
+    "medicineName": "Palbociclib Viatris",
+    "row": 64,
+    "footnote": 0,
+    "column": 5,
+    "caption": 32,
+    "heading": 0,
+    "section": 105,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006711",
+    "medicineName": "Tafamidis Accord",
+    "row": 2,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "main_regimen": 0,
+    "indication": 0,
+    "null": 8
+   }
+  ],
+  "sourceFrom": {
+   "caption": 7875,
+   "column": 41,
+   "footnote": 682,
+   "heading": 16195,
+   "null": 6013,
+   "row": 2258,
+   "section": 3315
+  },
+  "sourceFromByProduct": [
+   {
+    "emaProductNumber": "EMEA/H/C/000112",
+    "medicineName": "Twinrix Adult",
+    "row": 30,
+    "footnote": 0,
+    "column": 0,
+    "caption": 28,
+    "heading": 41,
+    "section": 0,
+    "null": 4
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000132",
+    "medicineName": "Tasmar",
+    "row": 5,
+    "footnote": 1,
+    "column": 0,
+    "caption": 0,
+    "heading": 59,
+    "section": 0,
+    "null": 20
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000169",
+    "medicineName": "Exelon",
+    "row": 9,
+    "footnote": 0,
+    "column": 0,
+    "caption": 64,
+    "heading": 2,
+    "section": 0,
+    "null": 346
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000233",
+    "medicineName": "Cetrotide",
+    "row": 4,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 22,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000249",
+    "medicineName": "Sustiva",
+    "row": 47,
+    "footnote": 10,
+    "column": 0,
+    "caption": 0,
+    "heading": 149,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000254",
+    "medicineName": "Renagel",
+    "row": 17,
+    "footnote": 18,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 35
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000297",
+    "medicineName": "Myocet liposomal (previously Myocet)",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 141,
+    "heading": 55,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000379",
+    "medicineName": "Cancidas (previously Caspofungin MSD)",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 259,
+    "section": 0,
+    "null": 12
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000408",
+    "medicineName": "Inductos",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 43,
+    "section": 0,
+    "null": 7
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000481",
+    "medicineName": "Humira",
+    "row": 12,
+    "footnote": 26,
+    "column": 0,
+    "caption": 0,
+    "heading": 139,
+    "section": 567,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000501",
+    "medicineName": "Bonviva",
+    "row": 3,
+    "footnote": 21,
+    "column": 0,
+    "caption": 32,
+    "heading": 112,
+    "section": 0,
+    "null": 15
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000514",
+    "medicineName": "Fuzeon",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 62,
+    "heading": 0,
+    "section": 68,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000581",
+    "medicineName": "Kivexa",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 68,
+    "section": 0,
+    "null": 69
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000619",
+    "medicineName": "Fosavance",
+    "row": 0,
+    "footnote": 8,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 77
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000626",
+    "medicineName": "Neupro",
+    "row": 0,
+    "footnote": 35,
+    "column": 0,
+    "caption": 53,
+    "heading": 909,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000668",
+    "medicineName": "Ganfort",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 216,
+    "null": 157
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000709",
+    "medicineName": "Sprycel",
+    "row": 0,
+    "footnote": 1,
+    "column": 0,
+    "caption": 221,
+    "heading": 142,
+    "section": 285,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000717",
+    "medicineName": "Revlimid",
+    "row": 81,
+    "footnote": 0,
+    "column": 0,
+    "caption": 958,
+    "heading": 353,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000746",
+    "medicineName": "Invega",
+    "row": 184,
+    "footnote": 46,
+    "column": 0,
+    "caption": 0,
+    "heading": 133,
+    "section": 0,
+    "null": 288
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000771",
+    "medicineName": "Galvus",
+    "row": 0,
+    "footnote": 3,
+    "column": 0,
+    "caption": 0,
+    "heading": 101,
+    "section": 4,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000802",
+    "medicineName": "Mepact",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 343,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000823",
+    "medicineName": "Thalidomide BMS (previously Thalidomide Celgene)",
+    "row": 51,
+    "footnote": 0,
+    "column": 0,
+    "caption": 61,
+    "heading": 32,
+    "section": 0,
+    "null": 24
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000918",
+    "medicineName": "Filgrastim Hexal",
+    "row": 0,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 203,
+    "section": 0,
+    "null": 30
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001036",
+    "medicineName": "Biopoin",
+    "row": 2,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 40,
+    "section": 26,
+    "null": 2
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001086",
+    "medicineName": "Olanzapine Glenmark Europe",
+    "row": 111,
+    "footnote": 47,
+    "column": 0,
+    "caption": 81,
+    "heading": 59,
+    "section": 0,
+    "null": 158
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001093",
+    "medicineName": "Irbesartan Teva",
+    "row": 24,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 90,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001097",
+    "medicineName": "Controloc Control",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 67
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001106",
+    "medicineName": "Elonva",
+    "row": 0,
+    "footnote": 4,
+    "column": 0,
+    "caption": 6,
+    "heading": 70,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001114",
+    "medicineName": "Onbrez Breezhaler",
+    "row": 25,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 55,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001178",
+    "medicineName": "Olanzapine Apotex",
+    "row": 65,
+    "footnote": 90,
+    "column": 0,
+    "caption": 123,
+    "heading": 537,
+    "section": 0,
+    "null": 80
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001249",
+    "medicineName": "Vpriv",
+    "row": 11,
+    "footnote": 15,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 49
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002015",
+    "medicineName": "Benlysta",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 227,
+    "section": 185,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002036",
+    "medicineName": "Rivastigmine Actavis",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 48,
+    "heading": 14,
+    "section": 0,
+    "null": 146
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002148",
+    "medicineName": "Eliquis",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 1032,
+    "heading": 223,
+    "section": 386,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002185",
+    "medicineName": "Plenadren",
+    "row": 18,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 52,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002202",
+    "medicineName": "Gilenya",
+    "row": 35,
+    "footnote": 20,
+    "column": 0,
+    "caption": 0,
+    "heading": 76,
+    "section": 0,
+    "null": 53
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002277",
+    "medicineName": "Pioglitazone Accord",
+    "row": 7,
+    "footnote": 4,
+    "column": 0,
+    "caption": 0,
+    "heading": 192,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002280",
+    "medicineName": "Giotrif",
+    "row": 0,
+    "footnote": 2,
+    "column": 0,
+    "caption": 223,
+    "heading": 127,
+    "section": 0,
+    "null": 8
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002386",
+    "medicineName": "Capecitabine Accord",
+    "row": 161,
+    "footnote": 2,
+    "column": 23,
+    "caption": 177,
+    "heading": 101,
+    "section": 0,
+    "null": 207
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002393",
+    "medicineName": "Defitelio",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 36,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002494",
+    "medicineName": "Kalydeco",
+    "row": 28,
+    "footnote": 4,
+    "column": 0,
+    "caption": 85,
+    "heading": 171,
+    "section": 0,
+    "null": 20
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002511",
+    "medicineName": "Telmisartan Teva Pharma",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 130,
+    "section": 0,
+    "null": 6
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002568",
+    "medicineName": "Capecitabine Medac",
+    "row": 65,
+    "footnote": 1,
+    "column": 18,
+    "caption": 206,
+    "heading": 35,
+    "section": 0,
+    "null": 234
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002618",
+    "medicineName": "Nexium Control",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 110
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002679",
+    "medicineName": "Ultibro Breezhaler",
+    "row": 0,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 39
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002790",
+    "medicineName": "Ongentys",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 45,
+    "heading": 0,
+    "section": 0,
+    "null": 1
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002806",
+    "medicineName": "Busulfan Fresenius Kabi",
+    "row": 16,
+    "footnote": 1,
+    "column": 0,
+    "caption": 0,
+    "heading": 258,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002840",
+    "medicineName": "Xydalba",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 43,
+    "heading": 7,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003728",
+    "medicineName": "Akynzeo",
+    "row": 69,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 413
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003820",
+    "medicineName": "Keytruda",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 1546,
+    "section": 0,
+    "null": 1
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003852",
+    "medicineName": "Gardasil 9",
+    "row": 0,
+    "footnote": 12,
+    "column": 0,
+    "caption": 6,
+    "heading": 17,
+    "section": 10,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003853",
+    "medicineName": "Ibrance",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 62,
+    "heading": 0,
+    "section": 255,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003855",
+    "medicineName": "Coagadex",
+    "row": 6,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 20,
+    "section": 0,
+    "null": 23
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003876",
+    "medicineName": "Vaxchora",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 15,
+    "section": 0,
+    "null": 44
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003898",
+    "medicineName": "Briviact (in Italy: Nubriveo)",
+    "row": 86,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 100
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003918",
+    "medicineName": "Qarziba (previously Dinutuximab beta EUSA and Dinutuximab beta Apeiron)",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 398,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003935",
+    "medicineName": "Duloxetine Zentiva",
+    "row": 0,
+    "footnote": 17,
+    "column": 0,
+    "caption": 0,
+    "heading": 63,
+    "section": 0,
+    "null": 179
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003954",
+    "medicineName": "Orkambi",
+    "row": 6,
+    "footnote": 0,
+    "column": 0,
+    "caption": 103,
+    "heading": 111,
+    "section": 0,
+    "null": 144
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003985",
+    "medicineName": "Opdivo",
+    "row": 258,
+    "footnote": 10,
+    "column": 0,
+    "caption": 456,
+    "heading": 1899,
+    "section": 0,
+    "null": 244
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004075",
+    "medicineName": "Afstyla",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 12,
+    "section": 0,
+    "null": 38
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004077",
+    "medicineName": "Darzalex",
+    "row": 21,
+    "footnote": 13,
+    "column": 0,
+    "caption": 493,
+    "heading": 234,
+    "section": 0,
+    "null": 24
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004109",
+    "medicineName": "Armisarte (previously Pemetrexed Actavis)",
+    "row": 51,
+    "footnote": 0,
+    "column": 0,
+    "caption": 103,
+    "heading": 0,
+    "section": 0,
+    "null": 62
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004143",
+    "medicineName": "Tecentriq",
+    "row": 39,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 541,
+    "section": 0,
+    "null": 491
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004186",
+    "medicineName": "Mysildecard",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 64,
+    "heading": 184,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004237",
+    "medicineName": "Xerava",
+    "row": 16,
+    "footnote": 0,
+    "column": 0,
+    "caption": 54,
+    "heading": 48,
+    "section": 0,
+    "null": 16
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004271",
+    "medicineName": "Tremfya",
+    "row": 38,
+    "footnote": 0,
+    "column": 0,
+    "caption": 107,
+    "heading": 437,
+    "section": 0,
+    "null": 56
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004320",
+    "medicineName": "Hyrimoz",
+    "row": 6,
+    "footnote": 15,
+    "column": 0,
+    "caption": 0,
+    "heading": 120,
+    "section": 267,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004338",
+    "medicineName": "Bavencio",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 162,
+    "section": 0,
+    "null": 212
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004363",
+    "medicineName": "Trelegy Ellipta",
+    "row": 15,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 47
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004452",
+    "medicineName": "Erleada",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 173,
+    "section": 0,
+    "null": 176
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004480",
+    "medicineName": "Yescarta",
+    "row": 4,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 458,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004514",
+    "medicineName": "Ilumetri",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 8,
+    "heading": 0,
+    "section": 0,
+    "null": 7
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004666",
+    "medicineName": "Tadalafil Lilly",
+    "row": 5,
+    "footnote": 34,
+    "column": 0,
+    "caption": 0,
+    "heading": 141,
+    "section": 0,
+    "null": 70
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004682",
+    "medicineName": "Symkevi",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 27,
+    "heading": 11,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004692",
+    "medicineName": "Lyvdelzi (previously Seladelpar Gilead)",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 14,
+    "heading": 4,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004751",
+    "medicineName": "Trecondi",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 587,
+    "section": 0,
+    "null": 36
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004759",
+    "medicineName": "Skyrizi",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 199,
+    "heading": 19,
+    "section": 0,
+    "null": 7
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004773",
+    "medicineName": "Febuxostat Krka",
+    "row": 78,
+    "footnote": 46,
+    "column": 0,
+    "caption": 315,
+    "heading": 52,
+    "section": 0,
+    "null": 148
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004802",
+    "medicineName": "Ziextenzo",
+    "row": 2,
+    "footnote": 14,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 98
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004850",
+    "medicineName": "Xenpozyme",
+    "row": 18,
+    "footnote": 0,
+    "column": 0,
+    "caption": 59,
+    "heading": 81,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004878",
+    "medicineName": "Daurismo",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 132,
+    "heading": 4,
+    "section": 46,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004917",
+    "medicineName": "Palforzia",
+    "row": 51,
+    "footnote": 1,
+    "column": 0,
+    "caption": 0,
+    "heading": 1,
+    "section": 0,
+    "null": 60
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004953",
+    "medicineName": "Rybelsus",
+    "row": 0,
+    "footnote": 6,
+    "column": 0,
+    "caption": 59,
+    "heading": 50,
+    "section": 13,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004976",
+    "medicineName": "Vocabria",
+    "row": 5,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 38,
+    "section": 0,
+    "null": 73
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004978",
+    "medicineName": "Brukinsa",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 609,
+    "heading": 29,
+    "section": 0,
+    "null": 27
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004983",
+    "medicineName": "Trixeo Aerosphere",
+    "row": 11,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 134,
+    "section": 0,
+    "null": 7
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005012",
+    "medicineName": "Tavlesse",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 126,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005102",
+    "medicineName": "Tecartus",
+    "row": 0,
+    "footnote": 1,
+    "column": 0,
+    "caption": 0,
+    "heading": 257,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005156",
+    "medicineName": "Deferasirox Accord",
+    "row": 3,
+    "footnote": 38,
+    "column": 0,
+    "caption": 0,
+    "heading": 98,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005178",
+    "medicineName": "Cabazitaxel Accord",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 284,
+    "heading": 87,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005182",
+    "medicineName": "Trodelvy",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 246,
+    "section": 0,
+    "null": 30
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005256",
+    "medicineName": "Lupkynis",
+    "row": 68,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 96
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005269",
+    "medicineName": "Kaftrio",
+    "row": 21,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 53,
+    "section": 0,
+    "null": 68
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005287",
+    "medicineName": "Vyepti",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 3,
+    "section": 63,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005422",
+    "medicineName": "Wegovy",
+    "row": 14,
+    "footnote": 5,
+    "column": 0,
+    "caption": 104,
+    "heading": 250,
+    "section": 0,
+    "null": 6
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005493",
+    "medicineName": "Qalsody",
+    "row": 15,
+    "footnote": 0,
+    "column": 0,
+    "caption": 46,
+    "heading": 10,
+    "section": 0,
+    "null": 25
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005524",
+    "medicineName": "Tepmetko",
+    "row": 38,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 141,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005556",
+    "medicineName": "Oyavas",
+    "row": 3,
+    "footnote": 57,
+    "column": 0,
+    "caption": 118,
+    "heading": 246,
+    "section": 216,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005637",
+    "medicineName": "Amversio",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 24
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005652",
+    "medicineName": "Bekemv",
+    "row": 1,
+    "footnote": 0,
+    "column": 0,
+    "caption": 103,
+    "heading": 1,
+    "section": 71,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005863",
+    "medicineName": "Jaypirca",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 87,
+    "heading": 0,
+    "section": 0,
+    "null": 9
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005865",
+    "medicineName": "Tecvayli",
+    "row": 0,
+    "footnote": 1,
+    "column": 0,
+    "caption": 0,
+    "heading": 564,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005900",
+    "medicineName": "Rezzayo",
+    "row": 3,
+    "footnote": 0,
+    "column": 0,
+    "caption": 32,
+    "heading": 10,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005961",
+    "medicineName": "Tolvaptan Accord",
+    "row": 0,
+    "footnote": 2,
+    "column": 0,
+    "caption": 0,
+    "heading": 16,
+    "section": 78,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005973",
+    "medicineName": "Paxlovid",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 19
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005975",
+    "medicineName": "Tuzulby",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 0,
+    "section": 0,
+    "null": 180
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005985",
+    "medicineName": "Tepkinly",
+    "row": 21,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 511,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006123",
+    "medicineName": "Gohibic",
+    "row": 8,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 14,
+    "section": 0,
+    "null": 4
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006179",
+    "medicineName": "Nintedanib Accord",
+    "row": 34,
+    "footnote": 0,
+    "column": 0,
+    "caption": 12,
+    "heading": 22,
+    "section": 0,
+    "null": 67
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006192",
+    "medicineName": "Vgenfli",
+    "row": 0,
+    "footnote": 6,
+    "column": 0,
+    "caption": 49,
+    "heading": 44,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006219",
+    "medicineName": "Dazublys",
+    "row": 15,
+    "footnote": 0,
+    "column": 0,
+    "caption": 57,
+    "heading": 0,
+    "section": 0,
+    "null": 137
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006239",
+    "medicineName": "Degevma",
+    "row": 19,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 62,
+    "section": 0,
+    "null": 33
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006267",
+    "medicineName": "Capvaxive",
+    "row": 8,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 33,
+    "section": 0,
+    "null": 12
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006268",
+    "medicineName": "Conexxence",
+    "row": 25,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 32,
+    "section": 0,
+    "null": 48
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006279",
+    "medicineName": "Kyinsu",
+    "row": 8,
+    "footnote": 2,
+    "column": 0,
+    "caption": 38,
+    "heading": 55,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006302",
+    "medicineName": "Pomalidomide Teva",
+    "row": 60,
+    "footnote": 28,
+    "column": 0,
+    "caption": 146,
+    "heading": 60,
+    "section": 0,
+    "null": 159
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006339",
+    "medicineName": "Pavblu",
+    "row": 17,
+    "footnote": 4,
+    "column": 0,
+    "caption": 93,
+    "heading": 63,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006382",
+    "medicineName": "Alyftrek",
+    "row": 40,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 16,
+    "section": 0,
+    "null": 29
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006426",
+    "medicineName": "Kayshild",
+    "row": 2,
+    "footnote": 5,
+    "column": 0,
+    "caption": 0,
+    "heading": 153,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006451",
+    "medicineName": "Imdylltra",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 137,
+    "section": 45,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006622",
+    "medicineName": "Anktiva",
+    "row": 36,
+    "footnote": 0,
+    "column": 0,
+    "caption": 76,
+    "heading": 0,
+    "section": 0,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006624",
+    "medicineName": "Palbociclib Viatris",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 71,
+    "heading": 0,
+    "section": 135,
+    "null": 0
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006711",
+    "medicineName": "Tafamidis Accord",
+    "row": 0,
+    "footnote": 0,
+    "column": 0,
+    "caption": 0,
+    "heading": 10,
+    "section": 0,
+    "null": 0
+   }
+  ]
+ },
+ "scopePackets": {
+  "Keytruda": {
+   "scope": 40,
+   "unstated": 10
+  },
+  "Ibrance": {
+   "scope": 40
+  },
+  "Thalidomide BMS": {
+   "scope": 40
+  },
+  "Kyinsu": {
+   "scope": 3,
+   "unstated": 10
+  },
+  "Onbrez": {
+   "scope": 40
+  },
+  "Ultibro": {
+   "unstated": 10
+  },
+  "Afstyla": {
+   "scope": 40
+  },
+  "Kaftrio": {
+   "scope": 40
+  },
+  "Kalydeco": {
+   "scope": 40,
+   "unstated": 10
+  },
+  "Rybelsus": {
+   "scope": 40
+  }
+ },
+ "footnotes": {
+  "overall": {
+   "count": 6093,
+   "of": 6508,
+   "share": 0.9362
+  },
+  "byProduct": [
+   {
+    "emaProductNumber": "EMEA/H/C/001093",
+    "marks": 17,
+    "resolved": 0,
+    "share": 0.0,
+    "medicineName": "Irbesartan Teva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002511",
+    "marks": 11,
+    "resolved": 0,
+    "share": 0.0,
+    "medicineName": "Telmisartan Teva Pharma"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005178",
+    "marks": 28,
+    "resolved": 6,
+    "share": 0.214,
+    "medicineName": "Cabazitaxel Accord"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000249",
+    "marks": 24,
+    "resolved": 10,
+    "share": 0.417,
+    "medicineName": "Sustiva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000481",
+    "marks": 60,
+    "resolved": 28,
+    "share": 0.467,
+    "medicineName": "Humira"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004320",
+    "marks": 35,
+    "resolved": 20,
+    "share": 0.571,
+    "medicineName": "Hyrimoz"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004751",
+    "marks": 33,
+    "resolved": 19,
+    "share": 0.576,
+    "medicineName": "Trecondi"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006302",
+    "marks": 44,
+    "resolved": 28,
+    "share": 0.636,
+    "medicineName": "Pomalidomide Teva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003985",
+    "marks": 404,
+    "resolved": 291,
+    "share": 0.72,
+    "medicineName": "Opdivo"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004143",
+    "marks": 205,
+    "resolved": 162,
+    "share": 0.79,
+    "medicineName": "Tecentriq"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003820",
+    "marks": 246,
+    "resolved": 212,
+    "share": 0.862,
+    "medicineName": "Keytruda"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001178",
+    "marks": 315,
+    "resolved": 278,
+    "share": 0.883,
+    "medicineName": "Olanzapine Apotex"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006219",
+    "marks": 31,
+    "resolved": 28,
+    "share": 0.903,
+    "medicineName": "Dazublys"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000717",
+    "marks": 530,
+    "resolved": 497,
+    "share": 0.938,
+    "medicineName": "Revlimid"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004978",
+    "marks": 371,
+    "resolved": 362,
+    "share": 0.976,
+    "medicineName": "Brukinsa"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000668",
+    "marks": 273,
+    "resolved": 271,
+    "share": 0.993,
+    "medicineName": "Ganfort"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000112",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Twinrix Adult"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000132",
+    "marks": 4,
+    "resolved": 4,
+    "share": 1.0,
+    "medicineName": "Tasmar"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000169",
+    "marks": 15,
+    "resolved": 15,
+    "share": 1.0,
+    "medicineName": "Exelon"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000254",
+    "marks": 36,
+    "resolved": 36,
+    "share": 1.0,
+    "medicineName": "Renagel"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000408",
+    "marks": 26,
+    "resolved": 26,
+    "share": 1.0,
+    "medicineName": "Inductos"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000501",
+    "marks": 50,
+    "resolved": 50,
+    "share": 1.0,
+    "medicineName": "Bonviva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000514",
+    "marks": 4,
+    "resolved": 4,
+    "share": 1.0,
+    "medicineName": "Fuzeon"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000619",
+    "marks": 40,
+    "resolved": 40,
+    "share": 1.0,
+    "medicineName": "Fosavance"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000626",
+    "marks": 322,
+    "resolved": 322,
+    "share": 1.0,
+    "medicineName": "Neupro"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000709",
+    "marks": 43,
+    "resolved": 43,
+    "share": 1.0,
+    "medicineName": "Sprycel"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000746",
+    "marks": 70,
+    "resolved": 70,
+    "share": 1.0,
+    "medicineName": "Invega"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000771",
+    "marks": 3,
+    "resolved": 3,
+    "share": 1.0,
+    "medicineName": "Galvus"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000823",
+    "marks": 48,
+    "resolved": 48,
+    "share": 1.0,
+    "medicineName": "Thalidomide BMS (previously Thalidomide Celgene)"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/000918",
+    "marks": 76,
+    "resolved": 76,
+    "share": 1.0,
+    "medicineName": "Filgrastim Hexal"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001036",
+    "marks": 20,
+    "resolved": 20,
+    "share": 1.0,
+    "medicineName": "Biopoin"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001086",
+    "marks": 157,
+    "resolved": 157,
+    "share": 1.0,
+    "medicineName": "Olanzapine Glenmark Europe"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001097",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Controloc Control"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001106",
+    "marks": 4,
+    "resolved": 4,
+    "share": 1.0,
+    "medicineName": "Elonva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001114",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Onbrez Breezhaler"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/001249",
+    "marks": 15,
+    "resolved": 15,
+    "share": 1.0,
+    "medicineName": "Vpriv"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002015",
+    "marks": 25,
+    "resolved": 25,
+    "share": 1.0,
+    "medicineName": "Benlysta"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002148",
+    "marks": 119,
+    "resolved": 119,
+    "share": 1.0,
+    "medicineName": "Eliquis"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002202",
+    "marks": 24,
+    "resolved": 24,
+    "share": 1.0,
+    "medicineName": "Gilenya"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002277",
+    "marks": 49,
+    "resolved": 49,
+    "share": 1.0,
+    "medicineName": "Pioglitazone Accord"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002280",
+    "marks": 117,
+    "resolved": 117,
+    "share": 1.0,
+    "medicineName": "Giotrif"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002386",
+    "marks": 31,
+    "resolved": 31,
+    "share": 1.0,
+    "medicineName": "Capecitabine Accord"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002494",
+    "marks": 31,
+    "resolved": 31,
+    "share": 1.0,
+    "medicineName": "Kalydeco"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002568",
+    "marks": 21,
+    "resolved": 21,
+    "share": 1.0,
+    "medicineName": "Capecitabine Medac"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002679",
+    "marks": 4,
+    "resolved": 4,
+    "share": 1.0,
+    "medicineName": "Ultibro Breezhaler"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/002806",
+    "marks": 12,
+    "resolved": 12,
+    "share": 1.0,
+    "medicineName": "Busulfan Fresenius Kabi"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003852",
+    "marks": 12,
+    "resolved": 12,
+    "share": 1.0,
+    "medicineName": "Gardasil 9"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003853",
+    "marks": 60,
+    "resolved": 60,
+    "share": 1.0,
+    "medicineName": "Ibrance"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003898",
+    "marks": 6,
+    "resolved": 6,
+    "share": 1.0,
+    "medicineName": "Briviact (in Italy: Nubriveo)"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003918",
+    "marks": 24,
+    "resolved": 24,
+    "share": 1.0,
+    "medicineName": "Qarziba (previously Dinutuximab beta EUSA and Dinutuximab beta Apeiron)"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003935",
+    "marks": 56,
+    "resolved": 56,
+    "share": 1.0,
+    "medicineName": "Duloxetine Zentiva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003954",
+    "marks": 93,
+    "resolved": 93,
+    "share": 1.0,
+    "medicineName": "Orkambi"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004075",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Afstyla"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004077",
+    "marks": 306,
+    "resolved": 306,
+    "share": 1.0,
+    "medicineName": "Darzalex"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004109",
+    "marks": 26,
+    "resolved": 26,
+    "share": 1.0,
+    "medicineName": "Armisarte (previously Pemetrexed Actavis)"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004186",
+    "marks": 6,
+    "resolved": 6,
+    "share": 1.0,
+    "medicineName": "Mysildecard"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004237",
+    "marks": 6,
+    "resolved": 6,
+    "share": 1.0,
+    "medicineName": "Xerava"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004271",
+    "marks": 4,
+    "resolved": 4,
+    "share": 1.0,
+    "medicineName": "Tremfya"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004338",
+    "marks": 193,
+    "resolved": 193,
+    "share": 1.0,
+    "medicineName": "Bavencio"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004452",
+    "marks": 21,
+    "resolved": 21,
+    "share": 1.0,
+    "medicineName": "Erleada"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004480",
+    "marks": 54,
+    "resolved": 54,
+    "share": 1.0,
+    "medicineName": "Yescarta"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004514",
+    "marks": 1,
+    "resolved": 1,
+    "share": 1.0,
+    "medicineName": "Ilumetri"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004666",
+    "marks": 55,
+    "resolved": 55,
+    "share": 1.0,
+    "medicineName": "Tadalafil Lilly"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004682",
+    "marks": 5,
+    "resolved": 5,
+    "share": 1.0,
+    "medicineName": "Symkevi"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004692",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Lyvdelzi (previously Seladelpar Gilead)"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004759",
+    "marks": 20,
+    "resolved": 20,
+    "share": 1.0,
+    "medicineName": "Skyrizi"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004773",
+    "marks": 166,
+    "resolved": 166,
+    "share": 1.0,
+    "medicineName": "Febuxostat Krka"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004802",
+    "marks": 36,
+    "resolved": 36,
+    "share": 1.0,
+    "medicineName": "Ziextenzo"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004878",
+    "marks": 18,
+    "resolved": 18,
+    "share": 1.0,
+    "medicineName": "Daurismo"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004917",
+    "marks": 3,
+    "resolved": 3,
+    "share": 1.0,
+    "medicineName": "Palforzia"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004953",
+    "marks": 20,
+    "resolved": 20,
+    "share": 1.0,
+    "medicineName": "Rybelsus"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004976",
+    "marks": 17,
+    "resolved": 17,
+    "share": 1.0,
+    "medicineName": "Vocabria"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005102",
+    "marks": 38,
+    "resolved": 38,
+    "share": 1.0,
+    "medicineName": "Tecartus"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005156",
+    "marks": 44,
+    "resolved": 44,
+    "share": 1.0,
+    "medicineName": "Deferasirox Accord"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005182",
+    "marks": 32,
+    "resolved": 32,
+    "share": 1.0,
+    "medicineName": "Trodelvy"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005256",
+    "marks": 33,
+    "resolved": 33,
+    "share": 1.0,
+    "medicineName": "Lupkynis"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005269",
+    "marks": 44,
+    "resolved": 44,
+    "share": 1.0,
+    "medicineName": "Kaftrio"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005422",
+    "marks": 166,
+    "resolved": 166,
+    "share": 1.0,
+    "medicineName": "Wegovy"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005493",
+    "marks": 12,
+    "resolved": 12,
+    "share": 1.0,
+    "medicineName": "Qalsody"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005524",
+    "marks": 111,
+    "resolved": 111,
+    "share": 1.0,
+    "medicineName": "Tepmetko"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005556",
+    "marks": 186,
+    "resolved": 186,
+    "share": 1.0,
+    "medicineName": "Oyavas"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005637",
+    "marks": 4,
+    "resolved": 4,
+    "share": 1.0,
+    "medicineName": "Amversio"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005652",
+    "marks": 7,
+    "resolved": 7,
+    "share": 1.0,
+    "medicineName": "Bekemv"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005863",
+    "marks": 26,
+    "resolved": 26,
+    "share": 1.0,
+    "medicineName": "Jaypirca"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005865",
+    "marks": 122,
+    "resolved": 122,
+    "share": 1.0,
+    "medicineName": "Tecvayli"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005900",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Rezzayo"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005961",
+    "marks": 37,
+    "resolved": 37,
+    "share": 1.0,
+    "medicineName": "Tolvaptan Accord"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005973",
+    "marks": 2,
+    "resolved": 2,
+    "share": 1.0,
+    "medicineName": "Paxlovid"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005975",
+    "marks": 46,
+    "resolved": 46,
+    "share": 1.0,
+    "medicineName": "Tuzulby"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/005985",
+    "marks": 157,
+    "resolved": 157,
+    "share": 1.0,
+    "medicineName": "Tepkinly"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006192",
+    "marks": 8,
+    "resolved": 8,
+    "share": 1.0,
+    "medicineName": "Vgenfli"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006239",
+    "marks": 27,
+    "resolved": 27,
+    "share": 1.0,
+    "medicineName": "Degevma"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006267",
+    "marks": 22,
+    "resolved": 22,
+    "share": 1.0,
+    "medicineName": "Capvaxive"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006268",
+    "marks": 16,
+    "resolved": 16,
+    "share": 1.0,
+    "medicineName": "Conexxence"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006279",
+    "marks": 26,
+    "resolved": 26,
+    "share": 1.0,
+    "medicineName": "Kyinsu"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006339",
+    "marks": 11,
+    "resolved": 11,
+    "share": 1.0,
+    "medicineName": "Pavblu"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006382",
+    "marks": 9,
+    "resolved": 9,
+    "share": 1.0,
+    "medicineName": "Alyftrek"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006426",
+    "marks": 48,
+    "resolved": 48,
+    "share": 1.0,
+    "medicineName": "Kayshild"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006451",
+    "marks": 19,
+    "resolved": 19,
+    "share": 1.0,
+    "medicineName": "Imdylltra"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006622",
+    "marks": 10,
+    "resolved": 10,
+    "share": 1.0,
+    "medicineName": "Anktiva"
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/006624",
+    "marks": 32,
+    "resolved": 32,
+    "share": 1.0,
+    "medicineName": "Palbociclib Viatris"
+   }
+  ]
+ },
+ "waitSet": {
+  "waitingAll": 1963,
+  "waitingOnSample": 131,
+  "rowGone": 4,
+  "headlined": {
+   "count": 58,
+   "of": 131,
+   "share": 0.4427
+  },
+  "combinationBand": {
+   "count": 54,
+   "of": 131,
+   "share": 0.4122
+  },
+  "byAttribution": {
+   "combination": 55,
+   "gone": 4,
+   "product": 72
+  },
+  "leakDraw": 40
+ },
+ "cappedUnits": {
+  "capped_unit_runs": 58,
+  "halved": 58,
+  "quartered": 1,
+  "failedProducts": []
+ },
+ "named": [
+  {
+   "product": "Rybelsus",
+   "term": "Flatulence",
+   "expected": [
+    "product",
+    "common"
+   ],
+   "found": [
+    [
+     "product",
+     "common"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Rybelsus",
+   "term": "Fatigue",
+   "expected": [
+    "product",
+    "common"
+   ],
+   "found": [
+    [
+     "product",
+     "common"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Rybelsus",
+   "term": "Increased lipase",
+   "expected": [
+    "product",
+    "common"
+   ],
+   "found": [
+    [
+     "product",
+     "common"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Rybelsus",
+   "term": "Increased amylase",
+   "expected": [
+    "product",
+    "common"
+   ],
+   "found": [
+    [
+     "product",
+     "common"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Rybelsus",
+   "term": "Cholelithiasis",
+   "expected": [
+    "product",
+    "uncommon"
+   ],
+   "found": [
+    [
+     "product",
+     "uncommon"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Rybelsus",
+   "term": "Weight decreased",
+   "expected": [
+    "product",
+    "uncommon"
+   ],
+   "found": [
+    [
+     "product",
+     "uncommon"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Kalydeco",
+   "term": "Dizziness",
+   "expected": [
+    "product",
+    "very common"
+   ],
+   "found": [
+    [
+     "product",
+     "very common"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Kalydeco",
+   "term": "Influenza",
+   "expected": [
+    "combination-scoped",
+    "common"
+   ],
+   "found": [
+    [
+     "combination",
+     "common"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "product": "Kalydeco",
+   "term": "Hypoglycaemia",
+   "expected": [
+    "combination-scoped",
+    "common"
+   ],
+   "found": [
+    [
+     "combination",
+     "common"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "cutCell": {
+  "product": "Rybelsus",
+  "term": "Gastro-oesophageal reflux disease",
+  "joined": true,
+  "fragmentGone": true
+ },
+ "rybelsusHypoglycaemia": {
+  "rows": [
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "attribution": "combination",
+    "frequencyCategory": "very common",
+    "frequencyCategoryRegimen": "with insulin or sulfonylurea"
+   }
+  ],
+  "entries": [
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "semaglutide used with insulin",
+    "frequencyByPopulation.frequencyCategory": "common",
+    "frequencyByPopulation.frequencyPercent": 1.1,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "insulin"
+    ],
+    "frequencyByPopulation.severityScope": "severe",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   },
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "semaglutide used with a sulfonylurea",
+    "frequencyByPopulation.frequencyCategory": "rare",
+    "frequencyByPopulation.frequencyPercent": 0.1,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "sulfonylurea"
+    ],
+    "frequencyByPopulation.severityScope": "severe",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   },
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "oral semaglutide, when used with insulin or sulfonylurea",
+    "frequencyByPopulation.frequencyCategory": "very common",
+    "frequencyByPopulation.frequencyPercent": null,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "insulin",
+     "sulfonylurea"
+    ],
+    "frequencyByPopulation.severityScope": "all",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   },
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "oral semaglutide when used with insulin or sulfonylurea",
+    "frequencyByPopulation.frequencyCategory": "very common",
+    "frequencyByPopulation.frequencyPercent": null,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "insulin",
+     "sulfonylurea"
+    ],
+    "frequencyByPopulation.severityScope": "all",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   },
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "oral semaglutide, when used with other oral antidiabetic products",
+    "frequencyByPopulation.frequencyCategory": "common",
+    "frequencyByPopulation.frequencyPercent": null,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "metformin"
+    ],
+    "frequencyByPopulation.severityScope": "all",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   },
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "oral semaglutide when used with other oral antidiabetic products",
+    "frequencyByPopulation.frequencyCategory": "common",
+    "frequencyByPopulation.frequencyPercent": null,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "metformin",
+     "pioglitazone",
+     "sglt2 inhibitor",
+     "sulfonylurea"
+    ],
+    "frequencyByPopulation.severityScope": "all",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   },
+   {
+    "adverseEvent": "Hypoglycaemia",
+    "frequencyByPopulation.treatmentDescription": "when used with other oral antidiabetic products",
+    "frequencyByPopulation.frequencyCategory": "common",
+    "frequencyByPopulation.frequencyPercent": null,
+    "frequencyByPopulation.regimenType": "combination",
+    "frequencyByPopulation.regimenPartners": [
+     "oral antidiabetic products"
+    ],
+    "frequencyByPopulation.severityScope": "all",
+    "frequencyByPopulation.attribution": "combination",
+    "frequencyByPopulation.treatmentFrom": "row"
+   }
+  ]
+ },
+ "cutCellsJoined": {
+  "contexts": 6,
+  "byProduct": [
+   {
+    "emaProductNumber": "EMEA/H/C/002386",
+    "contexts": 1,
+    "terms": [
+     "International Normalised Ratio (INR) increased"
+    ]
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/003728",
+    "contexts": 3,
+    "terms": [
+     "Blood creatine phosphokinase MB increased",
+     "Blood creatinine increased"
+    ]
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004143",
+    "contexts": 1,
+    "terms": [
+     "blood creatine phosphokinase increased"
+    ]
+   },
+   {
+    "emaProductNumber": "EMEA/H/C/004953",
+    "contexts": 1,
+    "terms": [
+     "Gastro-oesophageal reflux disease"
+    ]
+   }
+  ]
+ },
+ "zeroPercentBanded": {
+  "C": 1,
+  "A": 6,
+  "B": 0
+ },
+ "heldBackComponentTables": [],
+ "rowsAgainstA": {
+  "rows": 10548,
+  "A": 10265,
+  "gained": {
+   "class": 3,
+   "combination": 134,
+   "other_product": 2,
+   "product": 524
+  },
+  "lost": {
+   "class": 3,
+   "combination": 28,
+   "component": 1,
+   "other_product": 5,
+   "product": 343
+  }
+ },
+ "rowsAgainstB": {
+  "rows": 10548,
+  "B": 10245,
+  "gained": {
+   "class": 3,
+   "combination": 133,
+   "other_product": 2,
+   "product": 522
+  },
+  "lost": {
+   "class": 3,
+   "combination": 22,
+   "component": 1,
+   "other_product": 5,
+   "product": 326
+  }
+ }
+}

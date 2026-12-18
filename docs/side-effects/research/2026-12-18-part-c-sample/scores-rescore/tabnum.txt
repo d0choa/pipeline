@@ -1,0 +1,14 @@
+== partC-sample-snap
+ 15372 0.629 numbered [('EMEA/H/C/003985', 1384), ('EMEA/H/C/002148', 1230), ('EMEA/H/C/000717', 796), ('EMEA/H/C/003820', 606)]
+  5728 0.234 label: no numbered table, none printed [('EMEA/H/C/000626', 895), ('EMEA/H/C/001178', 601), ('EMEA/H/C/004751', 469), ('EMEA/H/C/000746', 460)]
+  2020 0.083 continuation page of a numbered table [('EMEA/H/C/003820', 213), ('EMEA/H/C/003985', 182), ('EMEA/H/C/004773', 157), ('EMEA/H/C/004143', 152)]
+   639 0.026 unnumbered table on a label with numbered ones [('EMEA/H/C/000481', 161), ('EMEA/H/C/006302', 145), ('EMEA/H/C/004143', 114), ('EMEA/H/C/003985', 83)]
+   445 0.018 page has numbered contexts (cell missed it) [('EMEA/H/C/000717', 83), ('EMEA/H/C/005865', 75), ('EMEA/H/C/000709', 72), ('EMEA/H/C/002148', 58)]
+   223 0.009 page prints Table N, none extracted [('EMEA/H/C/002386', 223)]
+total 24427 numbered 15372 as written 0.629 numbered-table denominator 18060 share 0.851
+== partC2-sample-snap
+ 18995 0.756 numbered [('EMEA/H/C/003985', 1655), ('EMEA/H/C/002148', 1338), ('EMEA/H/C/000717', 958), ('EMEA/H/C/003820', 819)]
+  5747 0.229 label: no numbered table, none printed [('EMEA/H/C/000626', 906), ('EMEA/H/C/001178', 601), ('EMEA/H/C/004751', 469), ('EMEA/H/C/000746', 460)]
+   378 0.015 page has numbered contexts (cell missed it) [('EMEA/H/C/002386', 160), ('EMEA/H/C/002148', 82), ('EMEA/H/C/005865', 75), ('EMEA/H/C/002568', 28)]
+     7 0.000 unnumbered table on a label with numbered ones [('EMEA/H/C/000717', 3), ('EMEA/H/C/004143', 2), ('EMEA/H/C/005556', 2)]
+total 25127 numbered 18995 as written 0.756 numbered-table denominator 19373 share 0.980

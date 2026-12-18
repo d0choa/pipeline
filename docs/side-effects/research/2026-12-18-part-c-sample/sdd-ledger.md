@@ -195,3 +195,20 @@ backlog (commit `6d5d1e34`, which also sets `side_effects_ema_sample` to `max_co
 
   The packets are in this folder (`leak_*`, `scope-packets/`, `ines-questions.md` and `reader-instructions/`). Those
   with whole label text, and the PDFs, are in `/tmp/claude-1017/s/159595920571/scratchpad/readers/`.
+
+## Task 12d: rescore run (logic_version 12)
+
+- **Image:** `pts@v27.3.0rc10.dev20.se-plan-c.97b808b`. Guards: `max_compute` 0 (it counts extractions only) and
+  `max_judge` 0.
+- **Run:** `side_effects_sample`, `pts_side_effects_ema_sample` only, 18:10–18:35 UTC. All 4 tasks succeeded and no VM
+  is left.
+- **Snapshot:** `3c6af1d4089c-pdbc233ab`.
+- **Requests:** 0 extraction and 0 judge. The run sent 213 typings and 1 regimen read (Tecentriq), **$0.0034**.
+- **Gates** (`gate-scores-rescore.md`):
+  - **Pass on the approved readings:** `tableNumber` on numbered tables 0.980, footnote marks 0.936, the 1,700-row
+    set 0.855 with combination-scoped bands, named checks 9/9.
+  - **Fail:** OnSIDES on 13 of 24 measures. Without Revlimid it is 6 of 24, all recall, −0.004 to −0.032.
+  - **Fail:** gold on 8 of 18 as scored and 5 of 18 with comparators dropped, on events and percent precision.
+  - **Not comparable:** the judge, which reused stored verdicts only.
+  - **Not remeasured:** Tecentriq.
+- **Readers:** the leak draw and scope packets are regenerated with the suffix `-rescore`.
