@@ -100,7 +100,7 @@ def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> p
             'run',
             pl.col('text').str.normalize('NFKC').str.replace_all(r'\s+', ' ').str.strip_chars(),
             pl.col('treatment').str.strip_chars().replace('', None),
-            pl.when(~_both_sources(pl.col('text'))).then(pl.col('source')).alias('source'),
+            pl.when(~_both_sources(pl.col('scopeKey'))).then(pl.col('source')).alias('source'),
             'level',
             'tableKey',
             pl
@@ -149,7 +149,10 @@ def _statements(scopes: pl.DataFrame, level: str, *, by: list[str]) -> pl.DataFr
 
 
 def _both_sources(text: pl.Expr) -> pl.Expr:
-    """True for a text naming both clinical trials and post-marketing data."""
+    """True for a text naming both clinical trials and post-marketing data.
+
+    Pass it :py:func:`_searchable`, so a line break inside "clinical studies" does not hide one.
+    """
     return text.str.contains(f'(?i){POSTMARKETING.pattern}') & text.str.contains(f'(?i){CLINICAL.pattern}')
 
 
@@ -196,7 +199,8 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
       it, else the first after it (a paragraph after the table). A source the own caption does not name comes from
       the statements.
 
-    A caption or statement naming both clinical trials and post-marketing data states no source.
+    A caption or statement naming both clinical trials and post-marketing data states no source, and an own caption
+    naming both takes no statement's source either.
 
     Adds ``footnoteText`` (the first row footnote's text), ``columnText`` (the column header), ``captionText``,
     ``headingText`` and ``sectionText`` (the statements' treatments, or the model's own caption), and
@@ -226,6 +230,7 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
     table = [*smpc, '_tableKey']
     keyed = pl.col('_tableKey').is_not_null()
     own = pl.col('tableCaption').is_not_null()
+    caption = _searchable(pl.col('tableCaption'))
     captions = scopes.rename({'tableKey': '_tableKey'})
     carried = placed
     for field, kind in (('treatment', 'Text'), ('source', 'Source')):
@@ -253,7 +258,11 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
             footnoteText=pl.col('rowFootnotes').list.first().struct.field('text'),
             columnText=pl.col('columnHeader'),
             captionText=pl.when(own).then(pl.col('tableCaption')).otherwise(pl.col('_captionText')),
-            captionSource=pl.coalesce(pl.when(own).then(_caption_source(pl.col('tableCaption'))), '_captionSource'),
+            # an own caption naming both sources states none: no statement's source fills it
+            captionSource=pl
+            .when(own & _both_sources(caption))
+            .then(pl.lit(None, dtype=pl.String))
+            .otherwise(pl.coalesce(pl.when(own).then(_caption_source(caption)), '_captionSource')),
         )
         .sort('_row')
         .select(

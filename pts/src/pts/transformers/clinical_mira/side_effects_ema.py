@@ -39,7 +39,7 @@ from pts.transformers.clinical_mira.side_effects.indications import merge_indica
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
-from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
+from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, regimen_texts, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, extraction_schema
 from pts.transformers.clinical_mira.side_effects.units import (
     Unit,
@@ -635,7 +635,12 @@ def stage_side_effects(
     )
     product_regimens = merge_indications(regimens, indications)
     typed = type_regimens(
-        contexts, manifest, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=client
+        regimen_texts(contexts),
+        manifest,
+        store_uri=settings.store_uri,
+        snapshot=settings.snapshot,
+        config=config,
+        client=client,
     )
     contexts = label_contexts(contexts, manifest, product_regimens, typed)
     summary = summary_frame(

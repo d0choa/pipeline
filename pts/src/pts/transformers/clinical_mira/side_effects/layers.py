@@ -13,7 +13,8 @@ from pts.transformers.clinical_mira.side_effects.labels import (
     filled_canonical,
     page_vote,
 )
-from pts.transformers.clinical_mira.side_effects.structure import footnotes_frame, marker_key_expr
+from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
+from pts.transformers.clinical_mira.side_effects.structure import footnotes_frame, join_cut_cells, marker_key_expr
 from pts.transformers.clinical_mira.side_effects.terms import display_term, severity_scope
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
@@ -90,7 +91,7 @@ _CONTEXT_COLUMNS = [
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
     *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage', 'quoteWidened'),
-    *('tableNumber', 'tableCaption', 'columnHeader', 'rowMarks', 'termAsWritten'),
+    *('tableNumber', 'tableCaption', 'columnHeader', 'rowMarks', 'termAsWritten', 'cutCellJoined'),
 ]
 # v8 structure, the most frequent value over the merged runs and not in the merge key
 _STRUCTURE_COLUMNS = ('tableNumber', 'tableCaption', 'columnHeader', 'rowMarks', 'termAsWritten')
@@ -174,7 +175,9 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
 
     A context grounded on the unit's context page only takes that page as its ``page``. ``evidenceQuote`` is the page
     quote of a manifestation without a quote (``quoteFromPage``), else the widened quote of one that missed its event
-    (``quoteWidened``, see :py:func:`widen_quote`), else the model's.
+    (``quoteWidened``, see :py:func:`widen_quote`), else the model's. ``eventIndex`` is the event's position in its
+    output. Cells a page break cut are joined (see :py:func:`.structure.join_cut_cells`, ``cutCellJoined``) before the
+    rows split into contexts and drops.
     """
     parsed = (
         extractions
@@ -182,6 +185,7 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         .select('unit_key', 'run', pl.col('output').str.json_decode(_OUTPUT_DTYPE).struct.field('adverse_events'))
         .explode('adverse_events')
         .filter(pl.col('adverse_events').is_not_null())
+        .with_columns(eventIndex=pl.int_range(pl.len()).over('unit_key', 'run'))
         .unnest('adverse_events')
         .explode('contexts', empty_as_null=True)
         .unnest('contexts')
@@ -208,6 +212,7 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         )
         .unnest('grounding')
         .with_columns(pl.coalesce('pageQuote', 'widenedQuote', 'evidenceQuote').alias('evidenceQuote'))
+        .pipe(join_cut_cells, units)
         .with_columns(
             page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
         )
@@ -250,7 +255,7 @@ def contexts_frame(
 
     ``tableNumber``, ``tableCaption``, ``columnHeader``, ``termAsWritten`` and ``rowMarks`` (the sorted marker keys) are
     the most frequent value over the merged runs, ties taking the sorted first. They are null, and ``rowMarks`` empty,
-    for a prompt before v8.
+    for a prompt before v8. ``cutCellJoined`` is true when any run's context is a cell joined across a page break.
     """
     return _contexts_from(_grounded(extractions, units, manifest), runs)
 
@@ -313,6 +318,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             *_QUOTE_FLAGS,
             'evidenceQuote',
             *_STRUCTURE_COLUMNS,
+            'cutCellJoined',
         }
     ]
     return (
@@ -336,6 +342,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             pl.col('quoteWidened').all(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
             *(pl.col(c).drop_nulls().mode().sort().first() for c in _STRUCTURE_COLUMNS),
+            pl.col('cutCellJoined').any(),
         )
         .unnest('role')
         .select(_CONTEXT_COLUMNS)
@@ -404,7 +411,12 @@ _POPULATION_ENTRY = pl.Struct({
     'isSubset': pl.Boolean,
     'study': pl.String,
     'outvoted': pl.Boolean,
+    'treatmentFrom': pl.String,
+    'sharedRate': pl.Boolean,
+    'termAsWritten': pl.String,
+    'footnotes': pl.List(pl.String),
 })
+_LEVEL_RANK = {level: rank for rank, level in enumerate(LEVELS)}
 _ROW_ATTRIBUTION_ORDER = {attribution: rank for rank, attribution in enumerate(ATTRIBUTIONS)}
 
 
@@ -447,6 +459,25 @@ def _dose_key() -> pl.Expr:
     )
 
 
+def _with_entry_columns(kept: pl.DataFrame) -> pl.DataFrame:
+    """``kept`` with ``treatmentDescription`` the ``scopedTreatment``, and the columns an entry takes.
+
+    A column the contexts lack (a frame not labelled by :py:func:`.labels.label_contexts`) is empty.
+    """
+    empty = {
+        'treatmentFrom': pl.lit(None, dtype=pl.String),
+        'sharedRate': pl.lit(value=False),
+        'termAsWritten': pl.lit(None, dtype=pl.String),
+        'rowFootnotes': pl.lit(
+            [], dtype=pl.List(pl.Struct({'marker': pl.String, 'text': pl.String, 'page': pl.Int64}))
+        ),
+    }
+    framed = kept.with_columns(**{c: e for c, e in empty.items() if c not in kept.columns})
+    if 'scopedTreatment' in kept.columns:
+        framed = framed.with_columns(treatmentDescription='scopedTreatment')
+    return framed
+
+
 def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     """One list of rate entries per product and event: one per population, study, regimen, severity, attribution, dose.
 
@@ -467,6 +498,11 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     percentage the entry is dropped. A context whose scope comes from a folded ``severe`` or ``serious`` prefix (see
     :py:func:`.variants.variant_keys`) states its word for the scoped event itself, so that word is its band when it
     has no percentage (Truxima "serious viral infection", rare, folded into "viral infections").
+
+    An entry's ``treatmentDescription`` is its contexts' ``scopedTreatment`` (the text that set the regimen, see
+    :py:func:`.labels.label_contexts`). Its contexts give it the nearest ``treatmentFrom`` in
+    :py:data:`.scopes.LEVELS` order, ``sharedRate`` when any has one, the first ``termAsWritten`` and ``footnotes``,
+    the sorted texts of their row footnotes.
     """
     scope = ['severityScope', 'attribution', 'isSubset', 'outvoted', 'doseKey']
     keys = ['emaProductNumber', 'eventKey', 'populationKey', 'study', 'regimenKey', *scope, 'rateKey']
@@ -474,9 +510,11 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
     value = ['emaProductNumber', 'eventKey', *scope, 'frequencyCategory', 'frequencyPercent']
     same_population = [*value, 'populationKey', 'study']
     contexts = (
-        kept
+        _with_entry_columns(kept)
         .filter(~pl.col('isComparator'))
         .with_columns(
+            levelRank=pl.col('treatmentFrom').replace_strict(_LEVEL_RANK, default=None, return_dtype=pl.Int64),
+            footnotes=pl.col('rowFootnotes').list.eval(pl.element().struct.field('text')),
             regimenKey=_regimen_key(),
             doseKey=_dose_key(),
             derivedRank=_percent_rank(pl.col('belowPercent')),
@@ -513,6 +551,10 @@ def _population_entries(kept: pl.DataFrame) -> pl.DataFrame:
             pl.col('frequencyPrefix').filter(pl.col('frequencyPercent') == pl.col('frequencyPercent').max()).first(),
             pl.col('agreement').max(),
             pl.col('derivedRank').min(),
+            pl.col('treatmentFrom').sort_by('levelRank', nulls_last=True).first(),
+            pl.col('sharedRate').any(),
+            pl.col('termAsWritten').drop_nulls().first(),
+            pl.col('footnotes').list.explode(keep_nulls=False, empty_as_null=False).unique().sort(),
         )
         .join(
             _weighted_rank(contexts.filter('ownWord'), keys, 'statedRank'),
@@ -741,10 +783,11 @@ def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
     """Per product and event, the band of another regimen: its most agreed banded context's, ties to the higher band.
 
     ``combination`` contexts come before ``pooled`` ones. A stated word ranks before the band its percentage derives;
-    ``not known`` only when no other band is stated. The regimen is named by :py:func:`regimen_scope`, a ``pooled``
-    one without partners ``pooled``.
+    ``not known`` only when no other band is stated. The regimen is named by :py:func:`regimen_scope` of the text that
+    set it (``scopedTreatment``, else ``treatmentDescription``), a ``pooled`` one without partners ``pooled``.
     """
     rank = pl.coalesce('rank', _percent_rank(pl.col('belowPercent')))
+    scoped = pl.col('scopedTreatment' if 'scopedTreatment' in kept.columns else 'treatmentDescription')
     return (
         kept
         .filter(pl.col('fallback'))
@@ -755,8 +798,8 @@ def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
             .when((pl.col('regimenType') == 'pooled') & (pl.col('regimenPartners').list.len() == 0))
             .then(pl.lit('pooled'))
             .otherwise(
-                pl.struct('regimenPartners', 'treatmentDescription').map_elements(
-                    lambda r: regimen_scope(r['regimenPartners'], r['treatmentDescription']),
+                pl.struct('regimenPartners', scoped.alias('treatment')).map_elements(
+                    lambda r: regimen_scope(r['regimenPartners'], r['treatment']),
                     return_dtype=pl.String,
                     skip_nulls=False,
                 )

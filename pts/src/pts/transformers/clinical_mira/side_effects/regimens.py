@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from pts.transformers.clinical_mira.side_effects.extract import run_records
 from pts.transformers.clinical_mira.side_effects.schemas import MainRegimen, RegimenType, load_prompt
-from pts.transformers.clinical_mira.side_effects.terms import abbreviates
+from pts.transformers.clinical_mira.side_effects.terms import abbreviates, severity_scope
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
 from pts.transformers.clinical_mira.staged_outputs import schema_digest
 
@@ -116,6 +116,68 @@ PARTNER_CLASSES: dict[str, frozenset[str]] = {
     'aromatase inhibitors': _AROMATASE_INHIBITORS,
 }
 """Class words the labels write for a partner (Ibrance "endocrine therapy"), to their member drugs."""
+
+
+NOT_A_REGIMEN = re.compile(
+    r'\b(?:very common|common|uncommon|very rare|rare|not known|frequency|frequencies|categor(?:y|ies)'
+    r'|system organ class(?:es)?|soc|meddra|adverse (?:drug )?reactions?|table\s*[a-z]?\d+[a-z]?|n\s*=\s*[\d.,\s]+'
+    r'|of|and|or|in|the|by)\b|[\W\d_]',
+    re.IGNORECASE,
+)
+"""What a table's structure writes where a treatment could stand: bands, headings, counts, numbers, punctuation."""
+
+
+def regimen_candidate(text: str | None) -> bool:
+    """True for a text that may state a treatment.
+
+    False for a frequency band or heading, a severity (see :py:func:`.terms.severity_scope`: ``Grade 3-4``,
+    ``All grades``), a count (``N=909``), numbers or percentages, "System organ class", "Adverse reactions" or
+    "MedDRA", and for text made only of those.
+    """
+    if text is None or severity_scope(text) != 'other':
+        return False
+    return NOT_A_REGIMEN.sub(' ', text).strip() != ''
+
+
+ALONE_REACH = (6, 3)
+"""How many words before and after ``alone``, ``monotherapy`` or ``single-agent`` the substance given alone may be."""
+
+
+def _named(words: list[str], substance: str) -> bool:
+    """True when ``words`` name the substance, or hold an abbreviation of it in capitals."""
+    name = substance.lower().split()
+    lower = [w.lower() for w in words]
+    spelled = any(lower[i : i + len(name)] == name for i in range(len(lower)))
+    return spelled or any(w.isupper() and abbreviates(w, substance) for w in words)
+
+
+def component_alone(text: str, substances: list[str]) -> bool:
+    """True when the text gives some but not all of a product's substances alone.
+
+    The product has more than one substance. A substance is given alone when it is named, or abbreviated in capitals
+    (see :py:func:`.terms.abbreviates`: Kaftrio "IVA"), within :py:data:`ALONE_REACH` words of ``alone``,
+    ``monotherapy`` or ``single-agent``: Akynzeo "palonosetron alone", Orkambi "ivacaftor monotherapy", Kyinsu
+    "monotherapy with subcutaneous semaglutide". The text must not name all the substances: Kaftrio's "IVA/TEZ/ELX in
+    combination with IVA, … and IVA monotherapy" lists every regimen of the table.
+    """
+    if len(substances) < 2:
+        return False
+    words = re.findall(r'[^\W_]+', text)
+    before, after = ALONE_REACH
+    lower = [w.lower() for w in words]
+    alone = [
+        i
+        for i, word in enumerate(lower)
+        if word == 'alone' or word.startswith('monotherap') or (word == 'agent' and lower[i - 1 : i] == ['single'])
+    ]
+    given = {
+        s
+        for s in substances
+        for i in alone
+        if _named(words[max(0, i - before) : i], s) or _named(words[i + 1 : i + 1 + after], s)
+    }
+    named = {s for s in substances if _named(words, s)}
+    return bool(given) and len(named | given) < len(substances)
 
 
 def canonical_partner(name: str) -> str:
@@ -386,8 +448,38 @@ def read_main_regimens(
     )
 
 
+LEVEL_TEXTS = ('treatmentDescription', 'footnoteText', 'columnText', 'captionText', 'headingText', 'sectionText')
+"""The context columns holding the text each level states, nearest first (``row`` is ``treatmentDescription``)."""
+DEFAULT_TEXTS = ('mainRegimenText', 'indicationText')
+"""The label defaults' texts (see :py:func:`.scopes.label_defaults`)."""
+TEXTS_SCHEMA = pl.Schema({'emaProductNumber': pl.String, 'text': pl.String})
+
+
+def regimen_texts(contexts: pl.DataFrame, defaults: pl.DataFrame | None = None) -> pl.DataFrame:
+    """The distinct ``(emaProductNumber, text)`` pairs of every level's text that pass :py:func:`regimen_candidate`.
+
+    The levels are :py:data:`LEVEL_TEXTS` and every text of ``rowFootnotes`` on ``contexts``, and the
+    :py:data:`DEFAULT_TEXTS` of ``defaults``; a column either lacks is skipped. Pairs keep their first order: level by
+    level, then row by row.
+    """
+    columns = [contexts.select('emaProductNumber', pl.col(c).alias('text')) for c in LEVEL_TEXTS if c in contexts]
+    if 'rowFootnotes' in contexts.columns:
+        notes = contexts.select('emaProductNumber', pl.col('rowFootnotes').list.eval(pl.element().struct.field('text')))
+        columns.insert(min(1, len(columns)), notes.explode('rowFootnotes').rename({'rowFootnotes': 'text'}))
+    if defaults is not None:
+        columns += [
+            defaults.select('emaProductNumber', pl.col(c).alias('text')) for c in DEFAULT_TEXTS if c in defaults
+        ]
+    if not columns:
+        return pl.DataFrame(schema=TEXTS_SCHEMA)
+    texts = pl.concat([c.cast(dict(TEXTS_SCHEMA)) for c in columns]).filter(pl.col('text').is_not_null())
+    return texts.filter(
+        pl.col('text').map_elements(regimen_candidate, return_dtype=pl.Boolean, skip_nulls=True)
+    ).unique(maintain_order=True)
+
+
 def type_regimens(
-    contexts: pl.DataFrame,
+    pairs: pl.DataFrame,
     products: pl.DataFrame,
     *,
     store_uri: str,
@@ -395,29 +487,25 @@ def type_regimens(
     config: Config,
     client: Any = None,
 ) -> pl.DataFrame:
-    """Type each ``(product, treatmentDescription)``: by the rules where they decide, else by Claude.
+    """Type each ``(emaProductNumber, text)`` of ``pairs``: by the rules where they decide, else by Claude.
+
+    ``pairs`` come from :py:func:`regimen_texts`. A text is typed as a context's treatment was before, with the same
+    record text, so a stored typing is reused whatever level states the text.
 
     Returns:
-        pl.DataFrame: One row per pair with a treatment, with ``regimenType`` and ``regimenPartners``; null
-        when the rules miss and the request failed, then ``regimenTypeError`` is the error.
+        pl.DataFrame: One row per pair, with ``regimenType`` and ``regimenPartners``; null when the rules miss and the
+        request failed, then ``regimenTypeError`` is the error.
 
     Raises:
         ComputeAborted: If there is something to type, no client is given and the workspace id variable is unset.
     """
-    pairs = (
-        contexts
-        .filter(pl.col('treatmentDescription').is_not_null())
-        .select('emaProductNumber', 'treatmentDescription')
-        .unique(maintain_order=True)
-        .to_dicts()
-    )
+    pairs = pairs.filter(pl.col('text').is_not_null()).select('emaProductNumber', 'text').unique(maintain_order=True)
     inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
     revision = _revision_of('regimen_type', RegimenType)
     decided: dict[tuple[str, str], tuple[str, list[str]]] = {}
     contents: dict[str, list[dict]] = {}
     texts: dict[tuple[str, str], str] = {}
-    for pair in pairs:
-        product, treatment = pair['emaProductNumber'], pair['treatmentDescription']
+    for product, treatment in pairs.iter_rows():
         substances = _substances(inn.get(product))
         if (result := type_regimen(treatment, substances)) is not None:
             decided[product, treatment] = result
@@ -442,8 +530,7 @@ def type_regimens(
         client=client,
     )
     rows = []
-    for pair in pairs:
-        key = (pair['emaProductNumber'], pair['treatmentDescription'])
+    for key in pairs.iter_rows():
         error = None
         if key in decided:
             kind, partners = decided[key]
@@ -457,7 +544,7 @@ def type_regimens(
             error = errors.get(texts[key], 'failed')
         rows.append({
             'emaProductNumber': key[0],
-            'treatmentDescription': key[1],
+            'text': key[1],
             'regimenType': kind,
             'regimenPartners': partners,
             'regimenTypeError': error,
@@ -466,7 +553,7 @@ def type_regimens(
         rows,
         schema={
             'emaProductNumber': pl.String,
-            'treatmentDescription': pl.String,
+            'text': pl.String,
             'regimenType': pl.String,
             'regimenPartners': pl.List(pl.String),
             'regimenTypeError': pl.String,

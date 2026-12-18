@@ -4,9 +4,25 @@ import re
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.regimens import canonical_partners, type_regimen
+from pts.transformers.clinical_mira.side_effects.regimens import (
+    DEFAULT_TEXTS,
+    LEVEL_TEXTS,
+    canonical_partners,
+    component_alone,
+    regimen_candidate,
+    type_regimen,
+)
+from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
+from pts.transformers.clinical_mira.side_effects.structure import (
+    CLINICAL,
+    POSTMARKETING,
+    footnote_says,
+    plain_text,
+    table_key_expr,
+)
 from pts.transformers.clinical_mira.side_effects.terms import (
     event_key,
+    label_key,
     population_key,
     severity_scope,
     study_of,
@@ -36,16 +52,33 @@ NO_REGIMENS = pl.DataFrame(
 NO_TYPES = pl.DataFrame(
     schema={
         'emaProductNumber': pl.String,
-        'treatmentDescription': pl.String,
+        'text': pl.String,
         'regimenType': pl.String,
         'regimenPartners': pl.List(pl.String),
     }
 )
-"""No typing pass: a treatment the rules leave undecided is ``unstated``."""
+"""No typing pass: a text the rules leave undecided states no regimen."""
 
-_REGIMEN = pl.Struct({'regimenType': pl.String, 'regimenPartners': pl.List(pl.String)})
+LEVEL_COLUMNS = dict(zip(LEVELS, (*LEVEL_TEXTS, *DEFAULT_TEXTS), strict=True))
+"""The column holding each level's text, nearest first."""
+STRUCTURAL_LEVELS = ('footnote', 'column', 'caption', 'heading', 'section')
+"""The levels of the label's structure, whose text a row may repeat."""
+_SOURCE_COLUMNS = ('captionSource', 'headingSource', 'sectionSource')
+_ROW_FOOTNOTES = pl.List(pl.Struct({'marker': pl.String, 'text': pl.String, 'page': pl.Int64}))
+_PRECEDENCE = pl.Struct({
+    'regimenType': pl.String,
+    'regimenPartners': pl.List(pl.String),
+    'scopedTreatment': pl.String,
+    'treatmentFrom': pl.String,
+    'source': pl.String,
+    'sourceFrom': pl.String,
+    'footnoteSays': pl.String,
+    'componentAlone': pl.Boolean,
+})
 _COLUMN_TYPES = ('alone', 'combination', 'sequence', 'pooled')
 """Regimen types a table context states as a column of its own."""
+_SHADOWING_LEVELS = ('row', 'column')
+"""Where a shadowing context's treatment comes from: its own cell (D51), not a scope over many."""
 
 
 def active_substances(inn: str | None) -> list[str]:
@@ -99,26 +132,126 @@ def _substances(products: pl.DataFrame) -> dict[str, list[str]]:
     return {number: active_substances(inn) for number, inn in products.select('emaProductNumber', 'inn').iter_rows()}
 
 
-def _regimens(contexts: pl.DataFrame, substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.DataFrame:
-    """``regimenType`` and ``regimenPartners``: the rules first, then the typing pass; undecided is ``unstated``."""
+def _with_levels(contexts: pl.DataFrame, defaults: pl.DataFrame | None) -> pl.DataFrame:
+    """``contexts`` with every level column, null where missing, and the label ``defaults`` joined by product."""
+    texts = [*LEVEL_TEXTS[1:], *_SOURCE_COLUMNS, 'termAsWritten', 'tableNumber']
+    if defaults is not None:
+        contexts = contexts.drop(DEFAULT_TEXTS, strict=False).join(
+            defaults.select('emaProductNumber', *DEFAULT_TEXTS),
+            on='emaProductNumber',
+            how='left',
+            maintain_order='left',
+        )
+    missing = [pl.lit(None, dtype=pl.String).alias(c) for c in (*texts, *DEFAULT_TEXTS) if c not in contexts.columns]
+    if 'rowFootnotes' not in contexts.columns:
+        missing.append(pl.lit([], dtype=_ROW_FOOTNOTES).alias('rowFootnotes'))
+    return contexts.with_columns(missing)
+
+
+def _text_source(text: str | None) -> str | None:
+    """The source a text names, by :py:data:`.structure.POSTMARKETING` and :py:data:`.structure.CLINICAL`.
+
+    None when it names none, or both.
+    """
+    if not text:
+        return None
+    plain = plain_text(text)
+    postmarketing, clinical = POSTMARKETING.search(plain), CLINICAL.search(plain)
+    if postmarketing and clinical:
+        return None
+    return 'postmarketing' if postmarketing else 'clinical_trial' if clinical else None
+
+
+def _repeats(text: str, level_text: str | None, substances: list[str]) -> bool:
+    """True when the row's text repeats what the level states.
+
+    Every word of the row's text, by :py:func:`.terms.treatment_key` or :py:func:`.terms.label_key`, is in the
+    level's text.
+    """
+    if not level_text:
+        return False
+    for key in (lambda t: treatment_key(t, substances), label_key):
+        words = set(key(text).split())
+        if words and words <= set(key(level_text).split()):
+            return True
+    return False
+
+
+def _source(row: dict, footnote_postmarketing: bool) -> tuple[str, str | None]:
+    """``source`` and ``sourceFrom``: the row's stated source, else the nearest level stating one.
+
+    The levels are ``footnote`` (a row footnote saying post-marketing), ``column`` (the header read by the source
+    patterns), ``caption``, ``heading`` and ``section``. A row stating the source a level states is from that level.
+    """
+    levels = {
+        'footnote': 'postmarketing' if footnote_postmarketing else None,
+        'column': _text_source(row['columnText']),
+        'caption': row['captionSource'],
+        'heading': row['headingSource'],
+        'section': row['sectionSource'],
+    }
+    stated = row['source']
+    if stated not in (None, 'unspecified'):
+        return stated, next((level for level, source in levels.items() if source == stated), 'row')
+    return next(((source, level) for level, source in levels.items() if source), ('unspecified', None))
+
+
+def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Expr:
+    """The regimen and source each context takes by :py:data:`.scopes.LEVELS`, and what its footnotes say.
+
+    A level's text states a regimen when it passes :py:func:`.regimens.regimen_candidate` and types, by the rules
+    or else by the typing pass ``typed``, to anything but ``unstated``. The nearest such level wins: ``regimenType``,
+    ``regimenPartners``, ``scopedTreatment`` (its text) and ``treatmentFrom`` (the level). When none does, the
+    context is ``unstated``, ``scopedTreatment`` its own ``treatmentDescription`` and ``treatmentFrom`` null. A row
+    whose text repeats a structural level's (see :py:func:`_repeats`) is from the nearest such level: v8 copies a
+    caption's treatment into the row. ``source`` and ``sourceFrom`` are :py:func:`_source`'s. ``footnoteSays`` is the
+    first of the row footnotes' :py:func:`.structure.footnote_says`; ``componentAlone`` is true when it is
+    ``component_alone`` or :py:func:`.regimens.component_alone` accepts the winning text.
+    """
     passed = {
-        (row['emaProductNumber'], row['treatmentDescription']): (row['regimenType'], row['regimenPartners'])
+        (row['emaProductNumber'], row['text']): (row['regimenType'], row['regimenPartners'] or [])
         for row in typed.iter_rows(named=True)
         if row['regimenType'] is not None
     }
 
-    def typed_regimen(row: dict) -> dict:
-        product, treatment = row['emaProductNumber'], row['treatmentDescription']
-        decided = type_regimen(treatment, substances.get(product, []))
-        kind, partners = decided or passed.get((product, treatment), ('unstated', []))
-        return {'regimenType': kind, 'regimenPartners': sorted(partners or [])}
+    def regimen(product: str, text: str | None, own: list[str]) -> tuple[str, list[str]] | None:
+        if not regimen_candidate(text):
+            return None
+        decided = type_regimen(text, own) or passed.get((product, text))
+        return None if decided is None or decided[0] == 'unstated' else decided
 
-    return contexts.with_columns(
-        pl
-        .struct('emaProductNumber', 'treatmentDescription')
-        .map_elements(typed_regimen, return_dtype=_REGIMEN, skip_nulls=False)
-        .alias('regimen')
-    ).unnest('regimen')
+    def walk(row: dict) -> dict:
+        product = row['emaProductNumber']
+        own = substances.get(product, [])
+        texts = {level: row[column] for level, column in LEVEL_COLUMNS.items()}
+        found = next(
+            ((level, decided) for level in LEVELS if (decided := regimen(product, texts[level], own)) is not None),
+            None,
+        )
+        if found is None:
+            kind, partners, level, text = 'unstated', [], None, row['treatmentDescription']
+        else:
+            (level, (kind, partners)), text = found, texts[found[0]]
+            if level == 'row':
+                level = next((s for s in STRUCTURAL_LEVELS if _repeats(text, texts[s], own)), 'row')
+        says = [
+            footnote_says(note['text'], own, passed.get((product, note['text']))) for note in row['rowFootnotes'] or []
+        ]
+        first = next((said for said in says if said), None)
+        source, source_from = _source(row, 'postmarketing' in says)
+        return {
+            'regimenType': kind,
+            'regimenPartners': sorted(partners or []),
+            'scopedTreatment': text,
+            'treatmentFrom': level,
+            'source': source,
+            'sourceFrom': source_from,
+            'footnoteSays': first,
+            'componentAlone': first == 'component_alone' or (found is not None and component_alone(text, own)),
+        }
+
+    columns = ['emaProductNumber', 'source', 'rowFootnotes', *LEVEL_COLUMNS.values(), *_SOURCE_COLUMNS]
+    return pl.struct(columns).map_elements(walk, return_dtype=_PRECEDENCE, skip_nulls=False).alias('precedence')
 
 
 def _canonical_partners(substances: dict[str, list[str]]) -> pl.Expr:
@@ -137,32 +270,80 @@ def _canonical_partners(substances: dict[str, list[str]]) -> pl.Expr:
 
 
 def _treatment_key(substances: dict[str, list[str]]) -> pl.Expr:
-    """``treatmentDescription``'s :py:func:`treatment_key` against the product's own substances."""
+    """``scopedTreatment``'s :py:func:`treatment_key` against the product's own substances."""
 
     def key(row: dict) -> str:
-        return treatment_key(row['treatmentDescription'], substances.get(row['emaProductNumber'], []))
+        return treatment_key(row['scopedTreatment'], substances.get(row['emaProductNumber'], []))
 
-    return pl.struct('emaProductNumber', 'treatmentDescription').map_elements(
-        key, return_dtype=pl.String, skip_nulls=False
-    )
+    return pl.struct('emaProductNumber', 'scopedTreatment').map_elements(key, return_dtype=pl.String, skip_nulls=False)
+
+
+def _table_key() -> pl.Expr:
+    """The context's table key.
+
+    :py:func:`.structure.table_key` of ``tableNumber``, else the "Table N" ``tableLocation`` starts with (a record
+    before v8).
+    """
+    located = pl.lit('table') + pl.col('tableLocation').str.to_lowercase().str.extract(r'^\s*table\s*(\d+[a-z]?)', 1)
+    return pl.coalesce(table_key_expr(pl.col('tableNumber')), located)
+
+
+def _shared_rate() -> pl.Expr:
+    """True when the context's rate is shared with another event: two or more events of one table row.
+
+    ``termAsWritten`` is set, its :py:func:`.terms.event_key` differs from the event's, it joins parts (``_COMPOUND``:
+    "nausea/vomiting") and two or more events on the page were split from it (D44). A condition moved out of the term
+    leaves one event, so no shared rate.
+    """
+    written = pl.col('termAsWritten')
+    stated = pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+    events = stated.n_unique().over('emaProductNumber', 'smpcId', 'page', written)
+    return (
+        written.is_not_null()
+        & (written.map_elements(event_key, return_dtype=pl.String, skip_nulls=True) != stated)
+        & written.str.contains(f'(?i){_COMPOUND.pattern}')
+        & (events >= 2)
+    ).fill_null(value=False)
 
 
 def _shadowed() -> pl.Expr:
     """True for an ``unstated`` context whose product, SmPC, page and row key also hold a regimen-typed table context.
 
     The table context states a column of its own (:py:data:`_COLUMN_TYPES`), so the ``unstated`` one is most likely the
-    same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows. It must
-    state a rate for a side effect: a negated or placebo-only typed context, or one without a band or percentage,
-    shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool"). It must be at
-    least as agreed as the ``unstated`` one: one run typing a cell the other two read unstated shadows nothing
-    (Thiotepa Riemser's conditioning combination, 0.33 against 0.67).
+    same cell read without its column's treatment: Keytruda's repeated SmPC, Kalydeco's footnote-marked rows. Its
+    regimen must come from its own row or column (``treatmentFrom``, D51): a caption, heading, section or default
+    types many cells at once, so a context it types shadows nothing. When both have a table key (see
+    :py:func:`_table_key`) they must share it: Ibrance's Table 5 does not shadow Table 4's grade cells on the same
+    page. It must state a rate for a side effect: a negated or placebo-only typed context, or one without a band or
+    percentage, shadows nothing (Libtayo's footnote "pancreatitis ... was not observed in the monotherapy pool"). It
+    must be at least as agreed as the ``unstated`` one: one run typing a cell the other two read unstated shadows
+    nothing (Thiotepa Riemser's conditioning combination, 0.33 against 0.67). An ``unstated`` context with a null
+    agreement is never shadowed: the comparison is null and filled false.
     """
     rated = pl.col('frequencyWord').is_not_null() | pl.col('frequencyPercent').is_not_null()
     side_effect = pl.col('assertion').is_not_null() & ~pl.col('assertion').is_in(NOT_SIDE_EFFECTS)
-    column = pl.col('tableLocation').is_not_null() & pl.col('regimenType').is_in(_COLUMN_TYPES) & rated & side_effect
+    column = (
+        pl.col('tableLocation').is_not_null()
+        & pl.col('regimenType').is_in(_COLUMN_TYPES)
+        & pl.col('treatmentFrom').is_in(_SHADOWING_LEVELS)
+        & rated
+        & side_effect
+    )
+    table = _table_key()
     page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')
-    best_column = pl.col('agreement').filter(column).max().over(page)
-    return ((pl.col('regimenType') == 'unstated') & (best_column >= pl.col('agreement'))).fill_null(value=False)
+    agreement = pl.col('agreement')
+    best = (
+        pl
+        .when(table.is_null())
+        .then(agreement.filter(column).max().over(page))
+        .otherwise(
+            pl.max_horizontal(
+                agreement.filter(column).max().over(*page, table),
+                agreement.filter(column & table.is_null()).max().over(page),
+            )
+        )
+    )
+    return ((pl.col('regimenType') == 'unstated') & (best >= agreement)).fill_null(value=False)
 
 
 def _main_is_own(substances: dict[str, list[str]]) -> pl.Expr:
@@ -227,20 +408,35 @@ def _names_a_component(substances: dict[str, list[str]]) -> pl.Expr:
 
 
 def _attribution(substances: dict[str, list[str]]) -> pl.Expr:
-    """Whose side effect the context states, from its assertion and regimen; null when it states none.
+    """Whose side effect the context states, from its assertion, footnotes and regimen; null when it states none.
 
-    ``other_product`` naming one of the product's own substances without the others is ``component`` (Kyinsu
-    semaglutide); an observed context of a combination that is not the main regimen is ``combination``.
+    In order:
+    1. ``class_effect`` is ``class``;
+    2. a row footnote saying the row was seen with the product but not its components (``footnoteSays``
+       ``not_components``, Ultibro) is ``product``, whatever the regimen;
+    3. one of the product's substances alone (``componentAlone``: a footnote, or the winning text, Akynzeo
+       "palonosetron alone") is ``component``;
+    4. ``other_product`` naming one of the product's own substances without the others is ``component`` (Kyinsu
+       semaglutide);
+    5. a row footnote typing to a combination (``combination_only``, Kalydeco's dagger) is ``combination`` unless the
+       context is the main regimen, and so is an observed context of a combination that is not the main regimen.
     """
     assertion = pl.col('assertion')
+    says = pl.col('footnoteSays')
     return (
         pl
         .when(assertion.is_in(NOT_SIDE_EFFECTS) | assertion.is_null())
         .then(pl.lit(None, dtype=pl.String))
         .when(assertion == 'class_effect')
         .then(pl.lit('class'))
+        .when(says == 'not_components')
+        .then(pl.lit('product'))
+        .when(pl.col('componentAlone'))
+        .then(pl.lit('component'))
         .when(assertion == 'other_product')
         .then(pl.when(_names_a_component(substances)).then(pl.lit('component')).otherwise(pl.lit('other_product')))
+        .when((says == 'combination_only') & ~pl.col('isMainRegimen'))
+        .then(pl.lit('combination'))
         .when(
             pl.col('regimenType').is_in(['combination', 'sequence'])
             & ~pl.col('isMainRegimen')
@@ -399,23 +595,36 @@ def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
 
 
 def label_contexts(
-    contexts: pl.DataFrame, products: pl.DataFrame, regimens: pl.DataFrame, typed: pl.DataFrame
+    contexts: pl.DataFrame,
+    products: pl.DataFrame,
+    regimens: pl.DataFrame,
+    typed: pl.DataFrame,
+    defaults: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """The contexts with the columns the summary votes on.
 
+    Each context takes its treatment and source by precedence (see :py:func:`_precedence`): the nearest of
+    :py:data:`.scopes.LEVELS` that states one wins, so a label default (``main_regimen``, ``indication``) fills only
+    what nothing in 4.8 states.
+
     Args:
-        contexts: The grounded contexts.
+        contexts: The grounded contexts, with the level columns of :py:func:`.scopes.carry_scopes` and
+            ``rowFootnotes`` when there are; a missing one states nothing.
         products: ``emaProductNumber`` and ``inn``, whose :py:func:`active_substances` type the regimens.
         regimens: The main-regimen reads, one row per product (``hasDrugAloneData``, ``studiedWithPartners``).
-        typed: The typing pass, one row per product and ``treatmentDescription`` (``regimenType``,
-            ``regimenPartners``), for the treatments the rules leave undecided.
+        typed: The typing pass (:py:func:`.regimens.type_regimens`), one row per product and ``text``
+            (``regimenType``, ``regimenPartners``), for the texts the rules leave undecided.
+        defaults: The label defaults (:py:func:`.scopes.label_defaults`), ``mainRegimenText`` and ``indicationText``
+            per product; none by default.
 
     Returns:
-        pl.DataFrame: ``contexts`` plus ``regimenType``, ``regimenPartners`` (canonical, see
-        :py:func:`canonical_partners`), ``isMainRegimen``, ``severityScope``, ``isSubset``, ``isComparator``,
-        ``attribution``, ``populationKey`` (see :py:func:`population_key`), ``treatmentKey`` (see
-        :py:func:`treatment_key`: without the product's own leading substances), ``study`` (the study the quote names,
-        see :py:func:`study_of`), ``eventKey`` (the merge key of the canonical term, filled over every assertion, see
+        pl.DataFrame: ``contexts`` with the level columns plus ``regimenType``, ``regimenPartners`` (canonical, see
+        :py:func:`canonical_partners`), ``scopedTreatment`` (the winning text), ``treatmentFrom``, ``source`` and
+        ``sourceFrom`` (by precedence), ``footnoteSays``, ``isMainRegimen``, ``severityScope``, ``isSubset``,
+        ``isComparator``, ``attribution``, ``populationKey`` (see :py:func:`population_key`), ``treatmentKey`` (see
+        :py:func:`treatment_key` of ``scopedTreatment``: without the product's own leading substances), ``study``
+        (the study the quote names, see :py:func:`study_of`), ``sharedRate`` (see :py:func:`_shared_rate`),
+        ``eventKey`` (the merge key of the canonical term, filled over every assertion, see
         :py:func:`filled_canonical`), ``variantKey`` (the row key it folds into within its final attribution, see
         :py:func:`variant_keys`, whose ``severe`` or ``serious`` prefix may scope ``severityScope``) and ``isShadowed``
         (see :py:func:`_shadowed`: such a context keeps its attribution but stays out of the summary); compound table
@@ -423,8 +632,13 @@ def label_contexts(
     """
     substances = _substances(products)
     reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
+    levelled = _with_levels(_compound_roles(contexts), defaults)
     labelled = (
-        _regimens(_compound_roles(contexts), substances, typed)
+        levelled
+        .with_columns(_precedence(substances, typed))
+        .drop('source')
+        .unnest('precedence')
+        .select(*levelled.columns, *[c for c in _PRECEDENCE.to_schema() if c not in levelled.columns])
         .join(reads, on='emaProductNumber', how='left', maintain_order='left')
         .with_columns(
             regimenPartners=_canonical_partners(substances),
@@ -432,7 +646,7 @@ def label_contexts(
             mainIsOwn=_main_is_own(substances),
         )
         .with_columns(
-            isMainRegimen=_main_regimen(),
+            isMainRegimen=_main_regimen() & ~pl.col('componentAlone'),
             severityScope=pl.col('severity').map_elements(severity_scope, return_dtype=pl.String, skip_nulls=False),
             isSubset=subset(),
             isComparator=comparator() | (pl.col('regimenType') == 'comparator'),
@@ -441,8 +655,10 @@ def label_contexts(
             ),
             treatmentKey=_treatment_key(substances),
             study=pl.col('evidenceQuote').map_elements(study_of, return_dtype=pl.String, skip_nulls=True),
+            sharedRate=_shared_rate(),
         )
         .drop('hasDrugAloneData', 'studiedWithPartners', 'mainIsOwn')
         .with_columns(attribution=_attribution(substances))
+        .drop('componentAlone', *DEFAULT_TEXTS)
     )
     return variant_keys(_parent_attribution(labelled)).with_columns(isShadowed=_shadowed())

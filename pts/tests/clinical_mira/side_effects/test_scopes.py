@@ -346,6 +346,33 @@ def test_statement_naming_both_sources_has_no_source():
     assert carried['Arthralgia']['sectionSource'] == 'clinical_trial'
 
 
+def test_both_sources_found_across_a_line_break():
+    """A statement copied with the PDF's line break inside "clinical studies" still names both sources."""
+    units = [_unit(SPRYCEL, 13, SPRYCEL_P13)]
+    broken = SPRYCEL_INTRO.replace('clinical studies', 'clinical \nstudies')
+    scopes = _scopes(units, {units[0].unit_key: [_statement(broken, None, 'Table 5', 'postmarketing')]})
+    assert scopes['source'].to_list() == [None]
+    carried = _carried([_context(SPRYCEL, 15, 'Skin rash', 'Very common skin rash', 'Table 5', broken)], units, scopes)
+    assert carried['Skin rash']['captionSource'] is None
+
+
+def test_own_caption_naming_both_sources_ignores_a_statement_s_source():
+    """C3: an own caption naming both sources states none; a caption statement's source does not fill it."""
+    units = [_unit(SPRYCEL, 13, SPRYCEL_P13)]
+    table_5 = _statement('Table 5: Tabulated summary of adverse reactions', None, 'Table 5', 'postmarketing')
+    scopes = _scopes(units, {units[0].unit_key: [table_5]})
+    carried = _carried(
+        [
+            _context(SPRYCEL, 15, 'Skin rash', 'Very common skin rash', 'Table 5', SPRYCEL_INTRO),
+            _context(SPRYCEL, 15, 'Alopecia', 'Common alopecia', 'Table 5'),
+        ],
+        units,
+        scopes,
+    )
+    assert carried['Skin rash']['captionSource'] is None
+    assert carried['Alopecia']['captionSource'] == 'postmarketing'
+
+
 def test_treatment_and_source_carry_apart():
     """A later statement stating only a treatment keeps the earlier source, and one stating only a source keeps the
     earlier treatment."""

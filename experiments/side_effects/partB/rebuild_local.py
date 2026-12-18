@@ -48,15 +48,20 @@ MAX_PRODUCTS = 20
 """The most products ``--products`` reads."""
 PART_B_LABELLED = ['eventKey', 'study', 'variantKey', 'isShadowed']
 """Labels a Part B snapshot's contexts also store; dropped so a stored ``variantKey`` never stands in for a new one."""
+PART_C_LABELLED = ['scopedTreatment', 'treatmentFrom', 'sourceFrom', 'footnoteSays', 'sharedRate']
+"""Labels a Part C snapshot's contexts also store (the precedence's); dropped so the precedence runs again."""
 
 
 def stored_typing(stored: pl.DataFrame) -> pl.DataFrame:
-    """The typing pass of the stored run: the first stored ``regimenType`` and ``regimenPartners`` per treatment."""
+    """The typing pass of the stored run, as ``type_regimens`` gives it (one row per product and ``text``).
+
+    The first stored ``regimenType`` and ``regimenPartners`` per treatment.
+    """
     return (
         stored
         .filter(pl.col('treatmentDescription').is_not_null())
-        .select('emaProductNumber', 'treatmentDescription', 'regimenType', 'regimenPartners')
-        .unique(['emaProductNumber', 'treatmentDescription'], keep='first', maintain_order=True)
+        .select('emaProductNumber', pl.col('treatmentDescription').alias('text'), 'regimenType', 'regimenPartners')
+        .unique(['emaProductNumber', 'text'], keep='first', maintain_order=True)
         .with_columns(regimenTypeError=pl.lit(None, dtype=pl.String))
     )
 
@@ -66,7 +71,7 @@ def relabel(
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The contexts labelled by the code on the path, stored labels dropped, and their summary."""
     labelled = label_contexts(
-        contexts.drop(*LABELLED, *PART_B_LABELLED, strict=False),
+        contexts.drop(*LABELLED, *PART_B_LABELLED, *PART_C_LABELLED, strict=False),
         products.select('emaProductNumber', 'inn'),
         reads,
         typed,

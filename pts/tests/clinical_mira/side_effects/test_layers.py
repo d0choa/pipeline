@@ -1755,3 +1755,132 @@ def test_structure_tie_takes_the_sorted_first():
     r = contexts.row(0, named=True)
     assert r['tableNumber'] == 'Table 3'
     assert r['rowMarks'] == ['1', 'a']
+
+
+# Rybelsus Table 1 across the page break, in pdfium's text (U+FFFE marks the PDF's soft hyphen)
+RYBELSUS_P8 = (
+    'Table 1 Frequency of adverse reactions of oral semaglutide \r\nMedDRA \r\nsystem organ \r\nclass\r\n'
+    'Gastrointesti\r\nnal disorders \r\nNausea\r\nDiarrhoea \r\nVomiting\r\nAbdominal \r\npain \r\nAbdominal \r\n'
+    'distension \r\nConstipation \r\nDyspepsia \r\nGastritis\r\nGastro\ufffeoesophageal \r\nEructation\r\nDelayed \r\n'
+    'gastric \r\nemptying \r\nAcute \r\npancreatiti\r\ns \r\nIntestinal \r\nobstructio\r\nnd,f '
+)
+RYBELSUS_P9 = (
+    '9 \r\nMedDRA \r\nsystem organ \r\nclass\r\nVery \r\ncommon \r\nCommon Uncommon Rare Very \r\nRare\r\nNot \r\n'
+    'known\r\nreflux \r\ndisease\r\nFlatulence\r\nHepatobiliar\r\ny disorders \r\nCholelithiasis\r\nGeneral \r\n'
+    'disorders \r\nand \r\nadministrati\r\non site \r\nconditions \r\nFatigue \r\nInvestigation\r\ns \r\nIncreased \r\n'
+    'lipase\r\nIncreased \r\namylase\r\nWeight \r\ndecreased\r\n'
+)
+# Kyinsu Table 1 across the page break
+KYINSU_P10 = (
+    'Table 1 Adverse reactions\r\nMedDRA \r\nsystem organ \r\nclass\r\nEye disorders Diabetic \r\nretinopathy \r\n'
+    'complications2\r\nNon\ufffearteritic \r\nanterior \r\nischaemic '
+)
+KYINSU_P11 = (
+    '11\r\nMedDRA \r\nsystem organ \r\nclass\r\nVery \r\ncommon \r\nCommon Uncommon Rare Very \r\nRare\r\nNot known\r\n'
+    'optic \r\nneuropath\r\ny \r\n(NAION)\r\nCardiac \r\ndisorders\r\nHeart rate \r\nincreased3\r\n'
+)
+
+
+def _cut(pages: tuple[str, str], first: list[dict], second: list[dict]):
+    units = [unit(page=8, text=pages[0]), unit(page=9, text=pages[1])]
+    rows = [row(u.unit_key, r, events) for r in (1, 2, 3) for u, events in zip(units, (first, second), strict=True)]
+    return layers(rows, units)
+
+
+def _cell(name: str, word: str | None = None, table: str = 'Table 1') -> dict:
+    return event(name, name, word, table_number=table)
+
+
+def test_rybelsus_gastro_oesophageal_joined():
+    contexts, dropped = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastritis', 'common'), _cell('Gastro-oesophageal', 'common')],
+        [_cell('reflux disease'), _cell('Flatulence', 'common')],
+    )
+    assert dropped.height == 0
+    rows = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert set(rows) == {'Gastritis', 'Gastro-oesophageal reflux disease', 'Flatulence'}
+    joined = rows['Gastro-oesophageal reflux disease']
+    assert (joined['page'], joined['frequencyWord'], joined['agreement'], joined['cutCellJoined']) == (
+        8,
+        'common',
+        1.0,
+        True,
+    )
+    assert rows['Gastritis']['cutCellJoined'] is False
+
+
+def test_cut_cell_takes_the_continuation_s_rate_when_both_have_one():
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'very common')],
+        [_cell('reflux disease', 'common')],
+    )
+    assert contexts.select('adverseEvent', 'page', 'frequencyWord').rows() == [
+        ('Gastro-oesophageal reflux disease', 8, 'common')
+    ]
+
+
+def test_kyinsu_naion_joined():
+    contexts, dropped = _cut(
+        (KYINSU_P10, KYINSU_P11),
+        [_cell('Diabetic retinopathy complications', 'common'), _cell('Non-arteritic anterior ischaemic')],
+        [_cell('optic neuropathy'), _cell('Heart rate increased', 'common')],
+    )
+    assert dropped.height == 0
+    assert set(contexts['adverseEvent']) == {
+        'Diabetic retinopathy complications',
+        'Non-arteritic anterior ischaemic optic neuropathy',
+        'Heart rate increased',
+    }
+
+
+def test_no_join_across_different_tables():
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'common')],
+        [_cell('reflux disease', table='Table 2')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'reflux disease'}
+    assert not contexts['cutCellJoined'].any()
+
+
+def test_no_join_without_a_table_number():
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [event('Gastro-oesophageal', 'Gastro-oesophageal', 'common')],
+        [event('reflux disease', 'reflux disease')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'reflux disease'}
+
+
+def test_no_join_when_joined_term_not_on_pages():
+    # Weight decreased is the first event of the table on the next page, but its words are past that page's head
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'common')],
+        [_cell('Weight decreased', 'common')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'Weight decreased'}
+
+
+def test_no_join_when_the_fragment_is_not_the_last_event():
+    # the run's last event of the table on the page is Nausea, which grounds and is far from the page's end
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'common'), _cell('Nausea', 'very common')],
+        [_cell('reflux disease')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'Nausea', 'reflux disease'}
+
+
+def test_no_join_when_the_next_page_starts_a_row():
+    # Kalydeco: Hypoglycaemia ends page 13 and Nausea is a row of its own on page 14 (a capital), not a cell's tail
+    p13 = 'Table 4: Adverse reactions\nMetabolism and nutrition disorders\nHypoglycaemia† common\n'
+    p14 = 'System organ class Adverse reactions Frequency\nGastrointestinal disorders\nNausea* common\n'
+    contexts, _ = _cut(
+        (p13, p14),
+        [event('Hypoglycaemia', 'Hypoglycaemia† common', 'common', table_number='Table 4')],
+        [event('Nausea', 'Nausea* common', 'common', table_number='Table 4')],
+    )
+    assert set(contexts['adverseEvent']) == {'Hypoglycaemia', 'Nausea'}

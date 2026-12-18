@@ -6,6 +6,7 @@ import pytest
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, units_frame
 from pts.transformers.clinical_mira.side_effects.structure import (
     FOOTNOTE_REACH,
+    footnote_says,
     footnotes_frame,
     marker_key,
     resolve_footnotes,
@@ -109,6 +110,10 @@ def resolved(frame: pl.DataFrame) -> dict[str, tuple[list[tuple[str, str, int]],
         ('table 2', 'table2'),
         ('Table 3 (continued)', 'table3'),
         ('Table 2a', 'table2a'),
+        # two tables named: the first is the context's
+        ('Tables 4 and 5', 'table4'),
+        ('Table A1', 'tablea1'),
+        ('A1', None),
         ('Tabulated list of adverse reactions', None),
         ('Adverse reactions in ≥ 5% of patients', None),
         ('5', 'table5'),
@@ -126,6 +131,9 @@ def test_table_key_expr_agrees_with_table_key():
         'Table 2',
         'TABLE 2.',
         'Table 3 (continued)',
+        'Tables 4 and 5',
+        'Table A1',
+        'A1',
         '5',
         'Adverse reactions in ≥ 5% of patients',
         'in 5% of',
@@ -376,3 +384,33 @@ def test_footnotes_frame_of_v7_records_is_empty():
     v7 = json.dumps({'adverse_events': []})
     notes = footnotes_frame(_extractions([('kalydeco-14', 1, v7)]), units_frame([_unit(14, KALYDECO_P14)]), runs=3)
     assert notes.height == 0 and notes.schema == pl.Schema(FOOTNOTES)
+
+
+# the footnotes of the labels' tables
+ULTIBRO_2_BROKEN = ULTIBRO_2.replace('of clinical', 'of \nclinical')
+ULTIBRO_SUBSTANCES = ['indacaterol', 'glycopyrronium']
+ORKAMBI_STAR = 'Adverse reactions and frequencies observed in patients in clinical studies with ivacaftor monotherapy.'
+KAFTRIO_DAGGER = (
+    'Liver injury (ALT and AST and total bilirubin increase) reported from post-marketing data with \n'
+    'IVA/TEZ/ELX in combination with IVA. Frequency cannot be estimated from the available data.'
+)
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'regimen', 'says'),
+    [
+        (ULTIBRO_1, ULTIBRO_SUBSTANCES, None, 'not_components'),
+        # as the PDF text breaks it over lines
+        (ULTIBRO_2_BROKEN, ULTIBRO_SUBSTANCES, None, 'postmarketing'),
+        # post-marketing before the combination it names
+        (KAFTRIO_DAGGER, ['ivacaftor', 'tezacaftor', 'elexacaftor'], None, 'postmarketing'),
+        (ORKAMBI_STAR, ['lumacaftor', 'ivacaftor'], None, 'component_alone'),
+        # the rules leave Kalydeco's dagger undecided; the typing pass types it a combination
+        (KALYDECO_DAGGER, ['ivacaftor'], None, None),
+        (KALYDECO_DAGGER, ['ivacaftor'], ('combination', ['elexacaftor', 'tezacaftor']), 'combination_only'),
+        ('Fatal cases have been reported.', ['ivacaftor'], None, None),
+        (None, ['ivacaftor'], None, None),
+    ],
+)
+def test_footnote_says(text, substances, regimen, says):
+    assert footnote_says(text, substances, regimen) == says

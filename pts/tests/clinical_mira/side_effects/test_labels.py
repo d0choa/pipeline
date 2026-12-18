@@ -2,7 +2,7 @@ import pytest
 
 from pts.transformers.clinical_mira.side_effects.labels import active_substances
 from pts.transformers.clinical_mira.side_effects.layers import regimen_scope
-from tests.clinical_mira.side_effects.label_fixtures import ctx, labelled, regimens, summary
+from tests.clinical_mira.side_effects.label_fixtures import ctx, defaults, labelled, regimens, summary
 
 KEYTRUDA = 'pembrolizumab'
 CHEMO = 'In combination with chemotherapy, radiation therapy or chemoradiotherapy'
@@ -754,3 +754,487 @@ def test_negated_typed_context_with_a_rate_shadows_nothing():
     rated = [c | {'frequencyWord': 'uncommon'} if c['assertion'] == 'negated' else c for c in _libtayo_15()]
     contexts = labelled(rated, inn='cemiplimab', read=ALONE_READ, types={LIBTAYO_POOL: ('alone', [])})
     assert not contexts['isShadowed'].any()
+
+
+def _precedence(contexts, **kw) -> list[tuple]:
+    return labelled(contexts, **kw).select('regimenType', 'treatmentFrom', 'scopedTreatment').rows()
+
+
+KEYTRUDA_MONOTHERAPY = 'Pembrolizumab monotherapy'
+
+
+def test_precedence_nearest_first():
+    contexts = [
+        ctx(
+            '17',
+            'Hypothyroidism',
+            frequencyWord='very common',
+            columnText=AXITINIB_OR_LENVATINIB,
+            sectionText=KEYTRUDA_MONOTHERAPY,
+        ),
+        ctx('17', 'Pruritus', frequencyWord='very common', sectionText=KEYTRUDA_MONOTHERAPY),
+    ]
+    assert _precedence(contexts, inn=KEYTRUDA, read=ALONE_READ) == [
+        ('combination', 'column', AXITINIB_OR_LENVATINIB),
+        ('alone', 'section', KEYTRUDA_MONOTHERAPY),
+    ]
+    r = labelled(contexts, inn=KEYTRUDA, read=ALONE_READ).row(0, named=True)
+    assert (r['regimenPartners'], r['attribution'], r['treatmentKey']) == (
+        ['axitinib', 'lenvatinib'],
+        'combination',
+        'axitinib combination lenvatinib or',
+    )
+
+
+RYBELSUS = 'semaglutide'
+RYBELSUS_TABLE_1 = 'Table 1 Frequency of adverse reactions of oral semaglutide'
+RYBELSUS_INSULIN = 'when used with insulin or sulfonylurea'
+
+
+def test_row_text_beats_caption():
+    contexts = [
+        ctx(
+            '9',
+            'Hypoglycaemia',
+            frequencyWord='very common',
+            treatmentDescription=RYBELSUS_INSULIN,
+            termAsWritten='Hypoglycaemia when used with insulin or sulfonylurea',
+            captionText=RYBELSUS_TABLE_1,
+        )
+    ]
+    types = {RYBELSUS_TABLE_1: ('alone', []), RYBELSUS_INSULIN: ('combination', ['insulin', 'sulfonylurea'])}
+    assert _precedence(contexts, inn=RYBELSUS, read=ALONE_READ, types=types) == [
+        ('combination', 'row', RYBELSUS_INSULIN)
+    ]
+
+
+CAPECITABINE = 'capecitabine'
+CAPECITABINE_TABLE_5 = 'Table 5 Summary of related ADRs reported in patients treated with capecitabine monotherapy'
+# the fixture's main regimen, for a label whose read finds no drug-alone data
+CAPECITABINE_DOCETAXEL = 'in combination with docetaxel'
+CAPECITABINE_READ = regimens(alone=False, studied_with=CAPECITABINE_DOCETAXEL, partners=['docetaxel'])
+
+
+def test_default_never_overrides_stated():
+    contexts = [
+        ctx('13', 'Dehydration', frequencyWord='common', tableNumber='Table 5', captionText=CAPECITABINE_TABLE_5),
+        ctx('13', 'Anorexia', frequencyWord='very common'),
+    ]
+    kw = {'inn': CAPECITABINE, 'read': CAPECITABINE_READ, 'label': defaults(main=CAPECITABINE_DOCETAXEL)}
+    assert _precedence(contexts, **kw) == [
+        ('alone', 'caption', CAPECITABINE_TABLE_5),
+        ('combination', 'main_regimen', CAPECITABINE_DOCETAXEL),
+    ]
+    assert labelled(contexts, **kw)['isMainRegimen'].to_list() == [False, True]
+
+
+def test_indication_default_last():
+    contexts = [ctx('13', 'Anorexia', frequencyWord='very common')]
+    assert _precedence(contexts, inn=CAPECITABINE, label=defaults(indication='monotherapy')) == [
+        ('alone', 'indication', 'monotherapy')
+    ]
+    both = defaults(main=CAPECITABINE_DOCETAXEL, indication='monotherapy')
+    assert _precedence(contexts, inn=CAPECITABINE, label=both) == [
+        ('combination', 'main_regimen', CAPECITABINE_DOCETAXEL)
+    ]
+
+
+def test_nothing_stated_is_unstated():
+    contexts = [
+        ctx('13', 'Anorexia', frequencyWord='very common', columnText='Very common', treatmentDescription='N=909')
+    ]
+    assert _precedence(contexts, inn=CAPECITABINE, label=defaults()) == [('unstated', None, 'N=909')]
+
+
+def test_row_repeating_caption_is_from_caption():
+    """F7: v8 copies the caption's treatment into the row; provenance names the caption, which states it."""
+    contexts = [
+        ctx(
+            '13',
+            'Dehydration',
+            frequencyWord='common',
+            treatmentDescription='capecitabine monotherapy',
+            captionText=CAPECITABINE_TABLE_5,
+            headingText='Capecitabine monotherapy',
+        ),
+        ctx('13', 'Anorexia', frequencyWord='common', treatmentDescription='capecitabine monotherapy'),
+    ]
+    assert _precedence(contexts, inn=CAPECITABINE, read=ALONE_READ) == [
+        ('alone', 'caption', 'capecitabine monotherapy'),
+        ('alone', 'row', 'capecitabine monotherapy'),
+    ]
+
+
+def _sources(contexts, **kw) -> list[tuple]:
+    return labelled(contexts, **kw).select('source', 'sourceFrom').rows()
+
+
+def test_source_precedence():
+    contexts = [
+        ctx('15', 'Skin rash', headingSource='postmarketing', sectionSource='clinical_trial'),
+        ctx('15', 'Alopecia', source='clinical_trial', headingSource='postmarketing'),
+        # F7: the row repeats the caption's source
+        ctx('15', 'Myalgia', source='postmarketing', captionSource='postmarketing', sectionSource='clinical_trial'),
+        # F15: a column read by the post-marketing and clinical patterns
+        ctx('15', 'Arthralgia', columnText='Post-marketing', captionSource='clinical_trial'),
+        ctx('15', 'Pruritus'),
+    ]
+    assert _sources(contexts, inn='dasatinib') == [
+        ('postmarketing', 'heading'),
+        ('clinical_trial', 'row'),
+        ('postmarketing', 'caption'),
+        ('postmarketing', 'column'),
+        ('unspecified', None),
+    ]
+
+
+TECENTRIQ = 'atezolizumab'
+TECENTRIQ_TABLE_3 = 'Table 3: Summary of adverse reactions occurring in patients treated with atezolizumab'
+TECENTRIQ_COMBINED = 'Atezolizumab in combination therapy'
+
+
+def test_tecentriq_column_header_types_alone():
+    contexts = [
+        ctx(
+            '18',
+            'Urinary tract infection',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            columnText='Atezolizumab monotherapy',
+            captionText=TECENTRIQ_TABLE_3,
+        ),
+        ctx(
+            '18',
+            'Lung infection',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            columnText=TECENTRIQ_COMBINED,
+            captionText=TECENTRIQ_TABLE_3,
+        ),
+    ]
+    types = {TECENTRIQ_TABLE_3: ('pooled', []), TECENTRIQ_COMBINED: ('combination', [])}
+    assert _precedence(contexts, inn=TECENTRIQ, read=ALONE_READ, types=types) == [
+        ('alone', 'column', 'Atezolizumab monotherapy'),
+        ('combination', 'column', TECENTRIQ_COMBINED),
+    ]
+
+
+def test_sprycel_section_sentence_types_alone():
+    contexts = [
+        ctx(
+            '15',
+            'Skin rash',
+            frequencyWord='very common',
+            tableNumber='Table 5',
+            captionText='SPRYCEL used as single-agent therapy',
+            sectionText='SPRYCEL as single-agent therapy',
+        )
+    ]
+    assert _precedence(contexts, inn='dasatinib', read=ALONE_READ) == [
+        ('alone', 'caption', 'SPRYCEL used as single-agent therapy')
+    ]
+
+
+KAFTRIO_EAR = 'Ear pain, Ear discomfort, Tinnitus, Tympanic membrane hyperaemia, Vestibular disorder common'
+
+
+def test_kaftrio_ivacaftor_monotherapy_footnote_is_component():
+    """Kaftrio's Table 4 holds IVA monotherapy rows beside its own; a row read as "IVA monotherapy" is ivacaftor,
+    one of its three substances, given alone. Kaftrio has no footnote saying so (its asterisk marks its own rows):
+    the footnote path is Orkambi's, below."""
+    contexts = [
+        ctx('12', 'Ear pain', frequencyWord='common', treatmentDescription='IVA monotherapy', evidenceQuote=KAFTRIO_EAR)
+    ]
+    r = labelled(contexts, inn=KAFTRIO, read=KAFTRIO_READ).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution'], r['isMainRegimen']) == (
+        'alone',
+        'row',
+        'component',
+        False,
+    )
+
+
+ORKAMBI_STAR = 'Adverse reactions and frequencies observed in patients in clinical studies with ivacaftor monotherapy.'
+
+
+def test_orkambi_ivacaftor_monotherapy_footnote_is_component():
+    star = [{'marker': '*', 'text': ORKAMBI_STAR, 'page': 13}]
+    contexts = [
+        ctx(
+            '13',
+            'Bacteria in sputum',
+            frequencyWord='very common',
+            rowFootnotes=star,
+            footnoteText=ORKAMBI_STAR,
+            evidenceQuote='very common Bacteria in sputum*',
+        ),
+        ctx(
+            '13',
+            'Blood pressure increased',
+            frequencyWord='uncommon',
+            evidenceQuote='uncommon Blood pressure increased',
+        ),
+    ]
+    labels = labelled(contexts, inn='lumacaftor;ivacaftor', read=ALONE_READ)
+    assert labels.select('footnoteSays', 'attribution').rows() == [('component_alone', 'component'), (None, 'product')]
+
+
+AKYNZEO = 'netupitant;palonosetron'
+AKYNZEO_SEROTONIN = 'Cases of serotonin syndrome have reported with palonosetron alone.'
+
+
+def test_akynzeo_palonosetron_alone_is_component():
+    contexts = [
+        ctx(
+            '25',
+            'Serotonin syndrome',
+            treatmentDescription='palonosetron alone',
+            evidenceQuote=AKYNZEO_SEROTONIN,
+            agreement=0.67,
+        ),
+        ctx('25', 'Serotonin syndrome', frequencyWord='rare', captionText='palonosetron alone', agreement=0.67),
+    ]
+    labels = labelled(contexts, inn=AKYNZEO, read=ALONE_READ)
+    assert labels.select('regimenType', 'treatmentFrom', 'attribution', 'isMainRegimen').rows() == [
+        ('alone', 'row', 'component', False),
+        ('alone', 'caption', 'component', False),
+    ]
+    row = summary(contexts, inn=AKYNZEO, read=ALONE_READ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('component', None)
+
+
+ULTIBRO = 'indacaterol / glycopyrronium'
+ULTIBRO_1 = 'Adverse reaction observed with Ultibro Breezhaler, but not with the individual components.'
+ULTIBRO_2 = (
+    'Reports received from post-marketing experience; frequencies calculated, however, on the basis of clinical '
+    'trial data.'
+)
+
+
+def _ultibro(event: str, word: str, marker: str, text: str) -> dict:
+    marks = [{'marker': marker, 'text': text, 'page': 7}]
+    return ctx(
+        '7',
+        event,
+        frequencyWord=word,
+        tableNumber='Table 1',
+        rowFootnotes=marks,
+        footnoteText=text,
+        evidenceQuote=f'{event}{marker} {word}',
+    )
+
+
+def test_ultibro_footnote_1_not_components():
+    contexts = [_ultibro('Glaucoma', 'Uncommon', '1', ULTIBRO_1), _ultibro('Pyrexia', 'Common', '1', ULTIBRO_1)]
+    # whatever the footnote types to, the row is the product's
+    types = {ULTIBRO_1: ('combination', [])}
+    labels = labelled(contexts, inn=ULTIBRO, read=ALONE_READ, types=types)
+    assert labels.select('footnoteSays', 'regimenType', 'attribution').rows() == [
+        ('not_components', 'combination', 'product'),
+        ('not_components', 'combination', 'product'),
+    ]
+
+
+def test_ultibro_footnote_2_postmarketing():
+    contexts = [_ultibro('Dysphonia', 'Uncommon', '2', ULTIBRO_2), _ultibro('Angioedema', 'Uncommon', '2', ULTIBRO_2)]
+    labels = labelled(contexts, inn=ULTIBRO, read=ALONE_READ)
+    assert labels.select('footnoteSays', 'source', 'sourceFrom', 'attribution').rows() == [
+        ('postmarketing', 'postmarketing', 'footnote', 'product'),
+        ('postmarketing', 'postmarketing', 'footnote', 'product'),
+    ]
+
+
+KALYDECO_DAGGER = (
+    'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+    'ivacaftor/tezacaftor/elexacaftor.'
+)
+KALYDECO_TABLE_4 = (
+    'Table 4 reflects the adverse reactions observed with ivacaftor monotherapy in clinical trials (placebo-'
+    'controlled and uncontrolled studies)'
+)
+
+
+def test_kalydeco_combination_only_footnote():
+    dagger = [{'marker': '†', 'text': KALYDECO_DAGGER, 'page': 14}]
+    contexts = [
+        ctx(
+            '13',
+            'Influenza',
+            frequencyWord='common',
+            tableNumber='Table 4',
+            rowFootnotes=dagger,
+            footnoteText=KALYDECO_DAGGER,
+            captionText=KALYDECO_TABLE_4,
+            evidenceQuote='Influenza† common',
+        ),
+        ctx(
+            '13',
+            'Rhinitis',
+            frequencyWord='common',
+            tableNumber='Table 4',
+            captionText=KALYDECO_TABLE_4,
+            evidenceQuote='Rhinitis common',
+        ),
+    ]
+    types = {KALYDECO_DAGGER: ('combination', ['elexacaftor', 'tezacaftor']), KALYDECO_TABLE_4: ('alone', [])}
+    labels = labelled(contexts, inn='ivacaftor', read=ALONE_READ, types=types)
+    assert labels.select('regimenType', 'treatmentFrom', 'footnoteSays', 'attribution').rows() == [
+        ('combination', 'footnote', 'combination_only', 'combination'),
+        ('alone', 'caption', None, 'product'),
+    ]
+
+
+def test_combination_only_footnote_on_the_main_regimen_stays_the_product_s():
+    dagger = [{'marker': '†', 'text': KALYDECO_DAGGER, 'page': 14}]
+    contexts = [ctx('13', 'Influenza', frequencyWord='common', rowFootnotes=dagger, footnoteText=KALYDECO_DAGGER)]
+    types = {KALYDECO_DAGGER: ('combination', ['elexacaftor', 'tezacaftor'])}
+    read = regimens(alone=False, studied_with='with tezacaftor and elexacaftor', partners=['elexacaftor', 'tezacaftor'])
+    r = labelled(contexts, inn='ivacaftor', read=read, types=types).row(0, named=True)
+    assert (r['footnoteSays'], r['isMainRegimen'], r['attribution']) == ('combination_only', True, 'product')
+
+
+def test_shared_rate_from_term_as_written():
+    contexts = [
+        ctx(
+            '20',
+            'Nausea',
+            frequencyWord='very common',
+            termAsWritten='nausea/vomiting',
+            evidenceQuote='nausea/vomiting',
+        ),
+        ctx(
+            '20',
+            'Vomiting',
+            frequencyWord='very common',
+            termAsWritten='nausea/vomiting',
+            evidenceQuote='nausea/vomiting',
+        ),
+        ctx('20', 'Headache', frequencyWord='common'),
+        # a condition moved out of the term gives one event: no shared rate (Task 3 ruling)
+        ctx(
+            '9',
+            'Hypoglycaemia',
+            frequencyWord='very common',
+            treatmentDescription=RYBELSUS_INSULIN,
+            termAsWritten='Hypoglycaemia when used with insulin or sulfonylurea',
+        ),
+    ]
+    assert labelled(contexts, inn=RYBELSUS)['sharedRate'].to_list() == [True, True, False, False]
+    rows = {r['adverseEvent']: r for r in summary(contexts, inn=RYBELSUS).iter_rows(named=True)}
+    nausea = rows['Nausea']['frequencyByPopulation'][0]
+    assert (nausea['sharedRate'], nausea['termAsWritten']) == (True, 'nausea/vomiting')
+    assert rows['Headache']['frequencyByPopulation'][0]['sharedRate'] is False
+
+
+def test_entries_merge_provenance():
+    """F21: contexts of one entry give it the nearest treatmentFrom, any sharedRate, the first termAsWritten and
+    their footnotes."""
+    star = [{'marker': '*', 'text': ORKAMBI_STAR, 'page': 13}]
+    contexts = [
+        ctx('13', 'Nausea', frequencyWord='common', captionText='ivacaftor monotherapy', agreement=0.67),
+        ctx(
+            '13',
+            'Nausea',
+            frequencyWord='common',
+            treatmentDescription='ivacaftor monotherapy',
+            rowFootnotes=star,
+            termAsWritten='nausea/vomiting',
+            agreement=0.33,
+            evidenceQuote='nausea/vomiting',
+        ),
+        ctx('13', 'Vomiting', frequencyWord='common', termAsWritten='nausea/vomiting', evidenceQuote='nausea/vomiting'),
+    ]
+    rows = {r['adverseEvent']: r for r in summary(contexts, inn='ivacaftor', read=ALONE_READ).iter_rows(named=True)}
+    entries = rows['Nausea']['frequencyByPopulation']
+    assert len(entries) == 1
+    assert (entries[0]['treatmentFrom'], entries[0]['sharedRate'], entries[0]['termAsWritten']) == (
+        'row',
+        True,
+        'nausea/vomiting',
+    )
+    assert entries[0]['footnotes'] == [ORKAMBI_STAR]
+
+
+def test_section_scoped_alone_context_shadows_nothing():
+    """F4: only a cell its own row or column types shadows; a scope reaching the whole section does not."""
+    contexts = [
+        ctx(
+            '15',
+            'Skin rash',
+            frequencyWord='very common',
+            tableLocation='Skin and subcutaneous tissue disorders; Very common',
+            sectionText='SPRYCEL as single-agent therapy',
+            agreement=0.67,
+        ),
+        ctx('15', 'Skin rash', frequencyWord='common', tableLocation='Skin disorders', agreement=0.33),
+    ]
+    labels = labelled(contexts, inn='dasatinib', read=ALONE_READ)
+    assert labels.select('treatmentFrom', 'isShadowed').rows() == [('section', False), (None, False)]
+
+
+IBRANCE_COLUMN = 'IBRANCE plus letrozole or fulvestrant'
+
+
+def test_ibrance_shadow_only_within_one_table():
+    """Table 5's column-typed cells do not shadow Table 4's unstated grade cells on the same page."""
+    creatinine = 'Blood creatinine increased'
+    contexts = [
+        ctx(
+            '11',
+            creatinine,
+            frequencyPercent=0.3,
+            severity='Grade 3',
+            tableNumber='Table 4',
+            tableLocation='Table 4, Investigations, Common, Grade 3 n (%)',
+            evidenceQuote='Blood creatinine increased 57 (6.5) 3 (0.3) 2 (0.2)',
+        ),
+        ctx(
+            '11',
+            creatinine,
+            frequencyPercent=1.6,
+            severity='Grade 3',
+            treatmentDescription=IBRANCE_COLUMN,
+            tableNumber='Table 5',
+            tableLocation='Table 5 IBRANCE plus letrozole or fulvestrant, Grade 3',
+            evidenceQuote='Blood creatinine increased 95.5 1.6 0.3 86.8 0.0 0.0',
+        ),
+        # the same Table 5 cell read without its column: shadowed
+        ctx(
+            '11',
+            creatinine,
+            frequencyPercent=1.6,
+            severity='Grade 3',
+            tableNumber='Table 5',
+            tableLocation='Table 5, Grade 3',
+            evidenceQuote='Blood creatinine increased 95.5 1.6 0.3 86.8 0.0 0.0',
+            agreement=0.33,
+        ),
+    ]
+    labels = labelled(contexts, inn='palbociclib', read=IBRANCE_READ)
+    assert labels.select('regimenType', 'isShadowed').rows() == [
+        ('unstated', False),
+        ('combination', False),
+        ('unstated', True),
+    ]
+
+
+def test_column_typed_combination_band_named_by_its_column():
+    contexts = [
+        ctx(
+            '18',
+            'Lung infection',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            columnText=TECENTRIQ_COMBINED,
+            captionText=TECENTRIQ_TABLE_3,
+        )
+    ]
+    types = {TECENTRIQ_TABLE_3: ('pooled', []), TECENTRIQ_COMBINED: ('combination', [])}
+    row = summary(contexts, inn=TECENTRIQ, read=ALONE_READ, types=types).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'combination',
+        'very common',
+        TECENTRIQ_COMBINED,
+    )
+    assert row['frequencyByPopulation'][0]['treatmentDescription'] == TECENTRIQ_COMBINED
+    assert row['frequencyByPopulation'][0]['treatmentFrom'] == 'column'

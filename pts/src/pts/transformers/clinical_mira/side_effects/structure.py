@@ -5,6 +5,10 @@ import unicodedata
 
 import polars as pl
 
+from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise
+from pts.transformers.clinical_mira.side_effects.regimens import component_alone, type_regimen
+from pts.transformers.clinical_mira.side_effects.terms import display_term
+
 FOOTNOTE_REACH = 2
 """How many pages from a marked row its footnote may be, in the same SmPC and table."""
 
@@ -15,8 +19,16 @@ POSTMARKETING = re.compile(
 CLINICAL = re.compile(r'clinical (?:trial|stud)', re.IGNORECASE)
 """A text that says its data come from clinical trials."""
 
-# 'Table 2', 'TABLE 2.', 'Table 3 (continued)' or a bare '2a'; not a number inside other text ('in ≥ 5% of patients')
-_TABLE_NUMBER = r'^\s*(?:table\s*)?(\d+[a-z]?)(?:$|[^\w%])'
+NOT_COMPONENTS = re.compile(r'not (?:\w+ )?with (?:the )?(?:individual|single|mono)\w* components?', re.IGNORECASE)
+"""A footnote saying its row was seen with the product but not with its components (Ultibro footnote 1)."""
+FOOTNOTE_SAYS = ('not_components', 'postmarketing', 'component_alone', 'combination_only')
+"""What a footnote can say about where its row was seen, in the order :py:func:`footnote_says` tries them."""
+CUT_REACH = 200
+"""How many characters from the page break a cell cut there may be."""
+
+# 'Table 2', 'TABLE 2.', 'Table 3 (continued)', the first of 'Tables 4 and 5', 'Table A1' or a bare '2a'; not a number
+# inside other text ('in ≥ 5% of patients')
+_TABLE_NUMBER = r'^\s*(?:tables?\s*(\d+[a-z]?|[a-z]\d+)|(\d+[a-z]?))(?:$|[^\w%])'
 _FOOTNOTES_DTYPE = pl.Struct({
     'footnotes': pl.List(pl.Struct({'marker': pl.String, 'text': pl.String, 'table_number': pl.String}))
 })
@@ -30,17 +42,51 @@ _FOOTNOTES_SCHEMA = pl.Schema({
     'agreement': pl.Float64,
 })
 _ROW_FOOTNOTE = pl.Struct({'marker': pl.String, 'text': pl.String, 'page': pl.Int64})
+_RATE = ('frequencyWord', 'frequencyPercent', 'frequencyPrefix', 'frequencyUnit')
+_CUT_GROUP = ['emaProductNumber', 'smpcId', 'run', 'page', '_tableKey']
 
 
 def table_key(table_number: str | None) -> str | None:
-    """``table2`` for ``Table 2``, ``TABLE 2.``, ``table 2`` or ``2``; None for other text."""
+    """The key of a table number; None for other text.
+
+    ``table2`` for ``Table 2``, ``TABLE 2.``, ``table 2`` or ``2``; ``table4`` for ``Tables 4 and 5``; ``tablea1``
+    for ``Table A1``.
+    """
     found = re.search(_TABLE_NUMBER, (table_number or '').lower())
-    return f'table{found.group(1)}' if found else None
+    return f'table{found.group(1) or found.group(2)}' if found else None
 
 
 def table_key_expr(table_number: pl.Expr) -> pl.Expr:
     """:py:func:`table_key` over a column."""
-    return pl.lit('table') + table_number.str.to_lowercase().str.extract(_TABLE_NUMBER)
+    lower = table_number.str.to_lowercase()
+    return pl.lit('table') + pl.coalesce(lower.str.extract(_TABLE_NUMBER, 1), lower.str.extract(_TABLE_NUMBER, 2))
+
+
+def plain_text(text: str) -> str:
+    """Text in NFKC without soft hyphens, a word hyphenated over a line break joined and spaces collapsed."""
+    return ' '.join(re.sub(r'-\s*\n\s*', '-', unicodedata.normalize('NFKC', text).replace('\u00ad', '')).split())
+
+
+def footnote_says(text: str | None, substances: list[str], regimen: tuple[str, list[str]] | None = None) -> str | None:
+    """What a row's footnote says about where the row was seen, or None.
+
+    Tried in order, on :py:func:`plain_text`:
+    1. ``not_components``: seen with the product but not with its individual components (Ultibro footnote 1);
+    2. ``postmarketing``: :py:data:`POSTMARKETING`;
+    3. ``component_alone``: one of the product's substances alone (see :py:func:`.regimens.component_alone`);
+    4. ``combination_only``: the text types to ``combination``, by the rules or else as ``regimen`` (its typing pass).
+    """
+    if not text:
+        return None
+    plain = plain_text(text)
+    if NOT_COMPONENTS.search(plain):
+        return 'not_components'
+    if POSTMARKETING.search(plain):
+        return 'postmarketing'
+    if component_alone(plain, substances):
+        return 'component_alone'
+    typed = type_regimen(plain, substances) or regimen
+    return 'combination_only' if typed is not None and typed[0] == 'combination' else None
 
 
 def marker_key(marker: str) -> str:
@@ -165,4 +211,107 @@ def resolve_footnotes(contexts: pl.DataFrame, footnotes: pl.DataFrame) -> pl.Dat
             pl.col('unresolvedMarks').fill_null(pl.lit([], dtype=pl.List(pl.String))),
         )
         .drop('_row')
+    )
+
+
+def _squashed(text: str) -> str:
+    """:py:func:`.grounding.normalise`d text without hyphens and spaces, as grounding compares a quote to a page."""
+    return re.sub(r'[\s-]+', '', normalise(text))
+
+
+def _continues(term: str, head: str) -> bool:
+    """True when the term's first word is printed in lower case where it first is in ``head``.
+
+    That is a cell's second line, not a row of its own: a table's terms start with a capital.
+    """
+    words = re.findall(r'[^\W\d_]+', display_term(term))
+    found = re.search(rf'(?<![^\W\d_]){re.escape(words[0])}', head, re.IGNORECASE) if words else None
+    return found is not None and found.group(0)[0].islower()
+
+
+def _cut_pairs(rows: pl.DataFrame) -> pl.DataFrame:
+    """Each run's last event of a numbered table on a page beside its first event of that table on the next page.
+
+    Only events with one context pair.
+    """
+    keyed = (
+        rows
+        .with_columns(
+            _tableKey=table_key_expr(pl.col('tableNumber')),
+            _single=pl.len().over('unit_key', 'run', 'eventIndex') == 1,
+        )
+        .filter(pl.col('_tableKey').is_not_null())
+        .with_columns(
+            _last=pl.col('eventIndex') == pl.col('eventIndex').max().over(_CUT_GROUP),
+            _first=pl.col('eventIndex') == pl.col('eventIndex').min().over(_CUT_GROUP),
+        )
+        .filter('_single')
+    )
+    part = ['_cut', *_CUT_GROUP, 'adverseEvent', 'dropReason', *_RATE]
+    fragments = keyed.filter('_last').select(part)
+    continuations = keyed.filter('_first').select(part).with_columns(pl.col('page') - 1)
+    return fragments.join(continuations, on=_CUT_GROUP, suffix='Next').sort('page', '_cut')
+
+
+def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
+    """Per-run rows with the cells a page break cut joined, and ``cutCellJoined`` true on the joined rows.
+
+    ``rows`` are grounded per-run rows with ``eventIndex``, the event's position in its output. A fragment on page p
+    and a continuation join when:
+    1. the fragment is the run's last event of a table on page p, and the continuation the run's first event of the
+       same table on page p + 1 of the same SmPC: the same non-null :py:func:`table_key` of ``tableNumber``; each
+       event has one context;
+    2. the fragment's term grounds nowhere on its own (``dropReason``), or is in the last :py:data:`CUT_REACH`
+       characters of page p's normalised text;
+    3. the continuation's first word is printed in lower case in page p + 1's first :py:data:`CUT_REACH` characters
+       (a cell's second line: "reflux disease"; a row of its own starts with a capital);
+    4. the joined term ``f'{a} {b}'`` grounds, as its own quote, on page p's last :py:data:`CUT_REACH` characters
+       followed by page p + 1's first ones.
+
+    The joined row is the fragment's, on page p, with the joined term as its event and quote, no canonical term and the
+    rate fields (``frequencyWord``, ``frequencyPercent``, ``frequencyPrefix``, ``frequencyUnit``) of the part that
+    states a band or a percentage, the continuation's when both do. The continuation's row is removed.
+    """
+    indexed = rows.with_row_index('_cut').with_columns(cutCellJoined=pl.lit(value=False))
+    pairs = _cut_pairs(indexed)
+    if pairs.is_empty():
+        return indexed.drop('_cut')
+    texts = {
+        (smpc, page): text
+        for smpc, page, text in units.select('smpc_id', 'page', 'page_text').unique(['smpc_id', 'page']).iter_rows()
+    }
+    joined, removed = [], set()
+    for pair in pairs.iter_rows(named=True):
+        if pair['_cut'] in removed or pair['_cutNext'] in removed:
+            continue
+        page_text = texts.get((pair['smpcId'], pair['page']), '')
+        tail, head = page_text[-CUT_REACH:], texts.get((pair['smpcId'], pair['page'] + 1), '')[:CUT_REACH]
+        fragment = pair['adverseEvent']
+        near_end = _squashed(display_term(fragment)) in _squashed(normalise(page_text)[-CUT_REACH:])
+        term = f'{fragment.strip()} {pair["adverseEventNext"].strip()}'
+        if not (pair['dropReason'] is not None or near_end) or not _continues(pair['adverseEventNext'], head):
+            continue
+        if ground(term, term, f'{tail} {head}')[0] is not None:
+            continue
+        stated = any(pair[f'{c}Next'] is not None for c in ('frequencyWord', 'frequencyPercent'))
+        rate = {c: pair[f'{c}Next'] if stated else pair[c] for c in _RATE}
+        joined.append({
+            '_cut': pair['_cut'],
+            'adverseEvent': term,
+            'evidenceQuote': term,
+            'termCanonical': None,
+            'dropReason': None,
+            'cutCellJoined': True,
+            **{c: False for c in ('contextOnly', 'quoteFromPage', 'quoteWidened') if c in indexed.columns},
+            **rate,
+        })
+        removed |= {pair['_cut'], pair['_cutNext']}
+    if not joined:
+        return indexed.drop('_cut')
+    updates = pl.DataFrame(joined, schema={c: indexed.schema[c] for c in joined[0]})
+    return (
+        indexed
+        .update(updates, on='_cut', include_nulls=True)
+        .filter(~pl.col('_cut').is_in(set(removed) - set(updates['_cut'])))
+        .drop('_cut')
     )
