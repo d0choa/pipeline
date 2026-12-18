@@ -13,6 +13,7 @@ from otter.config.model import Config
 from pts.transformers.clinical_mira.side_effects import extract
 from pts.transformers.clinical_mira.side_effects.regimens import (
     PARTNER_CLASSES,
+    brand_names,
     canonical_partner,
     canonical_partners,
     component_alone,
@@ -682,11 +683,12 @@ def test_acronym_of_no_main_regimen_partner_stays():
         ),
     ],
 )
-def test_brand_named_as_the_only_partner_is_the_drug_alone(text, substances, brands):
+def test_brand_named_as_the_only_partner_states_no_regimen(text, substances, brands):
+    # the addendum's I2 replaces P3's 'alone': naming the product is not a drug-alone statement
     unnamed = type_regimen(text, substances)
     assert unnamed is not None
     assert unnamed[0] == 'combination'
-    assert type_regimen(text, substances, brands) == ('alone', [])
+    assert type_regimen(text, substances, brands) == ('unstated', [])
 
 
 def test_brand_beside_another_partner_is_not_dropped():
@@ -705,4 +707,16 @@ def test_brand_reaches_the_typing_rules(tmp_path: Path) -> None:
     pairs = pl.DataFrame({'emaProductNumber': ['P1'], 'text': ['Adverse drug reactions identified with Tecartus']})
     config = Config(step='t', steps=['t'], work_path=tmp_path)
     typed = type_regimens(pairs, products, store_uri=str(tmp_path / 'store'), snapshot='s', config=config)
-    assert typed.select('regimenType', 'regimenPartners').row(0) == ('alone', [])
+    assert typed.select('regimenType', 'regimenPartners').row(0) == ('unstated', [])
+
+
+@pytest.mark.parametrize(
+    ('name', 'brands'),
+    [
+        ('Myocet liposomal (previously Myocet)', ['myocet liposomal', 'myocet']),
+        ('Trixeo Aerosphere', ['trixeo aerosphere', 'trixeo']),
+        (None, []),
+    ],
+)
+def test_brand_names(name, brands):
+    assert brand_names(name) == brands

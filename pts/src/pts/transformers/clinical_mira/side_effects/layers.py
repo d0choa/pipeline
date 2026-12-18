@@ -959,7 +959,9 @@ def summary_frame(
     ``evidenceQuote`` comes from the highest-``agreement`` primary context with the category, else the primary context
     with its percentage, else the fallback's, else the highest-``agreement``
     context. ``eventRole`` is the role with the largest single-context ``agreement``, ties to the more specific role;
-    ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is ``manifestation``.
+    ``parentEvent`` is the commonest parent of the manifestation contexts, only when the role is ``manifestation``;
+    ``manifestationOf`` lists every parent the manifestation contexts name, sorted, whatever the row's role (Amversio's
+    table reaction vomiting is also a symptom of cerebral oedema).
     ``adverseEvent`` and ``termCanonical`` come from the contexts stating the row key itself, when any is in the row,
     so a folded variant never lends its name (Iscover "Neutropenia" keeps no canonical term rather than "Severe
     neutropenia"). ``quoteWidened`` is true when every context in the row has a widened quote (false for contexts
@@ -1053,6 +1055,13 @@ def summary_frame(
             .sort()
             .first()
             .alias('manifestationParent'),
+            pl
+            .col('parentEvent')
+            .filter(pl.col('eventRole') == 'manifestation')
+            .drop_nulls()
+            .unique()
+            .sort()
+            .alias('manifestationOf'),
             pl.col('eventAgreement').max().alias('agreement'),
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
@@ -1143,6 +1152,7 @@ def summary_frame(
             'tableContext',
             'eventRole',
             'parentEvent',
+            'manifestationOf',
             'quoteWidened',
             pl.col('headlineFrom').struct.field('treatmentFrom'),
             pl.col('headlineFrom').struct.field('sourceFrom'),

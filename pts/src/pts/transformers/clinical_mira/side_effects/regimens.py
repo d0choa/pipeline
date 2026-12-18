@@ -228,9 +228,10 @@ def canonical_partners(partners: list[str], substances: list[str], main: list[st
 def brand_names(name: str | None) -> list[str]:
     """The names a product goes by besides its substances: its medicine name and its first word, lower case.
 
-    "Trixeo Aerosphere" is ``['trixeo aerosphere', 'trixeo']``.
+    "Trixeo Aerosphere" is ``['trixeo aerosphere', 'trixeo']``; a parenthesis is left out ("Myocet liposomal (previously
+    Myocet)").
     """
-    words = (name or '').lower().split()
+    words = re.sub(r'\([^)]*\)', ' ', name or '').lower().split()
     return list(dict.fromkeys([' '.join(words), *words[:1]])) if words else []
 
 
@@ -278,12 +279,13 @@ def type_regimen(
     """(regimenType, sorted canonical partners) of a treatment, or None when the rules cannot decide.
 
     ``brands`` are the product's medicine names (see :py:func:`brand_names`): a combination whose only partners are
-    the product's own name is the drug alone (Tecartus "Adverse drug reactions identified with Tecartus").
+    the product's own name names the product, not a regimen, so it is ``unstated`` (Tecartus "Adverse drug reactions
+    identified with Tecartus").
     """
     decided = _type_regimen(treatment, substances)
     own_names = {n for b in brands for n in brand_names(b)}
     if decided is not None and decided[0] == 'combination' and own_names and set(decided[1]) <= own_names:
-        return 'alone', []
+        return 'unstated', []
     return decided
 
 

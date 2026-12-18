@@ -8,6 +8,8 @@ from pts.transformers.clinical_mira.side_effects.regimens import (
     COMPARATOR,
     DEFAULT_TEXTS,
     LEVEL_TEXTS,
+    brand_names,
+    canonical_partner,
     canonical_partners,
     component_alone,
     product_brands,
@@ -127,6 +129,32 @@ def comparator() -> pl.Expr:
     )
 
 
+_REGIMEN_WORD = re.compile(
+    r'\b(alone|monotherapy|single[- ]agents?|without|combin\w*|plus|added to|add-on|together with|co-?administ\w*)\b'
+)
+
+
+def names_only_the_product(text: str, decided: tuple[str, list[str]], own: list[str], brands: list[str]) -> bool:
+    """True when ``text`` names the product and no regimen: a statement about the product, not about its regimen.
+
+    The product is named by its medicine name, a substance, or "the combination" on a fixed combination; a regimen
+    word (``alone``, ``monotherapy``, ``single agent``, ``without``, ``in combination``…) or a typed partner other
+    than the product's own names states a regimen. Myocet liposomal "The following adverse reactions have been
+    reported with Myocet liposomal during clinical studies and post marketing experience"; Trixeo "the combination".
+    """
+    kind, partners = decided
+    if kind not in {'alone', 'combination'}:
+        return False
+    lower = text.lower()
+    fixed = len(own) > 1 and 'the combination' in lower
+    names = {*brands, *(s.lower() for s in own), *(s.lower().split()[0] for s in own if s.strip())}
+    named = fixed or any(re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', lower) for n in names if n)
+    rest = lower.replace('the combination', ' ') if fixed else lower
+    return (
+        named and _REGIMEN_WORD.search(rest) is None and set(partners) <= names | {canonical_partner(n) for n in names}
+    )
+
+
 def names_a_comparator(text: str) -> bool:
     """True when the text starts with a comparator word (``placebo``, ``comparator``, ``control``, ``vehicle``…)."""
     lower = text.strip().lower()
@@ -238,9 +266,11 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
     :py:func:`.structure.footnote_says`; ``componentAlone`` is true when it is ``component_alone`` or
     :py:func:`.regimens.component_alone` accepts the winning text.
 
-    The product's medicine name (``brands``) is one of its own names: a combination with only the brand is the drug
-    alone (Tecartus). A caption, heading or section typed ``comparator`` that does not start with a comparator word
-    (see :py:func:`names_a_comparator`) states no regimen: Ongentys "… in placebo-controlled Phase 3 studies".
+    The product's medicine name (``brands``) is one of its own names: a combination with only the brand states no
+    regimen (Tecartus), and neither does a caption, heading or section naming only the product (see
+    :py:func:`names_only_the_product`, Myocet liposomal). A caption, heading or section typed ``comparator`` that
+    does not start with a comparator word (see :py:func:`names_a_comparator`) states no regimen: Ongentys "… in
+    placebo-controlled Phase 3 studies".
     """
     passed = {
         (row['emaProductNumber'], row['text']): (row['regimenType'], row['regimenPartners'] or [])
@@ -251,9 +281,14 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
     def regimen(product: str, text: str | None, own: list[str], level: str) -> tuple[str, list[str]] | None:
         if text is None or not regimen_candidate(text):
             return None
-        decided = type_regimen(text, own, brands.get(product, [])) or passed.get((product, text))
+        brand = brands.get(product, [])
+        decided = type_regimen(text, own, brand) or passed.get((product, text))
         if decided is not None and decided[0] == 'comparator' and level in _SCOPE_LEVELS:
             return decided if names_a_comparator(text) else None
+        if decided is not None and level in _SCOPE_LEVELS:
+            own_names = [n for b in brand for n in brand_names(b)]
+            if names_only_the_product(text, decided, own, own_names):
+                return None
         return None if decided is None or decided[0] == 'unstated' else decided
 
     def walk(row: dict) -> dict:

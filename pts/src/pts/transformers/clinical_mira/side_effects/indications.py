@@ -138,13 +138,59 @@ def merge_indications(regimens: pl.DataFrame, indications: pl.DataFrame) -> pl.D
         .list.sort()
     )
     return regimens.join(indications, on='emaProductNumber', how='full', coalesce=True).with_columns(
-        studiedWith=pl
-        .when(combination)
-        .then(pl.coalesce('studiedWith', 'indicationRegimen'))
-        .otherwise(pl.col('studiedWith')),
-        studiedWithPartners=pl.when(combination).then(union).otherwise(pl.col('studiedWithPartners')),
-        hasDrugAloneData=pl
-        .when(combination)
-        .then(pl.col('hasDrugAloneData').fill_null(value=False))
-        .otherwise(pl.col('hasDrugAloneData')),
+        _combination_reads(combination, union)
+    )
+
+
+def _combination_reads(combination: pl.Expr, union: pl.Expr) -> list[pl.Expr]:
+    return [
+        pl.when(combination).then(pl.coalesce('studiedWith', 'indicationRegimen')).otherwise(pl.col('studiedWith')),
+        pl.when(combination).then(union).otherwise(pl.col('studiedWithPartners')).alias('studiedWithPartners'),
+        pl.when(combination).then(pl.lit(value=False)).otherwise(pl.col('hasDrugAloneData')).alias('hasDrugAloneData'),
+    ]
+
+
+def unbacked_drug_alone(merged: pl.DataFrame, labelled: pl.DataFrame) -> pl.DataFrame:
+    """The merged reads, with a drug-alone read no context backs dropped for a 4.1 combination-only read with partners.
+
+    A product whose main-regimen read finds drug-alone data, whose 4.1 read is ``combination_only`` and names
+    partners, and none of whose ``labelled`` contexts states the drug alone (``regimenType`` ``alone`` from a 4.8
+    level, not a label default) takes the 4.1 read as :py:func:`merge_indications` does without drug-alone data:
+    Myocet liposomal "in combination with cyclophosphamide", whose 4.8 only names the product. A 4.1 read without
+    partners never does (D54, Thiotepa Riemser "with other chemotherapy medicinal products").
+    """
+    if 'indicationCombinationOnly' not in merged.columns:
+        return merged
+    backed = (
+        labelled
+        .filter((pl.col('regimenType') == 'alone') & ~pl.col('treatmentFrom').is_in(['main_regimen', 'indication']))
+        .select('emaProductNumber')
+        .unique()
+        .with_columns(backed=pl.lit(value=True))
+    )
+    unbacked = (
+        pl.col('hasDrugAloneData').fill_null(value=False)
+        & pl.col('indicationCombinationOnly').fill_null(value=False)
+        & (pl.col('indicationPartners').fill_null([]).list.len() > 0)
+        & ~pl.col('backed').fill_null(value=False)
+    )
+    union = (
+        pl
+        .concat_list(pl.col('studiedWithPartners').fill_null([]), pl.col('indicationPartners').fill_null([]))
+        .list.unique()
+        .list.sort()
+    )
+    return (
+        merged
+        .join(backed, on='emaProductNumber', how='left', maintain_order='left')
+        .with_columns(unbacked.alias('unbacked'))
+        .with_columns(
+            pl
+            .when('unbacked')
+            .then(pl.lit(None, dtype=pl.String))
+            .otherwise(pl.col('studiedWith'))
+            .alias('studiedWith')
+        )
+        .with_columns(_combination_reads(pl.col('unbacked'), union))
+        .drop('backed', 'unbacked')
     )

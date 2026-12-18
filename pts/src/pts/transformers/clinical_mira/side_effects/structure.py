@@ -281,6 +281,20 @@ def _joins(term: str, written: str, tail: str, head: str, whole: str) -> bool:
     )
 
 
+def _quotes_the_rest(term: str, row: dict[str, Any]) -> bool:
+    """True when ``row`` did not ground because its quote is the rest of its term: ``term`` cut at a page break.
+
+    The row's event is ``term``, a space and a continuation, the row was dropped ``event_not_in_quote`` and its quote
+    starts with that continuation (Capecitabine Accord "International Normalised Ratio (INR) increased" quoting
+    "increased/Prothrombin time prolonged").
+    """
+    written = ' '.join(display_term(row['adverseEvent']).split())
+    if row['dropReason'] != 'event_not_in_quote' or not written.lower().startswith(f'{term.lower()} '):
+        return False
+    rest = _squashed(written[len(term) :])
+    return bool(rest) and _squashed(row['evidenceQuote'] or '').startswith(rest)
+
+
 def _joined_fragments(indexed: pl.DataFrame, texts: dict[tuple[str, int], str]) -> pl.DataFrame:
     """Per-run rows without a cut cell's fragment the model already joined on the next page.
 
@@ -292,8 +306,14 @@ def _joined_fragments(indexed: pl.DataFrame, texts: dict[tuple[str, int], str]) 
     that did not ground is rescued: its quote becomes its term, ``cutCellJoined`` is set, and it takes a fragment's
     rate (its own run's first) when it states none. Rybelsus' "Gastro-oesophageal" on page 8, written whole as
     "Gastro-oesophageal reflux disease" on page 9, quoting "reflux disease".
+
+    A row on page p + 1 whose quote is the rest of its term (see :py:func:`_quotes_the_rest`) joins the fragment
+    whatever the page texts and wherever the fragment grounds: Capecitabine Accord's page 14 repeats Table 5's header
+    before "increased/Prothrombin time prolonged".
     """
-    rows = indexed.select('_cut', 'smpcId', 'run', 'page', 'tableNumber', 'adverseEvent', 'dropReason', *_RATE)
+    rows = indexed.select(
+        '_cut', 'smpcId', 'run', 'page', 'tableNumber', 'adverseEvent', 'evidenceQuote', 'dropReason', *_RATE
+    )
     keyed: list[dict[str, Any]] = [r | {'_key': table_key(r['tableNumber'])} for r in rows.iter_rows(named=True)]
     by_page: dict[tuple[str, int], list[dict[str, Any]]] = {}
     for r in keyed:
@@ -312,8 +332,15 @@ def _joined_fragments(indexed: pl.DataFrame, texts: dict[tuple[str, int], str]) 
                 if _joins(term, ' '.join(display_term(r['adverseEvent']).split()), *cut)
                 and (r['_key'] is None or fragment['_key'] is None or r['_key'] == fragment['_key'])
             ]
+            quoted = [
+                r
+                for r in following
+                if _quotes_the_rest(term, r)
+                and (r['_key'] is None or fragment['_key'] is None or r['_key'] == fragment['_key'])
+            ]
             alone = fragment['dropReason'] is None and not _only_at_the_cut(term, page_text)
-            if not joined or alone:
+            joined = quoted + [r for r in joined if not alone and r not in quoted]
+            if not joined:
                 continue
             removed.add(fragment['_cut'])
             for r in joined:

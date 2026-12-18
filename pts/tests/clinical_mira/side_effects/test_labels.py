@@ -1290,13 +1290,13 @@ FUZEON_READ = regimens(
 @pytest.mark.parametrize(
     ('inn', 'read', 'text'),
     [
-        (TRIXEO, TRIXEO_READ, 'the combination'),
         ('efavirenz', SUSTIVA_READ, 'efavirenz at the recommended dose in combination therapy'),
         ('enfuvirtide', FUZEON_READ, 'with optimised background'),
     ],
 )
 def test_unnamed_combination_without_drug_alone_data_is_the_main_regimen(inn, read, text):
-    # Trixeo p8-24 "the combination", Sustiva p23-25, Fuzeon: the typing pass names no partner
+    # Sustiva p23-25, Fuzeon: the typing pass names no partner (Trixeo's "the combination" names the product, see
+    # test_the_combination_on_a_fixed_combination_states_no_regimen)
     contexts = [ctx('8', 'Dysphonia', frequencyWord='common', tableLocation='Table 2', headingText=text)]
     r = labelled(contexts, inn=inn, read=read, types={text: ('combination', [])}).row(0, named=True)
     assert (r['regimenType'], r['isMainRegimen'], r['attribution']) == ('combination', True, 'product')
@@ -1336,12 +1336,56 @@ def test_acronym_partners_are_the_main_regimen():
         ('nirmatrelvir;ritonavir', 'Paxlovid', 'Table 4: Adverse reactions with Paxlovid'),
     ],
 )
-def test_brand_caption_is_the_drug_alone(inn, name, caption):
+def test_brand_caption_states_no_regimen(inn, name, caption):
+    # the addendum's I2 replaces P3's 'alone': the caption names the product, not a regimen; the row stays product
     contexts = [ctx('14', 'Encephalopathy', frequencyWord='very common', tableLocation='Table 3', captionText=caption)]
     r = labelled(contexts, inn=inn, read=ALONE_READ, name=name).row(0, named=True)
-    assert (r['regimenType'], r['isMainRegimen'], r['attribution']) == ('alone', True, 'product')
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
     unnamed = labelled(contexts, inn=inn, read=ALONE_READ).row(0, named=True)
     assert (unnamed['regimenType'], unnamed['attribution']) == ('combination', 'combination')
+
+
+MYOCET = 'Myocet liposomal (previously Myocet)'
+MYOCET_HEADING = (
+    'The following adverse reactions have been reported with Myocet liposomal during clinical studies and post '
+    'marketing experience'
+)
+
+
+@pytest.mark.parametrize('heading', ['Myocet liposomal', MYOCET_HEADING, 'doxorubicin'])
+def test_scope_naming_only_the_product_states_no_regimen(heading):
+    # Myocet: the heading, typed alone by the typing pass, names the product and no regimen
+    contexts = [ctx('6', 'Neutropenia', frequencyWord='very common', headingText=heading)]
+    r = labelled(contexts, inn='doxorubicin', read=ALONE_READ, name=MYOCET, types={heading: ('alone', [])}).row(
+        0, named=True
+    )
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
+
+
+@pytest.mark.parametrize(
+    ('heading', 'kind'),
+    [
+        ('Myocet liposomal in combination with cyclophosphamide', 'combination'),
+        ('Myocet liposomal monotherapy', 'alone'),
+        ('Myocet liposomal as a single agent', 'alone'),
+        ('Adverse reactions with Myocet liposomal and cyclophosphamide', 'combination'),
+    ],
+)
+def test_scope_naming_a_regimen_beside_the_product_still_states_it(heading, kind):
+    contexts = [ctx('6', 'Neutropenia', frequencyWord='very common', headingText=heading)]
+    types = {heading: (kind, ['cyclophosphamide'] if kind == 'combination' else [])}
+    r = labelled(contexts, inn='doxorubicin', read=ALONE_READ, name=MYOCET, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom']) == (kind, 'heading')
+
+
+def test_the_combination_on_a_fixed_combination_states_no_regimen():
+    # Trixeo "the combination" is the product itself, so its rows stay product
+    contexts = [ctx('8', 'Dysphonia', frequencyWord='common', tableLocation='Table 2', headingText='the combination')]
+    types = {'the combination': ('combination', [])}
+    r = labelled(contexts, inn=TRIXEO, read=TRIXEO_READ, types=types, name='Trixeo Aerosphere').row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
+    single = labelled(contexts, inn='budesonide', read=ALONE_READ, types=types).row(0, named=True)
+    assert single['regimenType'] == 'combination'
 
 
 KALYDECO_DAGGER = (

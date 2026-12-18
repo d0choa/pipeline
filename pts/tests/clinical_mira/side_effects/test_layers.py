@@ -9,6 +9,7 @@ from pts.transformers.clinical_mira.side_effects.layers import (
     dropped_frame,
     units_frame,
 )
+from pts.transformers.clinical_mira.side_effects.structure import _quotes_the_rest
 from pts.transformers.clinical_mira.side_effects.units import Unit
 from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, regimens, summary
 
@@ -2189,3 +2190,82 @@ def test_term_grounding_on_its_own_page_is_not_a_fragment():
     )
     assert set(contexts['adverseEvent']) == {'Gastritis', 'Gastritis erosive'}
     assert not contexts['cutCellJoined'].any()
+
+
+def test_reaction_keeps_the_parents_its_manifestation_contexts_name():
+    # Amversio p4: vomiting is a table reaction and, in the text, a symptom of cerebral oedema
+    oedema = 'Symptoms of cerebral oedema include morning headaches with vomiting and/or visual changes.'
+    rows = summary(
+        frame([
+            ctx('4', 'vomiting', frequencyWord='uncommon', tableLocation='Gastrointestinal disorders, Uncommon'),
+            ctx(
+                '4',
+                'vomiting',
+                eventRole='manifestation',
+                parentEvent='brain oedema',
+                evidenceQuote=oedema,
+                agreement=0.67,
+                eventAgreement=0.67,
+            ),
+            ctx('4', 'headache', eventRole='manifestation', parentEvent='Cerebral oedema', evidenceQuote=oedema),
+            ctx('5', 'headache', eventRole='manifestation', parentEvent='brain oedema', evidenceQuote=oedema),
+            ctx('4', 'nausea', frequencyWord='common'),
+        ])
+    )
+    by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+    assert (by_event['vomiting']['eventRole'], by_event['vomiting']['parentEvent']) == ('reaction', None)
+    assert by_event['vomiting']['manifestationOf'] == ['brain oedema']
+    assert by_event['headache']['manifestationOf'] == ['Cerebral oedema', 'brain oedema']
+    assert by_event['nausea']['manifestationOf'] == []
+    assert rows.columns[rows.columns.index('parentEvent') + 1] == 'manifestationOf'
+
+
+# Capecitabine Accord Table 5 across pages 13-14: page 14 repeats the table's header before the cell's rest
+CAPECITABINE_P13 = (
+    'Blood and - Neutropenia, Febrile neutropenia, lymphatic system Anaemia Pancytopenia, disorders Granulocytopenia, '
+    'Thrombocytopenia, Leukopenia, Haemolytic anaemia, International Normalised Ratio (INR) 13'
+)
+CAPECITABINE_P14 = (
+    'Body System Very Common Common Uncommon Rare/Very Rare All grades All grades Severe and/or Life- (Post-Marketing '
+    'threatening (grade 3-4) Experience) or considered medically relevant increased/Prothrombin time prolonged Immune '
+    'system - - Hypersensitivity Angioedema (rare) disorders'
+)
+
+
+def test_capecitabine_cell_whose_rest_is_quoted_on_the_next_page_is_joined():
+    inr = 'International Normalised Ratio (INR)'
+    rest = 'increased/Prothrombin time prolonged'
+    contexts, dropped = _cut(
+        (CAPECITABINE_P13, CAPECITABINE_P14),
+        [
+            event('Haemolytic anaemia', 'Haemolytic anaemia', 'uncommon', table_number='Table 5'),
+            event(inr, inr, 'uncommon', table_number='Table 5'),
+        ],
+        [
+            event(f'{inr} increased', rest, 'uncommon', table_number='Table 5'),
+            event('Prothrombin time prolonged', rest, 'uncommon', table_number='Table 5'),
+        ],
+    )
+    assert dropped.height == 0
+    rows = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert set(rows) == {'Haemolytic anaemia', f'{inr} increased', 'Prothrombin time prolonged'}
+    assert (rows[f'{inr} increased']['frequencyWord'], rows[f'{inr} increased']['cutCellJoined']) == ('uncommon', True)
+
+
+@pytest.mark.parametrize(
+    ('event_name', 'quote', 'reason', 'joins'),
+    [
+        (
+            'International Normalised Ratio (INR) increased',
+            'increased/Prothrombin time prolonged',
+            'event_not_in_quote',
+            True,
+        ),
+        ('International Normalised Ratio (INR) increased', 'Hypersensitivity', 'event_not_in_quote', False),
+        ('International Normalised Ratio (INR) increased', 'increased/Prothrombin time prolonged', None, False),
+        ('Prothrombin time prolonged', 'increased/Prothrombin time prolonged', 'event_not_in_quote', False),
+    ],
+)
+def test_quotes_the_rest(event_name, quote, reason, joins):
+    row = {'adverseEvent': event_name, 'evidenceQuote': quote, 'dropReason': reason}
+    assert _quotes_the_rest('International Normalised Ratio (INR)', row) is joins

@@ -226,6 +226,7 @@ def test_end_to_end_with_fake_client(tmp_path: Path) -> None:
     for column in ('emaProductNumber', 'smpcId', 'documentUrl', 'documentDate', 'page', 'evidenceQuote', 'unitKeys'):
         assert column in frames['contexts'].columns
     assert 'unitKeys' in summary.columns
+    assert summary.schema['manifestationOf'] == pl.List(pl.String)
     assert frames['dropped'].height > 0
 
     products = frames['products'].sort('emaProductNumber')

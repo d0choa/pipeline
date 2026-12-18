@@ -35,7 +35,11 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     needs_retry,
     record_text,
 )
-from pts.transformers.clinical_mira.side_effects.indications import merge_indications, read_indications
+from pts.transformers.clinical_mira.side_effects.indications import (
+    merge_indications,
+    read_indications,
+    unbacked_drug_alone,
+)
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
@@ -611,11 +615,20 @@ def labelled_summary(
     main-regimen and 4.1 reads (:py:func:`.indications.merge_indications`), one row per product. The label defaults
     (:py:func:`.scopes.label_defaults`) join the level texts in :py:func:`.regimens.regimen_texts`, which
     ``type_texts`` types (:py:func:`.regimens.type_regimens` in the step); then :py:func:`.labels.label_contexts` and
-    :py:func:`.layers.summary_frame`.
+    :py:func:`.layers.summary_frame`. A drug-alone read that no context backs gives way to a 4.1 combination-only read
+    (:py:func:`.indications.unbacked_drug_alone`): the contexts are labelled again, the new default texts typed.
     """
     defaults = label_defaults(regimens)
     typed = type_texts(regimen_texts(contexts, defaults))
     labelled = label_contexts(contexts, products, regimens, typed, defaults)
+    backed = unbacked_drug_alone(regimens, labelled)
+    if not backed.equals(regimens):
+        regimens, defaults = backed, label_defaults(backed)
+        texts = regimen_texts(contexts, defaults).join(
+            typed.select('emaProductNumber', 'text'), on=['emaProductNumber', 'text'], how='anti'
+        )
+        typed = pl.concat([typed, type_texts(texts)], how='diagonal_relaxed')
+        labelled = label_contexts(contexts, products, regimens, typed, defaults)
     return labelled, summary_frame(labelled, regimens, confidence_model), typed
 
 
