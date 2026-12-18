@@ -72,7 +72,7 @@ MAX_PRODUCTS = 20
 """The most products ``--products`` reads."""
 PART_B_LABELLED = ['eventKey', 'study', 'variantKey', 'isShadowed']
 """Labels a Part B snapshot's contexts also store; dropped so a stored ``variantKey`` never stands in for a new one."""
-PART_C_LABELLED = ['scopedTreatment', 'treatmentFrom', 'sourceFrom', 'footnoteSays', 'sharedRate']
+PART_C_LABELLED = ['scopedTreatment', 'treatmentFrom', 'sourceFrom', 'footnoteSays', 'sharedRate', 'regimenAmbiguous']
 """Labels a Part C snapshot's contexts also store (the precedence's); dropped so the precedence runs again."""
 INDICATION_READS = {
     'indicationCombinationOnly': pl.Boolean,

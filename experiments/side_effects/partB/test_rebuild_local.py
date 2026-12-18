@@ -128,12 +128,12 @@ def test_rules_only_types_texts_that_did_not_win(step, tmp_path: Path) -> None:
     labelled, summary = REBUILD.rules_only(snap, tmp_path / 'out', store_uri=str(tmp_path / 'store'))
 
     stored = _assert_rebuilt(snap, labelled, summary)
-    # the caption wins, as the row repeats it; only the footnote's typing, which no context won with, makes nausea a
-    # combination
-    assert XELOX_FOOTNOTE not in stored['scopedTreatment'].to_list()
+    # the row repeats the caption's "capecitabine monotherapy"; its combination_only footnote replaces that reading
+    # (Task 12f: before, nausea kept the caption's text and was a combination); the label's main regimen is that
+    # combination with oxaliplatin, so the row is the product's
     nausea = stored.filter(pl.col('adverseEvent') == 'nausea')
-    assert nausea.select('treatmentFrom', 'scopedTreatment', 'footnoteSays', 'attribution').rows() == [
-        ('caption', 'capecitabine monotherapy', 'combination_only', 'combination')
+    assert nausea.select('treatmentFrom', 'scopedTreatment', 'footnoteSays', 'isMainRegimen', 'attribution').rows() == [
+        ('footnote', XELOX_FOOTNOTE, 'combination_only', True, 'product')
     ]
 
 
