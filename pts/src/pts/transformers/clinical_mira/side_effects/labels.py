@@ -135,10 +135,28 @@ _REGIMEN_WORD = re.compile(
 )
 
 
+_SALT = re.compile(
+    r'^(\S+)\s+\(?(?:(?:di|mono|hemi|tri)?hydrate|anhydrous|(?:di|hydro)?(?:bromide|chloride)|sodium|potassium|calcium'
+    r'|magnesium|mesilate|mesylate|maleate|fumarate|tartrate|citrate|sulfate|sulphate|phosphate|acetate|succinate'
+    r'|besilate|tosilate|furoate|(?:di)?propionate)\)?$'
+)
+"""A substance written with its counter-ion or hydrate: glycopyrronium bromide, methylphenidate hydrochloride."""
+
+
+def product_names(own: list[str], brands: list[str]) -> set[str]:
+    """The names a text gives the product: its brands, its substances, and a salt's first word.
+
+    Only a salt goes by its first word (Trixeo "glycopyrronium" is glycopyrronium bromide): the first word of another
+    substance is generic, Kyinsu "insulin" of insulin icodec.
+    """
+    salts = {found.group(1) for s in own if (found := _SALT.match(s.lower().strip()))}
+    return {*brands, *(s.lower() for s in own), *salts}
+
+
 def names_only_the_product(text: str, decided: tuple[str, list[str]], own: list[str], brands: list[str]) -> bool:
     """True when ``text`` names the product and no regimen: a statement about the product, not about its regimen.
 
-    The product is named by its medicine name, a substance, or "the combination" on a fixed combination; a regimen
+    The product is named by :py:func:`product_names`, or "the combination" on a fixed combination; a regimen
     word (``alone``, ``monotherapy``, ``single agent``, ``without``, ``in combination``, ``including``…) or a typed
     partner other than the product's own names states a regimen. Myocet liposomal "The following adverse reactions
     have been reported with Myocet liposomal during clinical studies and post marketing experience"; Trixeo "the
@@ -149,7 +167,7 @@ def names_only_the_product(text: str, decided: tuple[str, list[str]], own: list[
         return False
     lower = text.lower()
     fixed = len(own) > 1 and 'the combination' in lower
-    names = {*brands, *(s.lower() for s in own), *(s.lower().split()[0] for s in own if s.strip())}
+    names = product_names(own, brands)
     named = fixed or any(re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', lower) for n in names if n)
     rest = lower.replace('the combination', ' ') if fixed else lower
     return (
@@ -717,26 +735,34 @@ def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
 def _grouping_rates(contexts: pl.DataFrame) -> pl.DataFrame:
     """``contexts`` without a manifestation's percentage that is its grouping's, read from the same quote.
 
-    A grouping and a manifestation of one product, page and ``evidenceQuote`` sharing a ``frequencyPercent``: the
-    manifestation's is the grouping's rate copied onto an e.g. list (Invega "… prolactin levels (e.g., amenorrhoea,
-    …)" 2.0%), so it is dropped.
+    A grouping and a manifestation of one product, SmPC, page and ``evidenceQuote`` sharing a ``frequencyPercent``:
+    the manifestation's is the grouping's rate copied onto an e.g. list (Invega "… prolactin levels (e.g.,
+    amenorrhoea, …)" 2.0%), so it is dropped. The grouping is the manifestation's parent (by
+    :py:func:`.terms.event_key`), or, when no grouping of the quote is, the quote's one grouping: v8 names Invega's
+    parent "increases in serum prolactin". A grouping of the manifestation's own term is not its parent (005178
+    "of which 1.1% had grade ≥3 cardiac arrhythmias").
     """
-    where = ['emaProductNumber', 'page', 'evidenceQuote']
-    rates = (
-        contexts
-        .filter(pl.col('eventRole') == 'grouping', pl.col('frequencyPercent').is_not_null())
-        .group_by(where)
-        .agg(pl.col('frequencyPercent').unique().alias('_groupingRates'))
+    where = ['emaProductNumber', 'smpcId', 'page', 'evidenceQuote']
+    groupings: dict[tuple, dict[str, set[float]]] = {}
+    for row in contexts.filter(pl.col('eventRole') == 'grouping', pl.col('frequencyPercent').is_not_null()).iter_rows(
+        named=True
+    ):
+        rates = groupings.setdefault(tuple(row[c] for c in where), {})
+        rates.setdefault(event_key(row['adverseEvent']), set()).add(row['frequencyPercent'])
+
+    def copied(row: dict) -> bool:
+        found = groupings.get(tuple(row[c] for c in where))
+        if row['eventRole'] != 'manifestation' or row['frequencyPercent'] is None or not found:
+            return False
+        others = {k: v for k, v in found.items() if k != event_key(row['adverseEvent'])}
+        parent = event_key(row['parentEvent']) if row['parentEvent'] else None
+        rates = others.get(parent) if parent in others else next(iter(others.values())) if len(others) == 1 else None
+        return rates is not None and row['frequencyPercent'] in rates
+
+    drop = pl.struct(*where, 'adverseEvent', 'parentEvent', 'eventRole', 'frequencyPercent').map_elements(
+        copied, return_dtype=pl.Boolean, skip_nulls=False
     )
-    copied = (pl.col('eventRole') == 'manifestation') & pl.col('_groupingRates').list.contains(
-        pl.col('frequencyPercent')
-    )
-    return (
-        contexts
-        .join(rates, on=where, how='left', maintain_order='left')
-        .with_columns(frequencyPercent=pl.when(copied.fill_null(value=False)).then(None).otherwise('frequencyPercent'))
-        .drop('_groupingRates')
-    )
+    return contexts.with_columns(frequencyPercent=pl.when(drop).then(None).otherwise('frequencyPercent'))
 
 
 def label_contexts(

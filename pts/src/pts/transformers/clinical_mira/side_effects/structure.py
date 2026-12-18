@@ -143,9 +143,10 @@ def resolve_footnotes(contexts: pl.DataFrame, footnotes: pl.DataFrame) -> pl.Dat
     """``contexts`` with ``rowFootnotes`` (marker, text and page of each mark's footnote) and ``unresolvedMarks``.
 
     Each of a context's ``rowMarks`` takes the first footnote with its marker key in the same SmPC and a table key
-    equal on both sides or null on either side, trying the context's page, then the pages after, then the pages
-    before, up to :py:data:`FOOTNOTE_REACH` away, nearest first. v8 leaves the key null on continuation pages and on
-    footnotes printed after the table.
+    equal on both sides or null on either side. The context's page comes first; off it, an equal table key comes
+    before a null one, then the pages after before the pages before, up to :py:data:`FOOTNOTE_REACH` away, nearest
+    first. v8 leaves the key null on continuation pages and on footnotes printed after the table, and single-letter
+    markers repeat between tables.
 
     On one page an equal table key comes before a null one, then the higher agreement, then the sorted first text.
     """
@@ -181,16 +182,18 @@ def resolve_footnotes(contexts: pl.DataFrame, footnotes: pl.DataFrame) -> pl.Dat
             & (pl.col('tableKey').is_null() | pl.col('footnoteTableKey').is_null() | same_table)
         )
         .with_columns(
+            offPage=offset != 0,
             reach=pl.when(offset >= 0).then(offset).otherwise(FOOTNOTE_REACH - offset),
             sameTable=same_table.fill_null(value=False),
         )
         .sort(
             '_mark',
-            'reach',
+            'offPage',
             'sameTable',
+            'reach',
             'agreement',
             'text',
-            descending=[False, False, True, True, False],
+            descending=[False, False, True, False, True, False],
             nulls_last=True,
         )
         .unique('_mark', keep='first', maintain_order=True)
@@ -501,14 +504,34 @@ def _searchable(text: str | None) -> str:
     return ' '.join(unicodedata.normalize('NFKC', text or '').replace('\u00ad', '').lower().split())
 
 
+_TABLE_START = re.compile(r'\b(?:tabulated|tables?)\b')
+"""A word that starts an unnumbered table: its caption, "Tabulated list of adverse reactions"."""
+
+
+def _table_starts(text: str) -> list[int]:
+    """Where tables start in a page's :py:func:`_searchable` text.
+
+    A table starts at a table word, or at the system organ class column of a band header (see
+    :py:func:`band_header`); a header repeated over a continuation starts before its rows.
+    """
+    headers = [
+        column.start()
+        for found in _BAND_HEADER.finditer(text)
+        if (column := _FIRST_COLUMN.search(text, max(0, found.start() - _FIRST_COLUMN_REACH), found.start()))
+    ]
+    return sorted([found.start() for found in _TABLE_START.finditer(text)] + headers)
+
+
 def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """``contexts`` with the table number of a continuation page's table contexts filled from the page before.
 
     A table context (``tableLocation`` set) without a ``tableNumber`` on page p takes the table continued from page
     p - 1 of the same SmPC: the number of p - 1's last numbered table context, by where its ``evidenceQuote`` is in
     the page text (the end of the page when it is not found), numbers carried onto p - 1 included. Only the top of
-    page p continues it: a context must be found before the first table number p prints, or p print none. Revlimid
-    p30-32 continue Table 2 with no number of their own.
+    page p continues it: a context's quote must be found before the first table number p prints. When p prints none,
+    every table context continues it unless a table word or band header follows p's first found table context: that
+    starts a second, unnumbered table, and only a quote found before it continues. Revlimid p30-32 continue Table 2
+    with no number of their own.
     """
     if contexts.is_empty():
         return contexts
@@ -522,18 +545,23 @@ def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataF
         last: dict[int, str] = {}  # page -> the number of its last numbered table context
         for page in sorted(set(smpc_rows['page'].to_list())):
             text = texts.get((smpc, page), '')
+            on_page = [
+                (row, text.find(quote) if (quote := _searchable(row['evidenceQuote'])) else -1)
+                for row in smpc_rows.filter(pl.col('page') == page).iter_rows(named=True)
+            ]
             printed = _PRINTED_TABLE.search(text)
-            top = printed.start() if printed else None
+            if printed is not None:
+                top = printed.start()
+            else:
+                first = min((f for row, f in on_page if f >= 0 and row['tableLocation'] is not None), default=-1)
+                top = next((start for start in _table_starts(text) if start > first), None)
             placed = []
-            for row in smpc_rows.filter(pl.col('page') == page).iter_rows(named=True):
-                quote = _searchable(row['evidenceQuote'])
-                found = text.find(quote) if quote else -1
+            for row, found in on_page:
                 position = found if found >= 0 else len(text)
                 number = numbers[row['_row']]
-                if number is None and row['tableLocation'] is not None and page - 1 in last:
-                    continues = top is None or 0 <= found < top
-                    if continues:
-                        number = numbers[row['_row']] = last[page - 1]
+                continues = top is None or 0 <= found < top
+                if number is None and row['tableLocation'] is not None and page - 1 in last and continues:
+                    number = numbers[row['_row']] = last[page - 1]
                 if number is not None and table_key(number) is not None:
                     placed.append((position, row['_row'], number))
             if placed:
@@ -541,33 +569,64 @@ def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataF
     return contexts.with_columns(pl.Series('tableNumber', numbers, dtype=pl.String))
 
 
-_INCLUDES = re.compile(
-    r'(?P<subject>[^;:]*?)\s*\b(?:includes?|including)\b\s*(?:the\s+following\s+(?:preferred\s+terms|pts|terms)\b)?'
-    r'\s*:?\s*(?:reports\s+of\s+)?(?P<members>[^;]+)',
+_INCLUDES = re.compile(r'\b(?:includes?|including)\b', re.IGNORECASE)
+"""The word that opens a footnote clause's members: "X includes a, b and c", clauses split on ``;``."""
+_LEAD_IN = re.compile(
+    r'^\s*:?\s*(?:reports\s+of\s+)?(?:the\s+)?(?:following\s+)?(?:group(?:ed)?\s+(?:of\s+)?)?(?:meddra\s+)?'
+    r'(?:preferred\s+)?(?:terms?|pts)\b\s*(?:\(pts\))?\s*(?:of\b)?\s*:?\s*|^\s*:?\s*(?:reports\s+of\s+)?',
     re.IGNORECASE,
 )
-"""A footnote clause "X includes a, b and c", clauses split on ``;``."""
+"""What comes between "includes" and its first member: Revlimid "the following PTs:", 005493 "preferred terms of"."""
 _COMBINED_TERM = re.compile(r'\b(?:combined\s+)?(?:ae\s+)?terms?\b|[\'"\u2018\u2019\u201c\u201d]', re.IGNORECASE)
 _MEMBER_WORDS = 8
 """The most words a member term may have."""
+_SEPARATOR = re.compile(r',|\s+(?:and/or|and|or)\s+|^\s*(?:and|or)\s+', re.IGNORECASE)
+_NOT_A_TERM = re.compile(
+    r'^(?:the|a|an|all|any|other|some|such|potentially|which|who|that|see|determined)\b'
+    r'|\b(?:events?|patients?|cases?|reports?|reported|outcomes?|grades?|fatal|serious|terms?|preferred|pts|frequency'
+    r'|investigators?)\b',
+    re.IGNORECASE,
+)
+"""A member that is a phrase about events, not a term: "events with fatal outcome", "grade 3", "patients with …"."""
 _RATE_COLUMNS = ('frequencyWord', 'frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'severity')
 
 
-def _split_members(text: str) -> list[str]:
-    """The terms of a members list: split on commas, ``and`` and ``or`` outside parentheses."""
-    pieces, depth, current = [], 0, ''
+def _depths(text: str) -> list[int]:
+    """The parenthesis depth at each character of ``text``."""
+    depths, depth = [], 0
     for char in text:
         depth += char == '('
+        depths.append(depth)
         depth -= char == ')'
-        if char == ',' and depth == 0:
-            pieces.append(current)
-            current = ''
-        else:
-            current += char
-    pieces.append(current)
-    terms = [t for p in pieces for t in re.split(r'\s+(?:and|or)\s+|^\s*(?:and|or)\s+', p) if t]
-    cleaned = [t.strip(' .') for t in terms]
-    return [t for t in cleaned if re.search(r'[^\W\d_]', t) and len(t.split()) <= _MEMBER_WORDS]
+    return depths
+
+
+def _member_term(piece: str) -> str | None:
+    """A members list piece as a term, or None when it is a phrase about events (see :py:data:`_NOT_A_TERM`).
+
+    After "such as", the term is what follows: 004480 "haemorrhagic events such as gastrointestinal haemorrhage".
+    """
+    term = re.split(r'\bsuch\s+as\b', piece, flags=re.IGNORECASE)[-1]
+    term = _LEAD_IN.sub('', term, count=1).strip(' .:')
+    if not re.search(r'[^\W\d_]', term) or len(term.split()) > _MEMBER_WORDS or _NOT_A_TERM.search(term):
+        return None
+    return term
+
+
+def _split_members(text: str) -> list[str]:
+    """The terms of a members list: split on commas, ``and`` and ``or`` outside parentheses, up to a sentence end.
+
+    A piece that is no term (see :py:func:`_member_term`) is left out.
+    """
+    text = re.split(r'\.\s+(?=[A-Z])', text, maxsplit=1)[0]
+    depths = _depths(text)
+    pieces, start = [], 0
+    for found in _SEPARATOR.finditer(text):
+        if depths[found.start()] == 0:
+            pieces.append(text[start : found.start()])
+            start = found.end()
+    pieces.append(text[start:])
+    return [term for piece in pieces if (term := _member_term(piece)) is not None]
 
 
 def includes_clauses(text: str) -> list[tuple[str | None, list[str]]]:
@@ -576,14 +635,17 @@ def includes_clauses(text: str) -> list[tuple[str | None, list[str]]]:
     Tecvayli "Sepsis includes bacteraemia, sepsis, and septic shock"; Revlimid "'Pneumonia' combined AE term includes
     the following PTs: Bronchopneumonia, …"; Invega "Insomnia includes: initial insomnia, middle insomnia; Convulsion
     includes: grand mal convulsion"; Tecentriq "Includes reports of proteinuria, protein urine present" (no subject).
+    An "including" inside parentheses is part of a term: "sinusitis (including acute)".
     """
     clauses = []
     for clause in plain_text(text).split(';'):
-        found = _INCLUDES.search(clause)
+        depths = _depths(clause)
+        found = next((f for f in _INCLUDES.finditer(clause) if depths[f.start()] == 0), None)
         if found is None:
             continue
-        subject = ' '.join(_COMBINED_TERM.sub(' ', found['subject']).split()) or None
-        members = _split_members(found['members'])
+        subject = clause[: found.start()].rsplit(':', 1)[-1]
+        subject = ' '.join(_COMBINED_TERM.sub(' ', subject).split()) or None
+        members = _split_members(_LEAD_IN.sub('', clause[found.end() :], count=1))
         if members:
             clauses.append((subject, members))
     return clauses
@@ -709,36 +771,48 @@ HEADER_REACH = 3
 _COLUMN = re.compile(r'\bcolumn\s*(\d+)\b', re.IGNORECASE)
 
 
+def _band_headers(text: str) -> list[tuple[int, list[str]]]:
+    """Each band header a page prints after its system organ class column (see :py:func:`band_header`).
+
+    Each is where it starts in the page's :py:func:`_squashed` text, and its bands in column order.
+    """
+    plain = _searchable(text)
+    return [
+        (len(_squashed(plain[: found.start()])), re.findall(_BAND_WORD, found.group(0)))
+        for found in _BAND_HEADER.finditer(plain)
+        if _FIRST_COLUMN.search(plain[max(0, found.start() - _FIRST_COLUMN_REACH) : found.start()])
+    ]
+
+
 def band_header(text: str) -> list[str] | None:
     """The bands of the last band header a page prints after its system organ class column, in column order.
 
     Invega p9 "System Organ Class Adverse Drug Reaction Frequency Very common Common Uncommon Rare Not known". A run
     of bands not headed by a system organ class (the frequency definitions) is no header.
     """
-    plain = _searchable(text)
-    headers = [
-        found
-        for found in _BAND_HEADER.finditer(plain)
-        if _FIRST_COLUMN.search(plain[max(0, found.start() - _FIRST_COLUMN_REACH) : found.start()])
-    ]
-    return re.findall(_BAND_WORD, headers[-1].group(0)) if headers else None
+    headers = _band_headers(text)
+    return headers[-1][1] if headers else None
 
 
 def column_bands(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """``rows`` with the band of a "column N" table cell that states none, from the table's printed band header.
 
-    A row with ``tableLocation`` naming "column N" and no ``frequencyWord`` takes the N-th column of the nearest
-    :py:func:`band_header` printed on its page or up to :py:data:`HEADER_REACH` pages before it in the same SmPC
-    (``page_text_alt``, else ``page_text``): the system organ class is column 1, the bands follow. v8 leaves the band
-    out on a continuation page that does not print the header (Invega p10-11).
+    A row with ``tableLocation`` naming "column N", no ``frequencyWord`` and no ``frequencyPercent`` takes the N-th
+    column of the nearest :py:func:`band_header` printed before it: on its page, a header that starts before the
+    row's ``evidenceQuote`` (a row whose quote is not found takes none from its page), else the last one up to
+    :py:data:`HEADER_REACH` pages before it in the same SmPC (``page_text_alt``, else ``page_text``). The system
+    organ class is column 1, the bands follow. v8 leaves the band out on a continuation page that does not print the
+    header (Invega p10-11); a column of a percentage table is an arm, not a band.
     """
     wanted = rows.filter(
-        pl.col('frequencyWord').is_null() & pl.col('tableLocation').str.contains(f'(?i){_COLUMN.pattern}')
+        pl.col('frequencyWord').is_null()
+        & pl.col('frequencyPercent').is_null()
+        & pl.col('tableLocation').str.contains(f'(?i){_COLUMN.pattern}')
     )
     if wanted.is_empty():
         return rows
-    headers = {
-        (smpc, page): band_header(alt or text or '')
+    pages = {
+        (smpc, page): (_squashed(_searchable(alt or text)), _band_headers(alt or text or ''))
         for smpc, page, text, alt in units
         .select('smpc_id', 'page', 'page_text', 'page_text_alt')
         .unique(['smpc_id', 'page'], keep='first')
@@ -747,17 +821,22 @@ def column_bands(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
 
     def band(row: dict) -> str | None:
         found = _COLUMN.search(row['tableLocation'] or '')
-        if row['frequencyWord'] is not None or found is None:
+        if row['frequencyWord'] is not None or row['frequencyPercent'] is not None or found is None:
             return row['frequencyWord']
-        for page in range(row['page'], row['page'] - HEADER_REACH - 1, -1):
-            header = headers.get((row['smpcId'], page))
-            if header:
-                index = int(found.group(1)) - 2
-                return header[index] if 0 <= index < len(header) else None
-        return None
+        text, headers = pages.get((row['smpcId'], row['page']), ('', []))
+        quote = _squashed(row['evidenceQuote'] or '')
+        cell = text.find(quote) if quote else -1
+        header = next((bands for start, bands in reversed(headers) if 0 <= start < cell), None)
+        for page in range(row['page'] - 1, row['page'] - HEADER_REACH - 1, -1):
+            if header is not None:
+                break
+            before = pages.get((row['smpcId'], page), ('', []))[1]
+            header = before[-1][1] if before else None
+        index = int(found.group(1)) - 2
+        return header[index] if header is not None and 0 <= index < len(header) else None
 
     return rows.with_columns(
-        frequencyWord=pl.struct('smpcId', 'page', 'tableLocation', 'frequencyWord').map_elements(
-            band, return_dtype=pl.String, skip_nulls=False
-        )
+        frequencyWord=pl.struct(
+            'smpcId', 'page', 'tableLocation', 'frequencyWord', 'frequencyPercent', 'evidenceQuote'
+        ).map_elements(band, return_dtype=pl.String, skip_nulls=False)
     )

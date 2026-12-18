@@ -1,7 +1,12 @@
 import polars as pl
 import pytest
 
-from pts.transformers.clinical_mira.side_effects.labels import _main_is_own, active_substances
+from pts.transformers.clinical_mira.side_effects.labels import (
+    _main_is_own,
+    active_substances,
+    names_only_the_product,
+    product_names,
+)
 from pts.transformers.clinical_mira.side_effects.layers import regimen_scope
 from tests.clinical_mira.side_effects.label_fixtures import ctx, defaults, labelled, regimens, summary
 
@@ -1073,6 +1078,40 @@ def test_ultibro_footnote_2_postmarketing():
     ]
 
 
+@pytest.mark.parametrize(
+    ('own', 'names'),
+    [
+        (['insulin icodec', 'semaglutide'], {'kyinsu', 'insulin icodec', 'semaglutide'}),
+        (
+            ['formoterol', 'glycopyrronium bromide', 'budesonide'],
+            {'trixeo', 'formoterol', 'glycopyrronium bromide', 'glycopyrronium', 'budesonide'},
+        ),
+        (['methylphenidate hydrochloride'], {'trixeo', 'methylphenidate hydrochloride', 'methylphenidate'}),
+        (['human coagulation factor x'], {'trixeo', 'human coagulation factor x'}),
+    ],
+)
+def test_product_names_take_a_first_word_only_for_a_salt(own, names):
+    brand = 'kyinsu' if own[0] == 'insulin icodec' else 'trixeo'
+    assert product_names(own, [brand]) == names
+
+
+def test_a_class_word_of_a_substance_does_not_name_the_product():
+    # Kyinsu: "insulin" is insulin icodec's first word, and the insulin arm is not the product
+    caption = 'Adverse reactions in patients treated with insulin'
+    own = ['insulin icodec', 'semaglutide']
+    assert not names_only_the_product(caption, ('combination', ['insulin']), own, ['kyinsu'])
+    contexts = [ctx('6', 'Hypoglycaemia', frequencyWord='very common', tableLocation='Table 2', captionText=caption)]
+    types = {caption: ('combination', ['insulin'])}
+    r = labelled(contexts, inn=KYINSU, read=ALONE_READ, types=types, name='Kyinsu').row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom']) == ('combination', 'caption')
+
+
+def test_a_salt_s_first_word_names_the_product():
+    # Trixeo prints "glycopyrronium" for glycopyrronium bromide
+    own = ['formoterol', 'glycopyrronium bromide', 'budesonide']
+    assert names_only_the_product('glycopyrronium', ('alone', []), own, ['trixeo aerosphere'])
+
+
 KALYDECO_DAGGER = (
     'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
     'ivacaftor/tezacaftor/elexacaftor.'
@@ -1504,6 +1543,77 @@ def test_grouping_rate_copied_onto_its_manifestations_is_dropped():
         ctx('12', 'gynaecomastia', frequencyPercent=2.0, eventRole='manifestation', parentEvent=group),
     ]
     assert labelled(contexts, inn='paliperidone')['frequencyPercent'].to_list() == [2.0, None, 0.5, 2.0]
+
+
+def test_grouping_rate_is_dropped_only_from_its_own_manifestations():
+    # the grouping must be the manifestation's parent when the quote has one: another parent's manifestation from the
+    # same quote keeps its rate
+    group = 'Adverse reactions that may suggest increase in prolactin levels'
+    other = 'Hyperprolactinaemia'
+    contexts = [
+        ctx('12', group, frequencyPercent=2.0, eventRole='grouping', evidenceQuote=INVEGA_PROLACTIN),
+        ctx('12', other, frequencyPercent=0.5, eventRole='grouping', evidenceQuote=INVEGA_PROLACTIN),
+        ctx(
+            '12',
+            'amenorrhoea',
+            frequencyPercent=2.0,
+            eventRole='manifestation',
+            parentEvent=group.lower(),
+            evidenceQuote=INVEGA_PROLACTIN,
+        ),
+        ctx(
+            '12',
+            'galactorrhoea',
+            frequencyPercent=2.0,
+            eventRole='manifestation',
+            parentEvent=other,
+            evidenceQuote=INVEGA_PROLACTIN,
+        ),
+        ctx(
+            '12',
+            'gynaecomastia',
+            frequencyPercent=2.0,
+            eventRole='manifestation',
+            parentEvent='increases in serum prolactin',
+            evidenceQuote=INVEGA_PROLACTIN,
+        ),
+    ]
+    # gynaecomastia's parent is no grouping of the quote, and the quote has two: neither is taken
+    assert labelled(contexts, inn='paliperidone')['frequencyPercent'].to_list() == [2.0, 0.5, None, 2.0, 2.0]
+
+
+def test_grouping_rate_of_the_quote_s_one_grouping_is_dropped_under_another_parent_name():
+    # Invega: v8 names the grouping's manifestations' parent "increases in serum prolactin"
+    group = 'Adverse reactions that may suggest increase in prolactin levels'
+    contexts = [
+        ctx('12', group, frequencyPercent=2.0, eventRole='grouping', evidenceQuote=INVEGA_PROLACTIN),
+        ctx(
+            '12',
+            'amenorrhoea',
+            frequencyPercent=2.0,
+            eventRole='manifestation',
+            parentEvent='increases in serum prolactin',
+            evidenceQuote=INVEGA_PROLACTIN,
+        ),
+    ]
+    assert labelled(contexts, inn='paliperidone')['frequencyPercent'].to_list() == [2.0, None]
+
+
+def test_a_grouping_of_the_manifestation_s_own_term_is_not_its_parent():
+    # 005178: one run reads the arrhythmias as a grouping, another as a manifestation of cardiac events; 1.1% is theirs
+    quote = 'of which 1.1% had grade ≥3 cardiac arrhythmias'
+    contexts = [
+        ctx('11', 'Cardiac arrhythmias', frequencyPercent=1.1, eventRole='grouping', evidenceQuote=quote),
+        ctx(
+            '11',
+            'Cardiac arrhythmias',
+            frequencyPercent=1.1,
+            eventRole='manifestation',
+            parentEvent='Cardiac events',
+            evidenceQuote=quote,
+        ),
+    ]
+    assert labelled(contexts, inn='cabazitaxel')['frequencyPercent'].to_list() == [1.1, 1.1]
 
 
 @pytest.mark.parametrize(

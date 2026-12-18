@@ -225,15 +225,40 @@ def test_cross_page_join_never_takes_another_table_s_footnote():
     assert resolved(frame) == {'Proteinuria': ([], ['ac'])}
 
 
-def test_nearest_page_wins_over_an_equal_table_further_away():
+def test_an_equal_table_further_away_wins_over_a_nearer_null_one():
+    # Task 12c fix round 1 reverses this test's earlier order (nearest page first): off the row's page, a null key
+    # may be another table's footnote, as single-letter markers repeat between tables
     frame = resolve_footnotes(
         contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]),
         footnotes([
-            footnote(TECENTRIQ, 24, 'Table 3', 'ac', 'Further'),
-            footnote(TECENTRIQ, 23, None, 'ac', TECENTRIQ_AC),
+            footnote(TECENTRIQ, 24, 'Table 3', 'ac', TECENTRIQ_AC),
+            footnote(TECENTRIQ, 23, None, 'ac', 'Nearer'),
+            footnote(TECENTRIQ, 21, None, 'ac', 'Before'),
         ]),
     )
-    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 23)], [])}
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 24)], [])}
+
+
+def test_an_equal_table_before_wins_over_a_null_one_after():
+    frame = resolve_footnotes(
+        contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]),
+        footnotes([
+            footnote(TECENTRIQ, 23, None, 'ac', 'After'),
+            footnote(TECENTRIQ, 21, 'Table 3', 'ac', TECENTRIQ_AC),
+        ]),
+    )
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 21)], [])}
+
+
+def test_the_row_s_page_wins_over_an_equal_table_off_it():
+    frame = resolve_footnotes(
+        contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]),
+        footnotes([
+            footnote(TECENTRIQ, 23, 'Table 3', 'ac', 'Next'),
+            footnote(TECENTRIQ, 22, None, 'ac', TECENTRIQ_AC),
+        ]),
+    )
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 22)], [])}
 
 
 def test_equal_table_wins_over_a_null_one_on_the_same_later_page():
@@ -519,6 +544,40 @@ def test_the_last_numbered_table_of_the_page_before_is_carried():
     assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 1', 'Table 2', 'Table 2']
 
 
+def test_a_second_unnumbered_table_on_the_continuation_page_takes_no_number():
+    # Revlimid p30 continues Table 2; a table printed below it with no number of its own (Tadalafil Lilly's post-
+    # marketing table wording) is another table
+    second = (
+        'Tabulated list of adverse reactions The table below lists the adverse reactions observed from spontaneous '
+        'reporting System Organ Class Very common Common Uncommon Rare Headache Back pain'
+    )
+    rows = [
+        _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
+        _placed(30, 'Dizziness', 'Dizziness', None),
+        _placed(30, 'Headache', 'Headache', None),
+        _placed(30, 'Back pain', 'Back pain (not on the page)', None),
+    ]
+    units = _revlimid_units({29: REVLIMID_P29, 30: f'{REVLIMID_P30} {second}'})
+    assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 2', 'Table 2', None, None]
+
+
+def test_a_band_header_repeated_over_the_continuation_starts_no_table():
+    # 006302 p20 repeats Table 7's header (its minus sign as a hyphen), and its first row prints bands in a row: no
+    # second table starts
+    p20 = (
+        'Combination of Pomalidomide/ Pomalidomide/ treatment bortezomib/dexamethasone dexamethasone System Organ '
+        'Class All ADRs Grade 3-4 All ADRs Grade 3-4 /Preferred term ADRs ADRs Pyrexia Very common Common Very '
+        'common Common Oedema peripheral Very common Common Very common Common'
+    )
+    rows = [
+        _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
+        _placed(30, 'Pyrexia', 'Pyrexia Very common Common', None),
+        _placed(30, 'Oedema peripheral', 'Oedema peripheral Common (cell split)', None),
+    ]
+    units = _revlimid_units({29: REVLIMID_P29, 30: p20})
+    assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 2', 'Table 2', 'Table 2']
+
+
 def test_no_number_is_carried_over_a_gap_or_into_another_smpc():
     rows = [
         _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
@@ -701,13 +760,15 @@ def _invega_units(pages: dict[int, str]) -> pl.DataFrame:
     ])
 
 
-def _cell(page: int, event: str, location: str | None, band: str | None = None) -> dict:
+def _cell(page: int, event: str, location: str | None, band: str | None = None, percent: float | None = None) -> dict:
     return {
         'smpcId': f'{INVEGA}#0',
         'page': page,
         'adverseEvent': event,
         'tableLocation': location,
         'frequencyWord': band,
+        'frequencyPercent': percent,
+        'evidenceQuote': event,
     }
 
 
@@ -724,6 +785,28 @@ def test_column_cell_takes_the_band_of_the_printed_header():
     ])
     banded = column_bands(rows, _invega_units({9: INVEGA_P9_ALT, 11: INVEGA_P11_ALT}))
     assert banded['frequencyWord'].to_list() == ['common', 'uncommon', 'rare', 'very common', 'common', None, None]
+
+
+def test_column_cell_with_a_percentage_takes_no_band():
+    # a column of a percentage table is an arm (Invega p11 "column 3" at 2.0% would be placebo), not a band
+    rows = pl.DataFrame([_cell(11, 'transaminases increased', 'Hepatobiliary disorders, column 3', percent=2.0)])
+    banded = column_bands(rows, _invega_units({9: INVEGA_P9_ALT, 11: INVEGA_P11_ALT}))
+    assert banded['frequencyWord'].to_list() == [None]
+
+
+def test_column_cell_takes_no_header_printed_after_it_on_its_page():
+    # Invega p11 continues p9's table; a header printed below the cell on p11 heads another table
+    header = INVEGA_P9_ALT[INVEGA_P9_ALT.index('System Organ') :].replace('Very \ncommon\nCommon ', '')
+    p11 = f'{INVEGA_P11_ALT}\nTable 3 {header}'
+    rows = pl.DataFrame([
+        _cell(11, 'transaminases increased', 'Hepatobiliary disorders, column 3'),
+        _cell(11, 'bronchitis', 'Infections and infestations, column 3'),
+        _cell(11, 'jaundice', 'Hepatobiliary disorders, column 5'),
+    ])
+    banded = column_bands(rows, _invega_units({9: INVEGA_P9_ALT, 11: p11}))
+    # the cell after p11's header takes its column; the cells before it take p9's; an unfound quote takes p9's too
+    assert banded['frequencyWord'].to_list() == ['common', 'rare', 'rare']
+    assert column_bands(rows, _invega_units({11: p11}))['frequencyWord'].to_list() == [None, 'rare', None]
 
 
 def test_column_cell_without_a_printed_header_keeps_no_band():
@@ -760,6 +843,88 @@ def test_unnamed_includes_footnote_goes_to_its_marked_row():
         (
             'Pneumonitis includes pneumonitis (interstitial, organising) and alveolitis',
             [('Pneumonitis', ['pneumonitis (interstitial, organising)', 'alveolitis'])],
+        ),
+        # phrases about events are no members (004480, 005182, 005865 and common dagger footnotes)
+        ('Including fatal outcome', []),
+        ('Includes events with fatal outcome', []),
+        ('Includes grade 3 and 4 events', []),
+        (
+            (
+                'Haemorrhage includes serious and potentially fatal haemorrhagic events such as gastrointestinal '
+                'haemorrhage, pulmonary haemorrhage and intracranial haemorrhage'
+            ),
+            [('Haemorrhage', ['gastrointestinal haemorrhage', 'pulmonary haemorrhage', 'intracranial haemorrhage'])],
+        ),
+        (
+            'Includes the preferred term of neutropenic colitis and events reported as typhlitis',
+            [(None, ['neutropenic colitis'])],
+        ),
+        (
+            (
+                'Hypogammaglobulinaemia includes patients with adverse events of hypogammaglobulinaemia, '
+                'hypoglobulinaemia, immunoglobulins decreased; and/or patients with laboratory IgG levels below '
+                '400 mg/dL following treatment with TECVAYLI.'
+            ),
+            [('Hypogammaglobulinaemia', ['hypoglobulinaemia', 'immunoglobulins decreased'])],
+        ),
+        ('Including cytokine release syndrome with frequency uncommon', []),
+        ('Includes multiple adverse reaction terms.', []),
+        (
+            (
+                'Infusion-related reaction includes terms determined by investigators to be related to infusion, '
+                'see below.'
+            ),
+            [],
+        ),
+        # lead-ins naming the terms (005493, 004976, 005652) are not part of the first member
+        (
+            'Aseptic meningitis includes preferred terms of meningitis chemical',
+            [('Aseptic meningitis', ['meningitis chemical'])],
+        ),
+        (
+            (
+                '"Peripheral neuropathy" combined AE term includes the following preferred terms (PTs): Neuropathy '
+                'peripheral, Peripheral sensory neuropathy, Polyneuropathy'
+            ),
+            [('Peripheral neuropathy', ['Neuropathy peripheral', 'Peripheral sensory neuropathy', 'Polyneuropathy'])],
+        ),
+        (
+            (
+                'Meningococcal infection includes the following group of PTs: meningococcal infection, meningococcal '
+                'sepsis, meningitis meningococcal.'
+            ),
+            [
+                (
+                    'Meningococcal infection',
+                    ['meningococcal infection', 'meningococcal sepsis', 'meningitis meningococcal'],
+                )
+            ],
+        ),
+        # "and"/"or" inside parentheses, an "including" inside parentheses and a following sentence (004759, 004452)
+        (
+            (
+                'Includes: respiratory tract infection (viral, bacterial or unspecified), sinusitis (including acute), '
+                'rhinitis'
+            ),
+            [
+                (
+                    None,
+                    [
+                        'respiratory tract infection (viral, bacterial or unspecified)',
+                        'sinusitis (including acute)',
+                        'rhinitis',
+                    ],
+                )
+            ],
+        ),
+        ('serious infections (including fatal infections, which occurred rarely) have been reported', []),
+        (
+            'Includes rib fracture, hip fracture, tibia fracture. See below',
+            [(None, ['rib fracture', 'hip fracture', 'tibia fracture'])],
+        ),
+        (
+            'Infections includes common infections such as bronchitis, cheilitis, and urinary tract infection.',
+            [('Infections', ['bronchitis', 'cheilitis', 'urinary tract infection'])],
         ),
     ],
 )
