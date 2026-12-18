@@ -1404,12 +1404,12 @@ def test_stated_table_band_wins_over_prose_band():
     assert row['evidenceQuote'] == 'Dizziness very common'
 
 
+KALYDECO_COMBINATION_SCOPE = 'with elexacaftor and ivacaftor and tezacaftor'
+
 def test_kalydeco_dagger_row_does_not_vote():
     row = _kalydeco_v8([])['Flatulence']
     assert _headline(row) == ('combination', 'common', KALYDECO_COMBINATION_SCOPE)
 
-
-KALYDECO_COMBINATION_SCOPE = 'with elexacaftor and ivacaftor and tezacaftor'
 
 ISENTRESS_DARUNAVIR = 'regimens containing raltegravir and darunavir'
 
@@ -1506,8 +1506,8 @@ AKYNZEO = 'netupitant;palonosetron'
     [
         # a combination column, better agreed than the drug-alone one
         ('ivacaftor', {'treatmentDescription': KALYDECO_COMBINATION}),
-        # one of the product's substances alone (Akynzeo): a component, on a page of its own
-        (AKYNZEO, {'treatmentDescription': 'palonosetron alone', 'page': 25, 'smpcId': 'P1#25'}),
+        # one of the product's substances alone (Akynzeo): a component, on the unstated cell's page
+        (AKYNZEO, {'treatmentDescription': 'palonosetron alone'}),
     ],
 )
 def test_combination_and_component_never_vote(inn, other):
@@ -1608,8 +1608,30 @@ def test_libtayo_column_group_is_combination():
         read=regimens(alone=True, partners=[]),
         types={LIBTAYO_COMBINATION: ('combination', ['chemotherapy'])},
     )
-    row = rows.row(0, named=True)
+    row = rows_by_event(rows)['Arthritis']
     assert _headline(row) == ('product', 'uncommon', None)
+
+
+def test_combination_not_observed_does_not_make_table_all_combination():
+    """Libtayo: a combination context stating "was not observed" has no rate, so it types nothing."""
+    contexts = [
+        ctx('14', 'Arthritis', frequencyWord='common', tableNumber='Table 2', agreement=0.67),
+        ctx(
+            '14',
+            'Pancreatitis',
+            assertion='not observed',
+            tableNumber='Table 2',
+            columnText=LIBTAYO_COMBINATION,
+            evidenceQuote='Pancreatitis was not observed in the combination group',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='cemiplimab',
+        read=regimens(alone=True, partners=[]),
+        types={LIBTAYO_COMBINATION: ('combination', ['chemotherapy'])},
+    )
+    assert _headline(rows_by_event(rows)['Arthritis']) == ('product', 'common', None)
 
 
 IBRANCE_TABLE_4 = 'Table 4, Investigations, Very common'

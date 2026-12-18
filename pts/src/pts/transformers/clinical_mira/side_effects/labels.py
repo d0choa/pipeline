@@ -325,6 +325,13 @@ def _shared_rate() -> pl.Expr:
     ).fill_null(value=False)
 
 
+def states_rate() -> pl.Expr:
+    """True for a context that states a rate (band or percentage) for a side effect."""
+    rated = pl.col('frequencyWord').is_not_null() | pl.col('frequencyPercent').is_not_null()
+    side_effect = pl.col('assertion').is_not_null() & ~pl.col('assertion').is_in(NOT_SIDE_EFFECTS)
+    return rated & side_effect
+
+
 def _shadowed() -> pl.Expr:
     """True for an ``unstated`` context whose product, SmPC, page and row key also hold a regimen-typed table context.
 
@@ -339,14 +346,11 @@ def _shadowed() -> pl.Expr:
     nothing (Thiotepa Riemser's conditioning combination, 0.33 against 0.67). An ``unstated`` context with a null
     agreement is never shadowed: the comparison is null and filled false.
     """
-    rated = pl.col('frequencyWord').is_not_null() | pl.col('frequencyPercent').is_not_null()
-    side_effect = pl.col('assertion').is_not_null() & ~pl.col('assertion').is_in(NOT_SIDE_EFFECTS)
     column = (
         pl.col('tableLocation').is_not_null()
         & pl.col('regimenType').is_in(_COLUMN_TYPES)
         & pl.col('treatmentFrom').is_in(_SHADOWING_LEVELS)
-        & rated
-        & side_effect
+        & states_rate()
     )
     table = context_table_key()
     page = ('emaProductNumber', 'smpcId', 'page', 'variantKey')

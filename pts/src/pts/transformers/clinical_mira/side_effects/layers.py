@@ -13,6 +13,7 @@ from pts.transformers.clinical_mira.side_effects.labels import (
     family,
     filled_canonical,
     page_vote,
+    states_rate,
 )
 from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
 from pts.transformers.clinical_mira.side_effects.structure import footnotes_frame, join_cut_cells, marker_key_expr
@@ -693,16 +694,20 @@ def _all_combination_table() -> pl.Expr:
 
     A context's table is its product, SmPC and table key (:py:func:`.labels.context_table_key`: ``tableNumber``, else
     the "Table N" a v7 ``tableLocation`` starts with), so a continuation page of a numbered table is in that table
-    (Cabometyx Table 3 on p15). The typed contexts are those stating a side effect of the product or a combination
-    with a ``regimenType`` other than ``unstated``; comparator arms are not the drug's regimens and do not count
-    (Revlimid's placebo column). A context without a table key is in no table: false (Isentress' prose beside its
-    darunavir rash).
+    (Cabometyx Table 3 on p15). The typed contexts are those stating a rate for a side effect
+    (:py:func:`.labels.states_rate`) of the product or a combination with a ``regimenType`` other than ``unstated``;
+    a negated or bandless combination mention types nothing (Libtayo's "was not observed"); comparator arms are not
+    the drug's regimens and do not count (Revlimid's placebo column). A context without a table key is in no table:
+    false (Isentress' prose beside its darunavir rash).
     """
     table = context_table_key()
     over = ('emaProductNumber', 'smpcId', table)
     regimen = pl.col('regimenType')
     typed = (
-        (regimen != 'unstated') & ~pl.col('isComparator') & pl.col('attribution').is_in(['product', 'combination'])
+        (regimen != 'unstated')
+        & ~pl.col('isComparator')
+        & pl.col('attribution').is_in(['product', 'combination'])
+        & states_rate()
     ).fill_null(value=False)
     other = typed & (regimen != 'combination').fill_null(value=False)
     return table.is_not_null() & typed.any().over(over) & ~other.any().over(over)
@@ -714,9 +719,9 @@ def _headline_flags() -> list[pl.Expr]:
     Only the product's own contexts that win their page, on a ``product`` row, all grades, not a subset or comparator,
     are primary:
 
-    1. with drug-alone data, the ``alone`` and main-regimen contexts, and the ``unstated`` ones but in a table whose
-       typed contexts are all ``combination`` (see :py:func:`_all_combination_table`): every context the label does
-       not state as another regimen. ``combination``, ``sequence``, ``comparator`` and ``component`` contexts never
+    1. with drug-alone data, the ``alone`` and main-regimen contexts, and the ``unstated`` ones except those in a table
+       whose typed contexts are all ``combination`` (see :py:func:`_all_combination_table`): every context the label
+       does not state as another regimen. ``combination``, ``sequence``, ``comparator`` and ``component`` contexts never
        vote, and ``pooled`` ones only as the fallback below;
     2. without, the main regimen's, ``pooled`` and ``unstated`` contexts;
     3. when the read returned nothing, the ``alone``, ``pooled`` and ``unstated`` contexts.
