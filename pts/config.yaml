@@ -1471,9 +1471,10 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
-        # Part C sample: 2,129 v8 unit-runs pending, plus 25% and split headroom
-        max_compute: 2800
-        max_judge: 300
+        # Part C rescore: every v8 unit-run is stored, so no extraction may run; max_compute counts
+        # extractions only (typing and 4.1 reads are not capped). Stored verdicts only.
+        max_compute: 0
+        max_judge: 0
         confidence_model: *side_effects_confidence_model
   ##################################################################################################
 
