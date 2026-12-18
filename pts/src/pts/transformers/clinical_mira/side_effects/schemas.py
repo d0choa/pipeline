@@ -354,6 +354,8 @@ class Indication(BaseModel):
     )
 
 
-def load_prompt(name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type', 'indication']) -> str:
+def load_prompt(
+    name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type', 'regimen_type_v2', 'indication'],
+) -> str:
     """Return a packaged system prompt."""
     return (resources.files(PROMPTS_PACKAGE) / f'{name}.txt').read_text(encoding='utf-8')

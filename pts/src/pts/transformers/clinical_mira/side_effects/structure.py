@@ -577,6 +577,8 @@ _LEAD_IN = re.compile(
     re.IGNORECASE,
 )
 """What comes between "includes" and its first member: Revlimid "the following PTs:", 005493 "preferred terms of"."""
+_PT = re.compile(r'^PTs?\s+(?=\S)')
+"""A "PT" or "PTs" (MedDRA preferred term) before a member term."""
 _COMBINED_TERM = re.compile(r'\b(?:combined\s+)?(?:ae\s+)?terms?\b|[\'"\u2018\u2019\u201c\u201d]', re.IGNORECASE)
 _MEMBER_WORDS = 8
 """The most words a member term may have."""
@@ -604,10 +606,13 @@ def _depths(text: str) -> list[int]:
 def _member_term(piece: str) -> str | None:
     """A members list piece as a term, or None when it is a phrase about events (see :py:data:`_NOT_A_TERM`).
 
-    After "such as", the term is what follows: 004480 "haemorrhagic events such as gastrointestinal haemorrhage".
+    After "such as", the term is what follows: 004480 "haemorrhagic events such as gastrointestinal haemorrhage". A
+    leading "PT" (preferred term) is no part of it: Revlimid "Leucopenia includes PT leucopenia" gives "leucopenia",
+    which is the parent itself, so no member (see :py:func:`footnote_members`).
     """
     term = re.split(r'\bsuch\s+as\b', piece, flags=re.IGNORECASE)[-1]
     term = _LEAD_IN.sub('', term, count=1).strip(' .:')
+    term = _PT.sub('', term, count=1)
     if not re.search(r'[^\W\d_]', term) or len(term.split()) > _MEMBER_WORDS or _NOT_A_TERM.search(term):
         return None
     return term

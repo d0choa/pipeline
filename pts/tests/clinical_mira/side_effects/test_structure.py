@@ -926,6 +926,11 @@ def test_unnamed_includes_footnote_goes_to_its_marked_row():
             'Infections includes common infections such as bronchitis, cheilitis, and urinary tract infection.',
             [('Infections', ['bronchitis', 'cheilitis', 'urinary tract infection'])],
         ),
+        # Revlimid p37: "PT" names a preferred term, the parent itself
+        (
+            'Leucopenia includes PT leucopenia and white blood cell count decreased',
+            [('Leucopenia', ['leucopenia', 'white blood cell count decreased'])],
+        ),
     ],
 )
 def test_includes_clauses(text, clauses):

@@ -8,6 +8,7 @@ from pts.transformers.clinical_mira.side_effects.scopes import (
     LEVELS,
     SCOPES_SCHEMA,
     carry_scopes,
+    is_subheading,
     label_defaults,
     scopes_frame,
 )
@@ -208,9 +209,10 @@ def test_scope_mode_over_runs_and_position_when_not_found():
     ])
     scopes = scopes_frame(extractions, units_frame(units), runs=3)
 
+    # not found, a following-text statement is at the end of its page: it never applies above it
     assert scopes.select('appliesTo', 'text', 'treatment', 'position').rows() == [
-        ('following text', OPDIVO_MONO, 'Nivolumab as monotherapy', 0),
         ('table5', SPRYCEL_INTRO, None, ' '.join(SPRYCEL_P13.lower().split()).index('the following')),
+        ('following text', OPDIVO_MONO, 'Nivolumab as monotherapy', len(' '.join(SPRYCEL_P13.lower().split()))),
     ]
 
 
@@ -426,15 +428,24 @@ def test_section_statement_ends_heading_per_field():
 
 
 def test_caption_after_table_applies():
-    after = {OPDIVO_UNITS[2].unit_key: [_statement(OPDIVO_AFTER_18, 'nivolumab alone', 'Table 18')]}
+    after = {OPDIVO_UNITS[2].unit_key: [_statement(OPDIVO_TABLE_18, 'nivolumab monotherapy', 'Table 18')]}
     headache = [_context(OPDIVO, 27, 'Headache', 'Very common headache', table='Table 18')]
     assert _carried(headache, OPDIVO_UNITS, _scopes(OPDIVO_UNITS, after))['Headache']['captionText'] == (
-        'nivolumab alone'
+        'nivolumab monotherapy'
     )
 
-    before = {OPDIVO_UNITS[0].unit_key: [_statement(OPDIVO_TABLE_18, 'nivolumab monotherapy', 'Table 18')]}
+
+def test_attribution_disclaimer_states_no_treatment():
+    # Opdivo: the rates "may not be fully attributable to nivolumab alone": a disclaimer, not the table's regimen
+    after = {OPDIVO_UNITS[2].unit_key: [_statement(OPDIVO_AFTER_18, 'nivolumab alone', 'Table 18')]}
+    headache = [_context(OPDIVO, 27, 'Headache', 'Very common headache', table='Table 18')]
+    scopes = _scopes(OPDIVO_UNITS, after)
+    assert scopes['treatment'].to_list() == [None]
+    assert _carried(headache, OPDIVO_UNITS, scopes)['Headache']['captionText'] is None
+
+    before = {OPDIVO_UNITS[0].unit_key: [_statement(OPDIVO_TABLE_18, 'nivolumab as monotherapy', 'Table 18')]}
     carried = _carried(headache, OPDIVO_UNITS, _scopes(OPDIVO_UNITS, after | before))
-    assert carried['Headache']['captionText'] == 'nivolumab monotherapy'
+    assert carried['Headache']['captionText'] == 'nivolumab as monotherapy'
 
 
 def test_scope_on_another_smpc_not_carried():
@@ -556,3 +567,150 @@ def test_cell_quote_not_in_the_page_text_is_placed_by_the_pdfium_text():
         'risperidone products',
         'risperidone products',
     ]
+
+
+SPRYCEL_COMBINED = (
+    'In addition, there were two studies in a total of 161 paediatric patients with Ph+ ALL in which SPRYCEL was '
+    'administered in combination with chemotherapy.'
+)
+SPRYCEL_P18 = (
+    'Table 6b: Selected adverse reactions reported in phase III dose-optimisation study: \nAdvanced phase CML and '
+    'Ph+ ALLa\n140 mg once daily\nn = 304\nAll grades Grade 3/4\nPreferred term Percent (%) of patients\n'
+    'Diarrhoea 28 3\nFluid retention 33 7\nCongestive heart failure 1 0 /cardiac dysfunctionb\n'
+    'Pericardial effusion 2 1\nb Includes ventricular dysfunction, cardiac failure, cardiac failure congestive, '
+    'cardiomyopathy, congestive cardiomyopathy, \ndiastolic dysfunction, ejection fraction decreased, and '
+    'ventricular failure.\nIn addition, there were two studies in a total of 161 paediatric patients with Ph+ ALL '
+    'in which \nSPRYCEL was administered in combination with chemotherapy. In the pivotal study, 106 paediatric '
+    '\npatients received SPRYCEL in combination with chemotherapy on a continuous dosing regimen.\n'
+)
+
+
+def test_heading_after_a_table_never_reaches_its_rows():
+    # Sprycel p18: the paediatric paragraph after Table 6b; the split cell's quote is found on neither text, so it
+    # is placed at the page end, after the paragraph
+    unit = _unit(SPRYCEL, 18, SPRYCEL_P18)
+    scopes = _scopes(
+        [unit],
+        {unit.unit_key: [_statement(SPRYCEL_COMBINED, 'SPRYCEL in combination with chemotherapy', 'following text')]},
+    )
+    carried = _carried(
+        [
+            _context(SPRYCEL, 18, 'Diarrhoea', 'Diarrhoea 28 3', table='Table 6b'),
+            _context(SPRYCEL, 18, 'Cardiac dysfunction', 'Congestive heart failure /cardiac dysfunction', 'Table 6b'),
+            _context(SPRYCEL, 18, 'Ventricular failure', 'and ventricular failure', table='Table 6b'),
+            _context(SPRYCEL, 18, 'Paediatric', 'patients received SPRYCEL in combination with chemotherapy'),
+        ],
+        [unit],
+        scopes,
+    )
+    assert [carried[e]['headingText'] for e in ('Diarrhoea', 'Cardiac dysfunction', 'Ventricular failure')] == [
+        None,
+        None,
+        None,
+    ]
+    assert carried['Paediatric']['headingText'] == 'SPRYCEL in combination with chemotherapy'
+
+
+KEYTRUDA_AXITINIB = (
+    'When pembrolizumab is administered in combination with axitinib or lenvatinib, refer to the SmPC for axitinib '
+    'or lenvatinib prior to initiation of treatment.'
+)
+KEYTRUDA_P181 = (
+    f'{KEYTRUDA_AXITINIB}\nFor additional lenvatinib safety information related to advanced RCC see the SmPC for '
+    'Kisplyx and for EC see the SmPC for Lenvima. Severe hypertension has been reported with lenvatinib.\n'
+    'Tabulated summary of adverse reactions\nTable 2: Adverse reactions in patients treated with pembrolizumab\n'
+    'Endocrine disorders\nVery common hypothyroidism\n'
+)
+
+
+def test_heading_above_other_text_is_not_a_table_lead_in():
+    # Keytruda: the TKI paragraph names a combination, other text follows it, then Table 2 lists every regimen
+    unit = _unit(KEYTRUDA, 181, KEYTRUDA_P181)
+    scopes = _scopes(
+        [unit],
+        {
+            unit.unit_key: [
+                _statement(
+                    KEYTRUDA_AXITINIB, 'pembrolizumab in combination with axitinib or lenvatinib', 'following text'
+                )
+            ]
+        },
+    )
+    carried = _carried(
+        [
+            _context(KEYTRUDA, 181, 'Hypertension', 'Severe hypertension has been reported with lenvatinib.'),
+            _context(KEYTRUDA, 181, 'Hypothyroidism', 'Very common hypothyroidism', table='Table 2'),
+        ],
+        [unit],
+        scopes,
+    )
+    assert carried['Hypertension']['headingText'] == 'pembrolizumab in combination with axitinib or lenvatinib'
+    assert carried['Hypothyroidism']['headingText'] is None
+
+
+def test_table_lead_in_applies_to_the_table():
+    # Capecitabine p13: "Table 5 lists ADRs associated with the use of capecitabine monotherapy" leads into Table 5
+    lead = 'Table 5 lists ADRs associated with the use of capecitabine monotherapy'
+    units = [_unit(CAPECITABINE, 13, CAPECITABINE_P13), _unit(CAPECITABINE, 14, CAPECITABINE_P14)]
+    scopes = _scopes(units, {units[0].unit_key: [_statement(lead, 'capecitabine monotherapy', 'following text')]})
+    carried = _carried(
+        [
+            _context(CAPECITABINE, 13, 'Nasopharyngitis', 'Nasopharyngitis', table='Table 5'),
+            _context(CAPECITABINE, 14, 'Dehydration', 'Anorexia Dehydration', table='Table 5'),
+        ],
+        units,
+        scopes,
+    )
+    assert carried['Nasopharyngitis']['headingText'] == 'capecitabine monotherapy'
+    assert carried['Dehydration']['headingText'] == 'capecitabine monotherapy'
+
+
+REVLIMID = 'EMEA/H/C/000717'
+REVLIMID_DVT = (
+    'An increased risk of DVT and PE is associated with the use of the combination of lenalidomide with '
+    'dexamethasone in patients with multiple myeloma'
+)
+REVLIMID_P40_ALT = (
+    'Description of selected adverse reactions\nVenous thromboembolism\n'
+    'An increased risk of DVT and PE is associated with the use of the combination of lenalidomide with \n'
+    'dexamethasone in patients with multiple myeloma (see section 4.5).\nMyocardial infarction\n'
+    'Myocardial infarction has been reported in patients receiving lenalidomide, particularly in those with known \n'
+    'risk factors.\nAllergic reactions and severe skin reactions\n'
+    'Cases of allergic reactions including angioedema, anaphylactic reaction and severe cutaneous reactions \n'
+    'including SJS, TEN and DRESS have been reported with the use of lenalidomide.\n'
+)
+
+
+def test_each_subheading_of_the_selected_reactions_starts_a_scope():
+    # Revlimid p40: pdfplumber's text has no line breaks there; pdfium's has the sub-headings on lines of their own
+    flat = ' '.join(REVLIMID_P40_ALT.split())
+    unit = Unit(f'{REVLIMID}#0-40', REVLIMID, f'{REVLIMID}#0', 40, b'', flat, False, page_text_alt=REVLIMID_P40_ALT)
+    scopes = _scopes(
+        [unit], {unit.unit_key: [_statement(REVLIMID_DVT, 'lenalidomide with dexamethasone', 'following text')]}
+    )
+    carried = _carried(
+        [
+            _context(REVLIMID, 40, 'DVT', 'An increased risk of DVT and PE'),
+            _context(REVLIMID, 40, 'Myocardial infarction', 'Myocardial infarction has been reported'),
+            _context(REVLIMID, 40, 'Angioedema', 'Cases of allergic reactions including angioedema'),
+        ],
+        [unit],
+        scopes,
+    )
+    assert carried['DVT']['headingText'] == 'lenalidomide with dexamethasone'
+    assert carried['Myocardial infarction']['headingText'] is None
+    assert carried['Angioedema']['headingText'] is None
+
+
+@pytest.mark.parametrize(
+    ('line', 'before', 'after', 'expected'),
+    [
+        ('Venous thromboembolism', 'Description of selected adverse reactions', 'An increased risk of DVT', True),
+        ('Palonosetron: ', 'combination. ', 'Cases of constipation with faecal impaction', True),
+        ('dexamethasone in patients with multiple myeloma', 'lenalidomide with ', 'section 4.5).', False),
+        ('Table 6b: Selected adverse reactions', 'follow up.', 'Advanced phase CML', False),
+        ('risk factors.', 'Myocardial infarction has been', 'Allergic reactions', False),
+    ],
+)
+def test_is_subheading(line, before, after, expected):
+    assert is_subheading(line, before, after) is expected

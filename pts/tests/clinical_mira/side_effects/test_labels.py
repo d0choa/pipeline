@@ -1464,7 +1464,66 @@ def test_combination_footnote_beats_a_row_read_as_the_drug_alone(event):
     ]
     types = {KALYDECO_DAGGER: ('combination', ['elexacaftor', 'tezacaftor'])}
     r = labelled(contexts, inn='ivacaftor', read=ALONE_READ, types=types).row(0, named=True)
-    assert (r['regimenType'], r['footnoteSays'], r['attribution']) == ('alone', 'combination_only', 'combination')
+    assert (r['regimenType'], r['footnoteSays'], r['attribution']) == ('combination', 'combination_only', 'combination')
+    assert (r['scopedTreatment'], r['treatmentFrom']) == (KALYDECO_DAGGER, 'footnote')
+    row = summary(contexts, inn='ivacaftor', read=ALONE_READ, types=types).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('combination', 'common')
+    assert row['frequencyCategoryRegimen'] == 'with elexacaftor and tezacaftor'
+
+
+def test_combination_footnote_beats_a_caption_read_as_the_drug_alone():
+    # Kalydeco p13: the row repeats the Table 4 lead-in's "ivacaftor monotherapy", so it is the caption's; the
+    # dagger marks the combination
+    contexts = [
+        ctx(
+            '13',
+            'Influenza',
+            frequencyWord='common',
+            tableNumber='Table 4',
+            treatmentDescription='ivacaftor monotherapy',
+            captionText=KALYDECO_TABLE_4,
+            rowFootnotes=[{'marker': '†', 'text': KALYDECO_DAGGER, 'page': 13}],
+            footnoteText=KALYDECO_DAGGER,
+        )
+    ]
+    types = {KALYDECO_DAGGER: ('combination', ['elexacaftor', 'tezacaftor'])}
+    r = labelled(contexts, inn='ivacaftor', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('combination', 'footnote', 'combination')
+
+
+KALYDECO_CPK = (
+    'Increased creatine phosphokinase In study 445-102, the incidence of maximum creatine phosphokinase > 5 x the '
+    'ULN was 10.4% in ivacaftor/tezacaftor/elexacaftor-treated patients and 5.0% in placebo-treated patients.'
+)
+
+
+def test_a_comparator_arm_never_votes_on_the_row():
+    # Kalydeco p45: the placebo arm's 5.0% read as the product's tied the combination's 10.4% on the page
+    contexts = [
+        ctx(
+            '45',
+            'Increased creatine phosphokinase',
+            frequencyPercent=5.0,
+            treatmentDescription='comparator: placebo',
+            evidenceQuote=KALYDECO_CPK,
+            agreement=1 / 3,
+        ),
+        ctx(
+            '45',
+            'Increased creatine phosphokinase',
+            frequencyPercent=10.4,
+            treatmentDescription='ivacaftor/tezacaftor/elexacaftor',
+            evidenceQuote=KALYDECO_CPK,
+            agreement=1 / 3,
+        ),
+    ]
+    types = {'ivacaftor/tezacaftor/elexacaftor': ('combination', ['elexacaftor', 'tezacaftor'])}
+    labels = labelled(contexts, inn='ivacaftor', read=ALONE_READ, types=types)
+    assert labels['isComparator'].to_list() == [True, False]
+    assert labels['attribution'].to_list() == [None, 'combination']
+    row = summary(contexts, inn='ivacaftor', read=ALONE_READ, types=types).row(0, named=True)
+    assert row['attribution'] == 'combination'
+    assert [e['frequencyPercent'] for e in row['frequencyByPopulation']] == [10.4]
 
 
 REVLIMID_TABLE_2 = 'lenalidomide in combination with bortezomib and dexamethasone'
@@ -1681,3 +1740,220 @@ def test_combination_naming_no_partner_beside_a_combination_only_indication_stay
     types = {THIOTEPA_CONDITIONING: ('combination', [])}
     r = labelled(contexts, inn='thiotepa', read=_indication_read(['cyclophosphamide']), types=types).row(0, named=True)
     assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
+
+
+TECENTRIQ = 'atezolizumab'
+TECENTRIQ_MONO = 'Atezolizumab monotherapy'
+TECENTRIQ_COMBINED = 'Atezolizumab in combination therapy'
+TECENTRIQ_RASH = 'Includes reports of rash, rash erythematous, rash generalised, rash macular, rash maculo-papular'
+
+
+def test_footnote_members_take_every_column_of_their_parent():
+    # Tecentriq Table 3: rash is very common in both columns; footnote z lists its members, with no rate
+    cell = {'tableNumber': 'Table 3', 'frequencyWord': 'very common'}
+    member = {
+        'tableNumber': 'Table 3',
+        'eventRole': 'manifestation',
+        'parentEvent': 'Rash',
+        'evidenceQuote': TECENTRIQ_RASH,
+        'rowFootnotes': [{'marker': 'z', 'text': TECENTRIQ_RASH, 'page': 23}],
+        'footnoteText': TECENTRIQ_RASH,
+        'smpcId': 'P1#21',
+    }
+    contexts = [
+        ctx('21', 'Rash', columnText=TECENTRIQ_MONO, **cell),
+        ctx('21', 'Rash', columnText=TECENTRIQ_COMBINED, **cell),
+        ctx('23', 'Rash maculo-papular', **member),
+    ]
+    types = {TECENTRIQ_COMBINED: ('combination', ['chemotherapy'])}
+    labels = labelled(contexts, inn=TECENTRIQ, read=ALONE_READ, types=types)
+    members = labels.filter(adverseEvent='Rash maculo-papular')
+    assert sorted(members.select('regimenType', 'treatmentFrom', 'attribution').rows()) == [
+        ('alone', 'column', 'product'),
+        ('combination', 'column', 'combination'),
+    ]
+    row = _row(summary(contexts, inn=TECENTRIQ, read=ALONE_READ, types=types), 'Rash maculo-papular')
+    assert row['attribution'] == 'product'
+
+
+def test_footnote_member_without_parent_cells_keeps_its_own():
+    member = {'tableNumber': 'Table 3', 'eventRole': 'manifestation', 'parentEvent': 'Rash'}
+    labels = labelled([ctx('23', 'Rash maculo-papular', **member)], inn=TECENTRIQ, read=ALONE_READ)
+    assert labels.height == 1
+
+
+AKYNZEO_HEADING = 'Palonosetron:'
+AKYNZEO_ORAL = (
+    'In addition, eye swelling, dyspnoea and myalgia as adverse reactions have been reported with oral palonosetron '
+    'but not observed during the development of this medicinal product.'
+)
+AKYNZEO_CAPSULE = 'Netupitant and palonosetron combinate capsule'
+
+
+def test_akynzeo_one_substance_heading_or_text_is_component():
+    contexts = [
+        ctx('9', 'Myalgia', frequencyWord='uncommon', headingText=AKYNZEO_HEADING, evidenceQuote=AKYNZEO_ORAL),
+        ctx(
+            '9',
+            'Eye swelling',
+            frequencyWord='uncommon',
+            treatmentDescription='oral palonosetron',
+            headingText=AKYNZEO_HEADING,
+            evidenceQuote=AKYNZEO_ORAL,
+        ),
+        ctx('9', 'Hives', headingText=AKYNZEO_CAPSULE),
+    ]
+    # the label-level default never overrides the nearer sub-heading
+    labels = labelled(contexts, inn=AKYNZEO, read=ALONE_READ, label=defaults(indication='monotherapy'))
+    assert labels.select('adverseEvent', 'treatmentFrom', 'attribution').rows() == [
+        ('Myalgia', 'heading', 'component'),
+        ('Eye swelling', 'row', 'component'),
+        ('Hives', 'indication', 'product'),
+    ]
+
+
+KAFTRIO_LEAD_IN = (
+    'Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA, TEZ/IVA in combination '
+    'with IVA, and IVA monotherapy.'
+)
+KAFTRIO_STAR = 'Adverse reactions observed during clinical studies with IVA/TEZ/ELX in combination with IVA.'
+
+
+def test_kaftrio_table_of_several_regimens_leaves_unmarked_rows_ambiguous():
+    table = {'tableNumber': 'Table 4', 'captionText': KAFTRIO_LEAD_IN, 'columnText': 'Frequency'}
+    contexts = [
+        ctx(
+            '12',
+            'Rash',
+            frequencyWord='very common',
+            treatmentDescription=KAFTRIO_COMBINATION,
+            evidenceQuote='Rash* very common',
+            rowFootnotes=[{'marker': '*', 'text': KAFTRIO_STAR, 'page': 12}],
+            footnoteText=KAFTRIO_STAR,
+            **table,
+        ),
+        ctx(
+            '12',
+            'Breast mass',
+            frequencyWord='common',
+            treatmentDescription=KAFTRIO_COMBINATION,
+            evidenceQuote='Breast mass common',
+            **table,
+        ),
+        ctx('12', 'Ear pain', frequencyWord='common', evidenceQuote='Ear pain common', **table),
+    ]
+    types = {KAFTRIO_COMBINATION: ('combination', []), KAFTRIO_STAR: ('combination', [])}
+    labels = labelled(contexts, inn=KAFTRIO, read=KAFTRIO_READ, types=types)
+    assert labels.select('adverseEvent', 'treatmentFrom', 'regimenType', 'regimenAmbiguous', 'attribution').rows() == [
+        ('Rash', 'footnote', 'combination', False, 'product'),
+        ('Breast mass', 'caption', 'pooled', True, 'component'),
+        ('Ear pain', 'caption', 'pooled', True, 'component'),
+    ]
+    rows = summary(contexts, inn=KAFTRIO, read=KAFTRIO_READ, types=types)
+    assert rows.select('adverseEvent', 'attribution', 'frequencyCategory').sort('adverseEvent').rows() == [
+        ('Breast mass', 'component', None),
+        ('Ear pain', 'component', None),
+        ('Rash', 'product', 'very common'),
+    ]
+
+
+def test_regimen_columns_decide_over_a_listing_caption():
+    # Opdivo Table 21: the caption lists every regimen, each column is one of them
+    caption = (
+        'Immune-related adverse reactions by dosing regimen (nivolumab monotherapy, nivolumab in combination with '
+        'ipilimumab)'
+    )
+    contexts = [
+        ctx(
+            '40',
+            'Pneumonitis',
+            frequencyPercent=1.4,
+            tableNumber='Table 21',
+            captionText=caption,
+            columnText='Nivolumab monotherapy %',
+        )
+    ]
+    labels = labelled(contexts, inn='nivolumab', read=ALONE_READ)
+    assert labels.select('regimenAmbiguous', 'treatmentFrom', 'attribution').rows() == [(False, 'column', 'product')]
+
+
+def test_listing_with_another_drug_is_a_combination_without_headline():
+    # the same rule on a listing whose other regimen names a partner: nobody's headline
+    lead_in = 'Table 1 reflects adverse reactions observed with drugx monotherapy and drugx in combination with drugy'
+    contexts = [
+        ctx(
+            '3', 'Rash', frequencyWord='common', evidenceQuote='Rash common', tableNumber='Table 1', captionText=lead_in
+        )
+    ]
+    labels = labelled(contexts, inn='drugx', read=ALONE_READ)
+    assert labels.select('regimenAmbiguous', 'attribution').rows() == [(True, 'combination')]
+    assert summary(contexts, inn='drugx', read=ALONE_READ)['frequencyCategory'].to_list() == [None]
+
+
+RYBELSUS_SOUL = (
+    'In phase 3b cardiovascular outcomes trial SOUL, the frequency of acute pancreatitis confirmed by adjudication was '
+    '0.4% for semaglutide and 0.4% for placebo.'
+)
+
+
+def test_placebo_only_naming_the_product_is_the_drug_s_own():
+    contexts = [
+        ctx(
+            '10',
+            'Acute pancreatitis',
+            assertion='placebo_only',
+            frequencyPercent=0.4,
+            treatmentDescription='semaglutide',
+            evidenceQuote=RYBELSUS_SOUL,
+        ),
+        ctx(
+            '10',
+            'Acute pancreatitis',
+            assertion='placebo_only',
+            frequencyPercent=0.4,
+            treatmentDescription='comparator: placebo',
+            evidenceQuote=RYBELSUS_SOUL,
+        ),
+    ]
+    labels = labelled(contexts, inn=RYBELSUS, read=ALONE_READ)
+    assert labels.select('assertion', 'attribution').rows() == [('observed', 'product'), ('placebo_only', None)]
+
+
+EPKINLY_PNEUMONIA = 'Pneumonia includes atypical pneumonia'
+
+
+def test_footnote_member_without_a_table_number_takes_its_parent_s_cells_on_its_page():
+    # Epcoritamab: Table 9's footnote members on p18 come without a table number; the heading before the table no
+    # longer reaches them, the parent's combination cell on p17 does
+    combined = 'epcoritamab in combination with lenalidomide and rituximab'
+    contexts = [
+        # the cell is on p17, its footnote on p18
+        ctx('17', 'Pneumonia', frequencyWord='common', tableNumber='Table 9', captionText=combined, smpcId='P1#18'),
+        ctx(
+            '18',
+            'Atypical pneumonia',
+            eventRole='manifestation',
+            parentEvent='Pneumonia',
+            evidenceQuote=EPKINLY_PNEUMONIA,
+        ),
+    ]
+    types = {combined: ('combination', ['lenalidomide', 'rituximab'])}
+    labels = labelled(contexts, inn='epcoritamab', read=ALONE_READ, types=types)
+    member = labels.filter(adverseEvent='Atypical pneumonia')
+    assert member.select('regimenType', 'treatmentFrom', 'attribution').rows() == [
+        ('combination', 'caption', 'combination')
+    ]
+
+
+TWINRIX_ARM = 'Twinrix or GlaxoSmithKline monovalent hepatitis A or B vaccines'
+
+
+def test_a_comparator_typing_naming_the_product_still_votes():
+    # Twinrix p6: the typing pass reads the post-marketing table's treatment as a comparator; it names the product
+    contexts = [ctx('6', 'Anaphylaxis', treatmentDescription=TWINRIX_ARM)]
+    types = {TWINRIX_ARM: ('comparator', [])}
+    labels = labelled(
+        contexts, inn='hepatitis A vaccine;hepatitis B vaccine', read=ALONE_READ, types=types, name='Twinrix'
+    )
+    assert labels.select('isComparator', 'attribution').rows() == [(True, 'product')]
+    assert summary(contexts, inn='x', read=ALONE_READ, types=types, name='Twinrix').height == 1

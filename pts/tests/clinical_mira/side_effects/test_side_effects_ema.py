@@ -1086,19 +1086,27 @@ def test_downloaded_at_null_without_mtime(tmp_path: Path, monkeypatch: pytest.Mo
         assert frame['pdfSha256'].null_count() == 0
 
 
-def test_logic_version_is_12() -> None:
-    assert SIDE_EFFECTS_EMA.logic_version == 12
+def test_logic_version_is_13() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 13
 
 
 def test_regimen_and_judge_prompts_are_pinned() -> None:
     prompts = Path(module.__file__).parent / 'side_effects' / 'prompts'
     digests = {
         name: hashlib.sha256((prompts / name).read_bytes()).hexdigest()
-        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt', 'indication.txt', 'extract_v8.txt')
+        for name in (
+            'main_regimen.txt',
+            'regimen_type.txt',
+            'regimen_type_v2.txt',
+            'judge.txt',
+            'indication.txt',
+            'extract_v8.txt',
+        )
     }
     assert digests == {
         'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
         'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
+        'regimen_type_v2.txt': '6fd4f8ae09306bb869c7182133a04fb4f579f80761986e8657abba8bc7d4eb1d',
         'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
         'indication.txt': '8caf0fd0a520983233e7bcd23928b759c882b4c3bd2eb97e41df9e249cff7b82',
         'extract_v8.txt': '3a01c75b8675c948007809e35d236d7fe1b810e06ce269050b7635481f364647',

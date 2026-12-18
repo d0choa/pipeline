@@ -20,9 +20,18 @@ from pts.transformers.clinical_mira.staged_outputs import schema_digest
 if TYPE_CHECKING:
     from otter.config.model import Config
 
-RegimenPrompt = Literal['main_regimen', 'regimen_type']
+RegimenPrompt = Literal['main_regimen', 'regimen_type', 'regimen_type_v2']
+TYPING_PROMPT: RegimenPrompt = 'regimen_type_v2'
+"""The typing pass's prompt; its text is part of each record's text, so a new prompt retypes."""
 COMPARATOR = re.compile(r'^(comparator|placebo|control|active comparator)\b')
 SEQUENCE = re.compile(r'\bfollowed by\b|\b(before|after|following|prior to)\b.*\b(hsct|transplant\w*)\b')
+PROCEDURE_STEP = re.compile(
+    r'\b(?:use\s+)?(?:before|after|following|prior to|followed by)(?:\s+and\s+(?:before|after))?\s+'
+    r'(?:an?\s+|the\s+)?(?:allogeneic\s+|autologous\s+)?'
+    r'(?:hsct|asct|(?:haematopoietic\s+|hematopoietic\s+)?stem[- ]cell\s+transplant\w*|transplant\w*)\b'
+    r'(?:\s*\([^)]*\))?|\bmaintenance\b'
+)
+"""A procedure or phase the medicine is given around: no partner, so no sequence."""
 ALONE = re.compile(r'monotherap|\balone\b|single[- ]agent')
 POOLED = re.compile(
     r'regardless of the combination|overall clinical programme|\bpooled\b|across (all )?(indications|studies|regimens)'
@@ -107,6 +116,8 @@ NAME = re.compile(
     r'^[a-z][a-z0-9-]{2,}( (vedotin|deruxtecan|tesirine|mafodotin|ozogamicin|tiuxetan|pegol|alfa|beta))?$'
 )
 SPLIT = re.compile(r',|/|\band\b|\bor\b|\bplus\b|\+')
+TREATED = re.compile(r'^([a-z0-9/+ -]+?)[\s-]+treated(?:\s+(?:patients|subjects|adults|children))?$')
+REPEATED_CUE = re.compile(r'^\s*(?:in combination with|combined with|with)\s+', re.IGNORECASE)
 _AROMATASE_INHIBITORS = frozenset({'letrozole', 'anastrozole', 'exemestane'})
 _ENDOCRINE = _AROMATASE_INHIBITORS | {'fulvestrant', 'tamoxifen'}
 PARTNER_CLASSES: dict[str, frozenset[str]] = {
@@ -181,6 +192,60 @@ def component_alone(text: str, substances: list[str]) -> bool:
     return bool(given) and len(named | given) < len(substances)
 
 
+_WHOLE_PRODUCT = re.compile(r'\b(?:the combination|fixed(?:-dose)? combination|combinate|this medicinal product)\b')
+
+
+def names_a_component(text: str, substances: list[str], brands: list[str]) -> bool:
+    """True when the text names some but not all of a fixed combination's substances, and not the product itself.
+
+    The product has more than one substance; a brand, "the combination", "fixed combination", "combinate" or "this
+    medicinal product" names the product. Akynzeo "Palonosetron:", "oral palonosetron", "intravenous palonosetron",
+    "palonosetron 0.75 mg" are its component; "Netupitant and palonosetron combinate capsule" is the product.
+    """
+    if len(substances) < 2 or not text:
+        return False
+    lower = text.lower()
+    branded = any(re.search(rf'(?<![\w-]){re.escape(b.lower())}(?![\w-])', lower) for b in brands if b)
+    if branded or _WHOLE_PRODUCT.search(lower):
+        return False
+    words = re.findall(r'[^\W_]+', text)
+    named = {s for s in substances if _named(words, s)}
+    return 0 < len(named) < len(substances)
+
+
+_LIST_SPLIT = re.compile(r',\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+')
+_COMPARED = re.compile(r'\b(?:compared (?:to|with)|in addition to|than|versus|vs\.?)\b', re.IGNORECASE)
+_LIST_CUE = re.compile(r'\b(?:in combination with|combined with|monotherapy|alone|single[- ]agent)\b', re.IGNORECASE)
+
+
+def names_several_regimens(text: str | None) -> bool:
+    """True when the text has two or more regimen cues and compares none (see :py:func:`listed_regimens`)."""
+    return bool(text) and not _COMPARED.search(text or '') and len(_LIST_CUE.findall(text or '')) >= 2
+
+
+def listed_regimens(text: str | None, substances: list[str]) -> list[str]:
+    """The regimens a text lists, when it lists two or more; else empty.
+
+    The text is split at commas and at ``and`` / ``or``; a regimen is a piece with a regimen cue (``in combination
+    with``, ``monotherapy``, ``alone``, ``single-agent``) that names one of the product's substances, or abbreviates
+    it in capitals. Kaftrio's Table 4 lead-in lists "IVA/TEZ/ELX in combination with IVA", "TEZ/IVA in combination
+    with IVA" and "IVA monotherapy"; Revlimid's "lenalidomide in combination with melphalan and prednisone" is one.
+    Each regimen has one cue, and a text comparing regimens lists none: Capecitabine's "capecitabine in combination
+    treatment in addition to those seen with capecitabine monotherapy" is a table of combination reactions.
+    """
+    if not text or len(substances) == 0:
+        return []
+    if _COMPARED.search(text):
+        return []
+    pieces = [piece.strip(' .;:') for piece in _LIST_SPLIT.split(text)]
+    listed = [
+        piece
+        for piece in pieces
+        if len(_LIST_CUE.findall(piece)) == 1 and any(_named(re.findall(r'[^\W_]+', piece), s) for s in substances)
+    ]
+    return listed if len(listed) >= 2 else []
+
+
 def canonical_partner(name: str) -> str:
     """Lower-case a drug name, dropping parentheticals, doses and arm wording."""
     text = re.sub(r'\([^)]*\)', ' ', name.lower())
@@ -236,14 +301,19 @@ def brand_names(name: str | None) -> list[str]:
 
 
 def _partners(treatment: str, substances: list[str]) -> list[str] | None:
-    """Drug names after the first combination cue; None when any is not a plain drug name."""
+    """Drug names after the first combination cue; None when any is not a plain drug name.
+
+    An alternative repeating the cue is a partner too: Revlimid "in combination with dexamethasone, or with melphalan
+    and prednisone".
+    """
     text = NOT_A_CUE.sub(' ', treatment)
     cue = COMBINATION.search(text)
     if cue is None:
         return None
     tail = CUT.split(text[cue.end() :])[0]
     names = []
-    for piece in SPLIT.split(tail):
+    for part in SPLIT.split(tail):
+        piece = REPEATED_CUE.sub('', part)
         original = re.sub(r'\([^)]*\)', ' ', piece).strip()
         name = canonical_partner(piece)
         if not name:
@@ -254,6 +324,23 @@ def _partners(treatment: str, substances: list[str]) -> list[str] | None:
             return None
         names.append(name)
     own = {canonical_partner(s) for s in substances}
+    partners = sorted({n for n in names if n not in own})
+    return partners or None
+
+
+def _treated_with_partners(text: str, own: set[str]) -> list[str] | None:
+    """The partners of a "<drug>/<drug>-treated patients" text naming the product and other drugs, else None.
+
+    Kalydeco "ivacaftor/tezacaftor/elexacaftor-treated patients" is ivacaftor with tezacaftor and elexacaftor. Every
+    name must be a plain drug name, one of them the product's own; the product alone ("lenalidomide-treated
+    patients") is left to the typing pass.
+    """
+    found = TREATED.match(text)
+    if found is None:
+        return None
+    names = [canonical_partner(piece) for piece in SPLIT.split(found.group(1)) if piece.strip()]
+    if not names or not all(NAME.match(n) and not CLASS_WORDS.search(n) for n in names) or not set(names) & own:
+        return None
     partners = sorted({n for n in names if n not in own})
     return partners or None
 
@@ -297,11 +384,13 @@ def _type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, li
         return 'comparator', []
     if POOLED.search(text):
         return 'pooled', []
-    if SEQUENCE.search(text):
-        return 'sequence', []
     own = {canonical_partner(s) for s in substances} - {''}
+    if SEQUENCE.search(text):
+        return _sequence(text, own)
     if _alone_or_combination(text, own):
         return 'pooled', []
+    if (treated := _treated_with_partners(text, own)) is not None:
+        return 'combination', treated
     has_cue = COMBINATION.search(NOT_A_CUE.sub(' ', text)) is not None
     if ALONE.search(text):
         return None if has_cue else ('alone', [])
@@ -314,7 +403,26 @@ def _type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, li
     return None if partners is None else ('combination', partners)
 
 
+def _sequence(text: str, own: set[str]) -> tuple[str, list[str]] | None:
+    """A ``sequence``, unless what comes before or after the medicine is a procedure or a phase, not a drug.
+
+    "followed by docetaxel" is a sequence. A procedure (ASCT, allogeneic HSCT) or a phase ("maintenance") is no
+    partner: Opdivo "nivolumab use before and after allogeneic HSCT" and Revlimid "lenalidomide maintenance after
+    ASCT" name the medicine alone; a text left naming nothing is left to the typing pass.
+    """
+    rest = PROCEDURE_STEP.sub(' ', text)
+    if rest == text:
+        return 'sequence', []
+    if SEQUENCE.search(rest):
+        return 'sequence', []
+    pieces = [canonical_partner(piece) for piece in SPLIT.split(PATIENTS.sub('', rest)) if piece.strip()]
+    if own and pieces and all(piece in own for piece in pieces):
+        return 'alone', []
+    return None
+
+
 REGIMEN_MODEL = 'side_effects_regimen'
+
 TYPING_MODEL = 'side_effects_regtype'
 # names of the models in the record store
 REGIMEN_EFFORT = 'low'
@@ -549,7 +657,7 @@ def type_regimens(
     pairs = pairs.filter(pl.col('text').is_not_null()).select('emaProductNumber', 'text').unique(maintain_order=True)
     inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
     brands = product_brands(products)
-    revision = _revision_of('regimen_type', RegimenType)
+    revision = _revision_of(TYPING_PROMPT, RegimenType)
     decided: dict[tuple[str, str], tuple[str, list[str]]] = {}
     contents: dict[str, list[dict]] = {}
     texts: dict[tuple[str, str], str] = {}
@@ -569,7 +677,7 @@ def type_regimens(
     outputs, errors = _run(
         contents,
         response_model=RegimenType,
-        prompt='regimen_type',
+        prompt=TYPING_PROMPT,
         record_model=TYPING_MODEL,
         batch_tag='side_effects_regtype',
         store_uri=store_uri,

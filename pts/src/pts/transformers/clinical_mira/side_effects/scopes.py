@@ -1,7 +1,11 @@
 """Scope statements carried over the contexts in page order, and the label-level regimen defaults."""
 
+import re
+import unicodedata
+
 import polars as pl
 
+from pts.transformers.clinical_mira.side_effects.regimens import names_several_regimens, regimen_candidate
 from pts.transformers.clinical_mira.side_effects.structure import CLINICAL, POSTMARKETING, table_key_expr
 
 LEVELS = ('row', 'footnote', 'column', 'caption', 'heading', 'section', 'main_regimen', 'indication')
@@ -70,19 +74,43 @@ def _page_texts(units: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+_PREFIX = 40
+"""How many characters of a statement's text are enough to find it when the whole text is not on its page."""
+
+
+def _position(page: pl.Expr, alt: pl.Expr, following: pl.Expr) -> pl.Expr:
+    """Where a statement's ``scopeKey`` is in the searchable ``page`` text (see :py:func:`scopes_frame`)."""
+    key = pl.col('scopeKey')
+    squashed = key.str.replace_all(r'[\s-]+', '')
+    in_alt = pl.when(squashed != '').then(alt.str.find(squashed, literal=True))
+    scaled = (in_alt * page.str.len_bytes() / alt.str.len_bytes().clip(lower_bound=1)).floor().cast(pl.Int64)
+    return pl.coalesce(
+        page.str.find(key, literal=True),
+        page.str.find(key.str.slice(0, _PREFIX), literal=True),
+        scaled,
+        pl.when(following).then(page.str.len_bytes()).otherwise(0),
+    ).cast(pl.Int64)
+
+
 def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> pl.DataFrame:
     """The scope statements merged across runs, one row per product, SmPC, page, scope key and ``appliesTo``.
 
     ``scopeKey`` is the statement's searchable text and ``appliesTo`` the table key of a table number, else
     ``following text`` or ``section``. ``level`` is ``caption``, ``heading`` or ``section`` from it; a statement
-    applying to anything else is dropped. ``text``, ``treatment`` and ``source`` are the most frequent over the runs,
-    and ``agreement`` the share of the ``runs`` configured runs that give the statement. A statement whose text names
-    both clinical trials and post-marketing data has no source. A statement is kept when at
-    least half the runs give it. ``position`` is where the statement's text is in its unit's page text, or 0 (the top
-    of the page) when it is not found.
+    applying to anything else is dropped. A statement disclaiming the rates as the treatment's own (Opdivo "may not
+    be fully attributable to nivolumab alone or in combination …") states no treatment. ``text``, ``treatment`` and
+    ``source`` are the most frequent over the runs, and ``agreement`` the share of the ``runs`` configured runs that
+    give the statement. A statement whose text names both clinical trials and post-marketing data has no source. A
+    statement is kept when at least half the runs give it. ``position`` is where the statement's text is in its
+    unit's page text: the whole text, else its first :py:data:`_PREFIX` characters, else where it is in the page's
+    pdfium-order text (squashed, scaled to the page text's length). Not found, a ``following text`` statement is at
+    the end of its page, so it never applies to the text above it; any other is at the top (0).
     """
     applies = _searchable(pl.col('applies_to'))
     tables = table_key_expr(pl.col('applies_to'))
+    alt = units['page_text_alt'] if 'page_text_alt' in units.columns else pl.lit(None, dtype=pl.String)
+    page = _searchable(pl.col('page_text'))
+    alt_text = _squashed(pl.col('_alt').fill_null(''))
     merged = (
         extractions
         .filter(pl.col('output').is_not_null())
@@ -90,7 +118,12 @@ def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> p
         .explode('scope_statements')
         .filter(pl.col('scope_statements').is_not_null())
         .unnest('scope_statements')
-        .join(units.select('unit_key', 'ema_product_number', 'smpc_id', 'page', 'page_text'), on='unit_key')
+        .join(
+            units.with_columns(_alt=alt).select(
+                'unit_key', 'ema_product_number', 'smpc_id', 'page', 'page_text', '_alt'
+            ),
+            on='unit_key',
+        )
         .with_columns(
             level=pl
             .when(applies == 'section')
@@ -111,17 +144,14 @@ def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> p
             pl.when(pl.col('level') == 'caption').then('tableKey').otherwise(applies).alias('appliesTo'),
             'run',
             pl.col('text').str.normalize('NFKC').str.replace_all(r'\s+', ' ').str.strip_chars(),
-            pl.col('treatment').str.strip_chars().replace('', None),
+            pl
+            .when(~_disclaims(pl.col('scopeKey')))
+            .then(pl.col('treatment').str.strip_chars().replace('', None))
+            .alias('treatment'),
             pl.when(~_both_sources(pl.col('scopeKey'))).then(pl.col('source')).alias('source'),
             'level',
             'tableKey',
-            pl
-            .col('page_text')
-            .pipe(_searchable)
-            .str.find(pl.col('scopeKey'), literal=True)
-            .fill_null(0)
-            .cast(pl.Int64)
-            .alias('position'),
+            _position(page, alt_text, pl.col('level') == 'heading').alias('position'),
         )
     )
     return (
@@ -141,6 +171,16 @@ def scopes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -> p
         .cast(SCOPES_SCHEMA)
         .sort('emaProductNumber', 'smpcId', 'page', 'position', 'scopeKey', 'appliesTo')
     )
+
+
+_DISCLAIMER = r'\bnot (?:be )?(?:fully |entirely |solely )?attributable\b'
+"""A statement that the rates may not be the treatment's own: Opdivo "may not be fully attributable to nivolumab
+alone or in combination with other therapeutic agents"."""
+
+
+def _disclaims(text: pl.Expr) -> pl.Expr:
+    """True for a statement disclaiming that the rates are the treatment's own: it states no treatment."""
+    return text.str.contains(_DISCLAIMER)
 
 
 def _order(page: pl.Expr, position: pl.Expr) -> pl.Expr:
@@ -182,10 +222,23 @@ def _caption_source(caption: pl.Expr) -> pl.Expr:
 
 
 def _carry(
-    frame: pl.DataFrame, scopes: pl.DataFrame, level: str, field: str, name: str, *, by: list[str], strategy: str
+    frame: pl.DataFrame,
+    scopes: pl.DataFrame,
+    level: str,
+    field: str,
+    name: str,
+    *,
+    by: list[str],
+    strategy: str,
+    stated_only: bool = True,
 ) -> pl.DataFrame:
-    """``frame`` with ``name``, the ``field`` of the nearest ``level`` statement stating one, and ``_<name>Order``."""
-    stated = _statements(scopes.filter(pl.col(field).is_not_null()), level, by=by).select(
+    """``frame`` with ``name``, the ``field`` of the nearest ``level`` statement, and ``_<name>Order``.
+
+    The nearest statement stating the ``field``; with ``stated_only`` false, the nearest statement, which may state
+    none.
+    """
+    candidates = scopes.filter(pl.col(field).is_not_null()) if stated_only else scopes
+    stated = _statements(candidates, level, by=by).select(
         *by, pl.col('_order').alias(f'_{name}Order'), pl.col(field).alias(name)
     )
     return frame.join_asof(
@@ -199,6 +252,149 @@ def _carry(
     )
 
 
+_DESCRIPTION = re.compile(
+    r'description of (?:selected |specific |certain |some )?(?:adverse (?:drug )?reactions?|undesirable effects)'
+)
+"""The sub-section of 4.8 whose sub-headings each start a scope of their own."""
+_SUBHEADING_CHARS = 80
+_SUBHEADING_WORDS = 10
+_BULLET = '•▪-\u2013· '
+
+
+def _searchable_text(text: str) -> str:
+    """:py:func:`_searchable` on one string."""
+    return ' '.join(unicodedata.normalize('NFKC', text).replace('\u00ad', '').split()).lower()
+
+
+def is_subheading(line: str, before: str | None, after: str | None) -> bool:
+    """True for a pdfium text line that is a sub-heading: a short title between two sentences.
+
+    It has at most :py:data:`_SUBHEADING_WORDS` words, starts with a capital, does not end a sentence or a clause
+    (``.``, ``,``, ``;``) and is not a table caption; the line before ends a sentence (``.``, ``:``, ``)``) or is
+    the sub-section's title, and the line after starts one. Revlimid "Venous thromboembolism", "Allergic reactions
+    and severe skin reactions", Akynzeo "Palonosetron:".
+    """
+    text = line.strip().lstrip(_BULLET).strip()
+    following = (after or '').strip().lstrip(_BULLET).strip()
+    return bool(
+        3 <= len(text) <= _SUBHEADING_CHARS
+        and len(text.split()) <= _SUBHEADING_WORDS
+        and text[0].isupper()
+        and text[-1] not in '.,;'
+        and not text.lower().startswith('table')
+        and bool(before)
+        and ((before or '').rstrip()[-1:] in ('.', ':', ')') or _DESCRIPTION.search(_searchable_text(before or '')))
+        and bool(following)
+        and (following[0].isupper() or following[0].isdigit())
+    )
+
+
+def _subheadings(units: pl.DataFrame) -> pl.DataFrame:
+    """The sub-headings after "Description of selected adverse reactions", as heading statements stating nothing.
+
+    One row per sub-heading (see :py:func:`is_subheading`) of each SmPC's pdfium-order text from the page where the
+    sub-section starts on, placed where it is in the searchable page text; a line not found there is left out.
+    """
+    alt = units['page_text_alt'] if 'page_text_alt' in units.columns else pl.lit(None, dtype=pl.String)
+    pages = (
+        units
+        .with_columns(_alt=alt)
+        .select('ema_product_number', 'smpc_id', 'page', 'page_text', '_alt')
+        .unique(['smpc_id', 'page'], keep='first')
+        .sort('smpc_id', 'page')
+    )
+    started: set[str] = set()
+    rows = []
+    for product, smpc, page, text, alt_text in pages.iter_rows():
+        lines = [line for line in (alt_text or '').split('\n') if line.strip()]
+        start = 0
+        if smpc not in started:
+            found = next((i for i, line in enumerate(lines) if _DESCRIPTION.search(_searchable_text(line))), None)
+            if found is None:
+                continue
+            started.add(smpc)
+            start = found + 1
+        searchable, at = _searchable_text(text or ''), 0
+        for i in range(start, len(lines)):
+            before = lines[i - 1] if i > 0 else None
+            after = lines[i + 1] if i + 1 < len(lines) else None
+            if not is_subheading(lines[i], before, after):
+                continue
+            position = searchable.find(_searchable_text(lines[i].strip().lstrip(_BULLET)), at)
+            if position >= 0:
+                rows.append((product, smpc, page, position))
+                at = position
+    return pl.DataFrame(
+        rows,
+        schema={'emaProductNumber': pl.String, 'smpcId': pl.String, 'page': pl.Int64, 'position': pl.Int64},
+        orient='row',
+    ).with_columns(
+        level=pl.lit('heading'),
+        agreement=pl.lit(0.0),
+        scopeKey=pl.lit(''),
+        treatment=pl.lit(None, dtype=pl.String),
+        source=pl.lit(None, dtype=pl.String),
+    )
+
+
+def _lead_ins(placed: pl.DataFrame, headings: pl.DataFrame, by: list[str]) -> pl.DataFrame:
+    """The heading treatment each numbered table takes: its lead-in's, when the latest heading before it is one.
+
+    The lead-in is the latest heading statement before the table's first context with no other context between the
+    two (Kaftrio "Table 4 reflects adverse reactions observed with …"). A heading printed inside the table's span or
+    after it never applies to it, and neither does one with other text between it and the table (Keytruda SmPC 2's
+    TKI paragraph before Table 2).
+    """
+    tables = (
+        placed
+        .filter(pl.col('_tableKey').is_not_null())
+        .group_by(*by, '_tableKey')
+        .agg((pl.col('_order').min() - 1).alias('_before'))
+        .sort('_before')
+    )
+    stated = _statements(headings, 'heading', by=by).select(
+        *by, pl.col('_order').alias('_leadOrder'), pl.col('treatment').alias('_leadText')
+    )
+    last = placed.select(*by, pl.col('_order').alias('_lastOrder')).unique().sort('_lastOrder')
+    return (
+        tables
+        .join_asof(stated, left_on='_before', right_on='_leadOrder', by=by, strategy='backward', check_sortedness=False)
+        .join_asof(last, left_on='_before', right_on='_lastOrder', by=by, strategy='backward', check_sortedness=False)
+        .filter(
+            pl.col('_leadOrder').is_not_null()
+            & (pl.col('_lastOrder').is_null() | (pl.col('_lastOrder') < pl.col('_leadOrder')))
+        )
+        .select(*by, '_tableKey', '_leadOrder', '_leadText')
+    )
+
+
+def _caption_leads(placed: pl.DataFrame, captions: pl.DataFrame, table: list[str]) -> pl.DataFrame:
+    """Per numbered table, the treatment of the latest ``caption`` statement stating one before its first context.
+
+    Only a lead-in naming several regimens (see :py:func:`.regimens.names_several_regimens`) is kept: Kaftrio's "Table
+    4 reflects adverse reactions observed with …" leads into the table; Kyinsu's footnotes, which the model gives as
+    Table 2 statements after the table starts, do not, and neither does a lead-in naming the product alone (005556
+    "Table 1 provides all adverse reactions … with bevacizumab").
+    """
+    starts = (
+        placed
+        .filter(pl.col('_tableKey').is_not_null())
+        .group_by(*table)
+        .agg((pl.col('_order').min() - 1).alias('_start'))
+        .sort('_start')
+    )
+    stated = _statements(captions.filter(pl.col('treatment').is_not_null()), 'caption', by=table).select(
+        *table, '_order', pl.col('treatment').alias('_captionLead')
+    )
+    several = pl.col('_captionLead').map_elements(names_several_regimens, return_dtype=pl.Boolean)
+    return (
+        starts
+        .join_asof(stated, left_on='_start', right_on='_order', by=table, strategy='backward', check_sortedness=False)
+        .filter(several.fill_null(value=False))
+        .select(*table, '_captionLead')
+    )
+
+
 def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """``contexts`` with the treatment and source each level states for them.
 
@@ -208,10 +404,19 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
     lines of multi-line cells, so Invega p11's cell quotes are found only in the pdfium text. Treatment and source
     are carried apart: a statement stating only one replaces only that one. For each, a context takes:
     - the latest ``section`` statement at or before it;
-    - the latest ``heading`` statement at or before it with no ``section`` statement between the two;
-    - its own ``tableCaption``, else a ``caption`` statement with its table key in the same SmPC: the latest before
-      it, else the first after it (a paragraph after the table). A source the own caption does not name comes from
-      the statements.
+    - the latest ``heading`` statement at or before it with no ``section`` statement between the two. For the
+      treatment, a heading stating none ends the one before it, and so does each sub-heading after "Description of
+      selected adverse reactions" (see :py:func:`_subheadings`): Revlimid's "lenalidomide with dexamethasone" DVT
+      paragraph does not reach "Allergic reactions". A context of a numbered table takes only the table's lead-in
+      (see :py:func:`_lead_ins`): a heading printed inside or after the table, or above other text, never reaches its
+      rows, continuation pages or footnotes (Sprycel Table 6b, Keytruda's footnote list);
+    - its own ``tableCaption`` when it passes :py:func:`.regimens.regimen_candidate`, else a lead-in naming
+      several regimens before the table's first context (see :py:func:`_caption_leads`), else its own
+      caption; without an own caption, a ``caption`` statement with its table key in the same SmPC: the latest before
+      it, else the first after it (a paragraph after the table). Kaftrio's "Table 4: Adverse reactions" leaves the
+      table to its lead-in, "Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA,
+      TEZ/IVA in combination with IVA, and IVA monotherapy". A source the own caption does not name comes from the
+      statements.
 
     A caption or statement naming both clinical trials and post-marketing data states no source, and an own caption
     naming both takes no statement's source either.
@@ -252,12 +457,23 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
     own = pl.col('tableCaption').is_not_null()
     caption = _searchable(pl.col('tableCaption'))
     captions = scopes.rename({'tableKey': '_tableKey'})
+    headings = pl.concat([scopes, _subheadings(units)], how='diagonal_relaxed')
     carried = placed
     for field, kind in (('treatment', 'Text'), ('source', 'Source')):
+        treatment = field == 'treatment'
         carried = (
             carried
             .pipe(_carry, scopes, 'section', field, f'section{kind}', by=smpc, strategy='backward')
-            .pipe(_carry, scopes, 'heading', field, f'_heading{kind}', by=smpc, strategy='backward')
+            .pipe(
+                _carry,
+                headings if treatment else scopes,
+                'heading',
+                field,
+                f'_heading{kind}',
+                by=smpc,
+                strategy='backward',
+                stated_only=not treatment,
+            )
             .pipe(_carry, captions, 'caption', field, f'_before{kind}', by=table, strategy='backward')
             .pipe(_carry, captions, 'caption', field, f'_after{kind}', by=table, strategy='forward')
             .with_columns(
@@ -272,12 +488,31 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
                 pl.when(keyed).then(pl.coalesce(f'_before{kind}', f'_after{kind}')).alias(f'_caption{kind}'),
             )
         )
+    carried = (
+        carried
+        .join(_lead_ins(placed, headings, smpc), on=[*smpc, '_tableKey'], how='left', nulls_equal=False)
+        .join(_caption_leads(placed, captions, table), on=table, how='left', nulls_equal=False)
+        .with_columns(
+            # a section statement after the lead-in ends it too
+            headingText=pl
+            .when(~keyed)
+            .then('headingText')
+            .when(pl.col('_sectionTextOrder').is_null() | (pl.col('_leadOrder') > pl.col('_sectionTextOrder')))
+            .then('_leadText')
+        )
+    )
     return (
         carried
         .with_columns(
             footnoteText=pl.col('rowFootnotes').list.first().struct.field('text'),
             columnText=pl.col('columnHeader'),
-            captionText=pl.when(own).then(pl.col('tableCaption')).otherwise(pl.col('_captionText')),
+            # an own caption stating no treatment leaves it to the statements: Kaftrio "Table 4: Adverse reactions"
+            captionText=pl
+            .when(own & pl.col('tableCaption').map_elements(regimen_candidate, return_dtype=pl.Boolean))
+            .then(pl.col('tableCaption'))
+            .when(own)
+            .then(pl.coalesce('_captionLead', 'tableCaption'))
+            .otherwise('_captionText'),
             # an own caption naming both sources states none: no statement's source fills it
             captionSource=pl
             .when(own & _both_sources(caption))

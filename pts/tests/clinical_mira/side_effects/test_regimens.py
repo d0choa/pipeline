@@ -17,6 +17,8 @@ from pts.transformers.clinical_mira.side_effects.regimens import (
     canonical_partner,
     canonical_partners,
     component_alone,
+    listed_regimens,
+    names_a_component,
     read_main_regimens,
     regimen_candidate,
     regimen_texts,
@@ -40,7 +42,10 @@ from pts.transformers.clinical_mira.side_effects.units import Unit
         ('placebo', ('comparator', [])),
         ('comparator: methotrexate alone', ('comparator', [])),
         ('pooled safety analysis', ('pooled', [])),
-        ('followed by allogeneic HSCT', ('sequence', [])),
+        # a procedure is no partner: no sequence (Task 12f; this case was a sequence before)
+        ('followed by allogeneic HSCT', None),
+        ('followed by docetaxel', ('sequence', [])),
+        ('pembrolizumab use before and after allogeneic HSCT', ('alone', [])),
         (
             'nivolumab 240 mg every 2 weeks in combination with cabozantinib 40 mg once daily',
             ('combination', ['cabozantinib']),
@@ -720,3 +725,88 @@ def test_brand_reaches_the_typing_rules(tmp_path: Path) -> None:
 )
 def test_brand_names(name, brands):
     assert brand_names(name) == brands
+
+
+AKYNZEO = ['netupitant', 'palonosetron']
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        # Akynzeo's "Description of selected adverse reactions": a sub-heading and sentences on one substance
+        ('Palonosetron:', True),
+        ('oral palonosetron', True),
+        ('intravenous palonosetron', True),
+        ('palonosetron 0.75 mg', True),
+        # the product itself
+        ('Netupitant and palonosetron combinate capsule', False),
+        ('Akynzeo', False),
+        ('netupitant/palonosetron', False),
+    ],
+)
+def test_names_a_component(text, expected):
+    assert names_a_component(text, AKYNZEO, ['Akynzeo']) is expected
+
+
+def test_names_a_component_needs_a_fixed_combination():
+    assert names_a_component('oral palonosetron', ['palonosetron'], []) is False
+
+
+@pytest.mark.parametrize(
+    ('text', 'own', 'expected'),
+    [
+        # Revlimid Table 2 footnote ◊: each regimen repeats its cue
+        (
+            (
+                'Adverse reactions reported as serious in clinical trials in patients with multiple myeloma treated '
+                'with lenalidomide in combination with dexamethasone, or with melphalan and prednisone'
+            ),
+            ['lenalidomide'],
+            ('combination', ['dexamethasone', 'melphalan', 'prednisone']),
+        ),
+        # Kalydeco p15 Table 4: the arm of the product's own combination
+        (
+            'ivacaftor/tezacaftor/elexacaftor-treated patients',
+            ['ivacaftor'],
+            ('combination', ['elexacaftor', 'tezacaftor']),
+        ),
+        ('lenalidomide/rituximab treated patients', ['lenalidomide'], ('combination', ['rituximab'])),
+        # the product alone is left to the typing pass
+        ('lenalidomide-treated patients', ['lenalidomide'], None),
+    ],
+)
+def test_regimens_named_in_a_footnote_or_an_arm(text, own, expected):
+    assert type_regimen(text, own) == expected
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'expected'),
+    [
+        (
+            (
+                'Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA, TEZ/IVA in '
+                'combination with IVA, and IVA monotherapy.'
+            ),
+            ['ivacaftor', 'tezacaftor', 'elexacaftor'],
+            [
+                'Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA',
+                'TEZ/IVA in combination with IVA',
+                'IVA monotherapy',
+            ],
+        ),
+        # one regimen with two partners
+        ('lenalidomide in combination with melphalan and prednisone', ['lenalidomide'], []),
+        # Capecitabine Table 6: a table of combination reactions, compared to monotherapy
+        (
+            (
+                'Summary of related ADRs reported in patients treated with capecitabine in combination treatment in '
+                'addition to those seen with capecitabine monotherapy or seen at a higher frequency grouping compared '
+                'to capecitabine monotherapy'
+            ),
+            ['capecitabine'],
+            [],
+        ),
+    ],
+)
+def test_listed_regimens(text, substances, expected):
+    assert listed_regimens(text, substances) == expected

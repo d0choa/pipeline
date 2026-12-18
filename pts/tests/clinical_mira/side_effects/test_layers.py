@@ -188,8 +188,17 @@ def test_summary_derived_category_from_percent(percent, band):
 
 
 def test_summary_derived_category_ignores_comparator():
-    row = summary([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')]).row(0, named=True)
+    contexts = [
+        ctx('1', frequencyPercent=12.0, treatmentDescription='placebo'),
+        ctx('1', treatmentDescription='Monotherapy', evidenceQuote='other quote'),
+    ]
+    row = summary(contexts).row(0, named=True)
     assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
+
+
+def test_comparator_arm_alone_gives_no_row():
+    # a comparator arm is nobody's side effect: an event stated only for it is no row
+    assert summary([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')]).height == 0
 
 
 def test_summary_category_agreement_weighted():
@@ -809,7 +818,11 @@ def test_population_keeps_active_arm_against_placebo(treatment):
 
 @pytest.mark.parametrize('treatment', ['comparator: chemotherapy alone', 'placebo', 'SOCT'])
 def test_population_drops_comparator_arm_by_prefix(treatment):
-    assert _entries([ctx('1', frequencyWord='common', treatmentDescription=treatment)]) == []
+    contexts = [
+        ctx('1', frequencyWord='common', treatmentDescription=treatment),
+        ctx('1', treatmentDescription='Monotherapy', evidenceQuote='other quote'),
+    ]
+    assert _entries(contexts) == []
 
 
 @pytest.mark.parametrize(
