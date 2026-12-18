@@ -300,6 +300,34 @@ def test_half_units_keys():
     assert (first.page, first.smpc_id, first.has_context) == (unit.page, unit.smpc_id, unit.has_context)
 
 
+def test_half_units_second_half_has_its_context_page():
+    unit = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')[0]
+    assert not unit.has_context
+
+    first, second = half_units(unit)
+
+    assert not first.has_context
+    assert second.has_context
+    assert _pages(second.pdf) == 2
+
+
+def test_half_units_of_a_half_are_quarters_with_their_context_page():
+    unit = build_units(read('vaxchora_4_8.pdf'), 'EMEA/H/C/003876')[0]
+    _, second = half_units(unit)
+    left, bottom, right, top = _last_box(second.pdf)
+    mid = (bottom + top) / 2
+
+    upper, lower = half_units(second)
+
+    assert upper.unit_key == f'{unit.unit_key}|half=2|half=1'
+    assert lower.unit_key == f'{unit.unit_key}|half=2|half=2'
+    # the quarter above the cut keeps the half's context page, the top half of the page
+    assert _pages(upper.pdf) == _pages(lower.pdf) == 2
+    assert _page_box(upper.pdf, 0) == pytest.approx(_page_box(second.pdf, 0))
+    assert _last_box(upper.pdf) == pytest.approx((left, mid - 18, right, top))
+    assert _last_box(lower.pdf) == pytest.approx((left, bottom, right, mid + 18))
+
+
 def _loose(*pages: list[str]) -> list[tuple[int, float, str]]:
     """pdfium-style lines: each page's lines in text order."""
     return [(page, float(n), text) for page, lines in enumerate(pages) for n, text in enumerate(lines)]
@@ -330,6 +358,19 @@ def test_pages_to_read_section_runs_to_the_document_end():
     assert pages_to_read(lines, 4) == {0, 1, 2, 3}
 
 
+def test_pages_to_read_includes_first_page():
+    # Pomalidomide Teva (006302): pdfium's text of page 0 misses its "1. NAME OF THE MEDICINAL PRODUCT"
+    lines = _loose(['Pomalidomide Teva 1 mg hard capsules'], ['4.8 Undesirable effects'], ['4.9 Overdose'])
+    assert pages_to_read(lines, 3) == {0, 1, 2}
+
+
+def test_first_page_read_keeps_the_smpc_ids():
+    # pdfplumber reading page 0 renumbers only a PDF whose page-0 SmPC start pdfium missed (006302: #0 back to #1)
+    assert {u.smpc_id for u in build_units(read('vaxchora_4_8.pdf'), 'X')} == {'X#1'}
+    assert {u.smpc_id for u in build_units(read('two_smpcs.pdf'), 'X')} == {'X#1'}
+    assert {u.smpc_id for u in build_units(read('offset_cropbox.pdf'), 'X')} == {'X#0'}
+
+
 def test_pages_to_read_falls_back_to_every_page():
     assert pages_to_read(_loose(['1. NAME OF THE MEDICINAL PRODUCT', 'Drug A'], ['4.9 Overdose']), 2) is None
     far = _loose(['4.8 Undesirable effects'], *[['rash']] * MAX_SECTION_PAGES, ['4.9 Overdose'])
@@ -356,7 +397,8 @@ def test_find_sections_reads_only_the_chosen_pages(monkeypatch):
         units, '_plumber_lines', lambda doc, indices: read_pages.append(list(indices)) or plumber_lines(doc, indices)
     )
     [section] = find_sections(read('vaxchora_4_8.pdf'))
-    assert read_pages == [[1, 4, 5]]  # the SmPC start, the 4.8 page and the 4.9 page; not the title or 4.4 pages
+    # the first page, the SmPC start, the 4.8 page and the 4.9 page; not the 4.4 pages
+    assert read_pages == [[0, 1, 4, 5]]
     assert [page for page, _ in section.pages] == [4, 5]
 
 

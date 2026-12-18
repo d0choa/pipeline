@@ -460,6 +460,21 @@ def test_retry_without_output_keeps_the_first_attempt(tmp_path: Path) -> None:
     assert products.filter(pl.col('units') > 0)['status'].to_list() == ['extracted', 'extracted']
 
 
+def test_capped_retry_is_not_pending_on_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retry stopped at max_tokens is final: a rerun at max_compute 0 computes nothing and keeps the first attempt."""
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    batches = FakeBatches(by_extraction_batch={1: _unquoted(6, 10)}, capped={extract.record_text(units[0], 1, 2)})
+    first = _stage_capped(tmp_path, batches)
+    assert first['retried'] == len(units) - 1
+    shutil.rmtree(tmp_path / 'side_effects')
+    monkeypatch.delenv('SE_TEST_WORKSPACE', raising=False)
+
+    stats = _stage_capped(tmp_path, batches, max_compute=0, workspace_id_env='SE_TEST_WORKSPACE')
+
+    assert stats['retried'] == len(units) - 1
+    assert stats['published'] is True
+
+
 def _canonical(term: str | None) -> dict:
     return {'adverse_events': [{**EXTRACTION['adverse_events'][0], 'term_canonical': term}]}
 
@@ -571,11 +586,100 @@ def test_capped_unit_with_stored_halves_is_not_pending(tmp_path: Path, monkeypat
     assert stats['halved'] == 1
 
 
-def test_capped_unit_with_a_capped_half_is_not_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tecvayli p18: half 1 ok, half 2 stopped at max_tokens. A capped half is final, so nothing is to compute."""
+def test_capped_unit_with_a_capped_half_without_quarters_is_pending(tmp_path: Path) -> None:
+    """Tecvayli p18: half 1 ok, half 2 stopped at max_tokens. Half 2's quarters are still to compute."""
     unit, (first, second) = _capped_page()
+    settings = _settings(tmp_path)
+    batches = FakeBatches(capped={extract.record_text(unit, 1), extract.record_text(second, 1, 3)})
+    for part, attempt in ((unit, 1), (first, 3), (second, 3)):
+        extract.extract_units(
+            [part],
+            run=1,
+            attempt=attempt,
+            store_uri=settings.store_uri,
+            snapshot='v1',
+            config=_config(tmp_path),
+            client=_client(batches),
+        )
+    revision = _revision(settings)
+
+    assert module._pending([unit], 1, settings.store_uri, revision, _config(tmp_path)) == 1
+
+
+def _quarter_answers(unit: Any) -> tuple[set[str], dict[str, dict]]:
+    """Run 1 of ``unit`` and its half 2 stop at max_tokens; half 1 and half 2's quarters each name one event."""
+    first, second = half_units(unit)
+    upper, lower = half_units(second)
     capped = {extract.record_text(unit, 1), extract.record_text(second, 1, 3)}
-    by_text = {extract.record_text(first, 1, 3): _event('headache', 'headache')}
+    by_text = {
+        extract.record_text(first, 1, 3): _event('headache', 'headache'),
+        extract.record_text(upper, 1, 4): _event('vomiting', 'vomiting (3.8% vs 0.2%)'),
+        extract.record_text(lower, 1, 4): _event('diarrhoea', 'diarrhoea'),
+    }
+    return capped, by_text
+
+
+def test_capped_half_split_into_quarters(tmp_path: Path) -> None:
+    unit, (_, second) = _capped_page()
+    capped, by_text = _quarter_answers(unit)
+    batches = FakeBatches(capped=capped, by_text=by_text)
+
+    stats = _stage_capped(tmp_path, batches)
+
+    assert stats['products'] == {'extracted': 1, 'no_section': 0, 'failed': 0}
+    assert stats['halved'] == 1
+    assert stats['quartered'] == 1
+    contexts = _read(tmp_path, stats, 'contexts').filter(pl.col('adverseEvent').is_in(['vomiting', 'diarrhoea']))
+    assert sorted(contexts['adverseEvent'].to_list()) == ['diarrhoea', 'vomiting']
+    assert contexts['unitKeys'].to_list() == [[unit.unit_key]] * 2
+    assert contexts['agreement'].to_list() == [pytest.approx(1 / 3)] * 2
+    quarter_ids = {custom_id(extract.record_text(q, 1, 4)) for q in half_units(second)}
+    sent = [r['custom_id'] for requests in batches.created for r in requests]
+    assert sorted(i for i in sent if i in quarter_ids) == sorted(quarter_ids)
+    metadata = json.loads((tmp_path / 'side_effects' / stats['tag'] / 'summary' / 'metadata.json').read_text())
+    assert metadata['counts']['quartered'] == 1
+
+
+def test_quarters_merge_in_page_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    unit, _ = _capped_page()
+    capped, by_text = _quarter_answers(unit)
+    merged = []
+    merge_parts = module.merge_parts
+    monkeypatch.setattr(module, 'merge_parts', lambda parts, schema: merged.append(parts) or merge_parts(parts, schema))
+
+    _stage_capped(tmp_path, FakeBatches(capped=capped, by_text=by_text))
+
+    [parts] = merged
+    # half 1, then half 2's quarters
+    assert [json.loads(part)['adverse_events'][0]['adverse_event'] for part in parts] == [
+        'headache',
+        'vomiting',
+        'diarrhoea',
+    ]
+
+
+def test_capped_quarter_fails_product(tmp_path: Path) -> None:
+    unit, (_, second) = _capped_page()
+    capped, by_text = _quarter_answers(unit)
+    upper, _ = half_units(second)
+    capped.add(extract.record_text(upper, 1, 4))
+
+    stats = _stage_capped(tmp_path, FakeBatches(capped=capped, by_text=by_text))
+
+    assert stats['halved'] == 0
+    assert stats['quartered'] == 1
+    assert stats['products'] == {'extracted': 0, 'no_section': 0, 'failed': 1}
+    products = _read(tmp_path, stats, 'products')
+    assert products['status'].to_list() == ['failed']
+    assert products['error'].to_list() == ['max_tokens']
+
+
+def test_quartered_unit_not_pending_on_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rerun with no client and no workspace: every leaf is stored, one quarter capped at the last depth."""
+    unit, (_, second) = _capped_page()
+    capped, by_text = _quarter_answers(unit)
+    upper, _ = half_units(second)
+    capped.add(extract.record_text(upper, 1, 4))
     _stage_capped(tmp_path, FakeBatches(capped=capped, by_text=by_text))
     shutil.rmtree(tmp_path / 'side_effects')
     monkeypatch.delenv('SE_TEST_WORKSPACE', raising=False)
@@ -587,7 +691,25 @@ def test_capped_unit_with_a_capped_half_is_not_pending(tmp_path: Path, monkeypat
     stats = stage_side_effects(
         _source(tmp_path, [ROWS[1]]), str(tmp_path / 'side_effects'), settings, _config(tmp_path), client=None
     )
-    assert stats['halved'] == 0
+    assert stats['quartered'] == 1
+    assert stats['products'] == {'extracted': 0, 'no_section': 0, 'failed': 1}
+
+
+def test_quarters_count_towards_max_compute(tmp_path: Path) -> None:
+    unit, _ = _capped_page()
+    units = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')
+    capped, by_text = _quarter_answers(unit)
+    batches = FakeBatches(capped=capped, by_text=by_text)
+    first_pass, halves, quarters = 3 * len(units), 2, 2
+
+    with pytest.raises(ComputeTooLarge, match='quarter-page'):
+        _stage_capped(tmp_path, batches, max_compute=first_pass + halves + quarters - 1)
+    assert not (tmp_path / 'side_effects').exists()
+
+    stats = _stage_capped(tmp_path, batches, max_compute=first_pass + halves + quarters)
+
+    assert stats['quartered'] == 1
+    assert stats['published'] is True
 
 
 def test_capped_unit_without_stored_halves_is_pending(tmp_path: Path) -> None:
@@ -603,17 +725,15 @@ def test_capped_unit_without_stored_halves_is_pending(tmp_path: Path) -> None:
     assert module._pending([unit], 1, settings.store_uri, revision, _config(tmp_path)) == 1
 
 
-def test_half_retry_still_capped_stays_failed(tmp_path: Path) -> None:
+def test_half_retry_still_capped_is_quartered(tmp_path: Path) -> None:
     unit, (first, _) = _capped_page()
     batches = FakeBatches(capped={extract.record_text(unit, 1), extract.record_text(first, 1, 3)})
 
     stats = _stage_capped(tmp_path, batches)
 
-    assert stats['halved'] == 0
-    assert stats['products'] == {'extracted': 0, 'no_section': 0, 'failed': 1}
-    products = _read(tmp_path, stats, 'products')
-    assert products['status'].to_list() == ['failed']
-    assert products['error'].to_list() == ['max_tokens']
+    assert stats['halved'] == 1
+    assert stats['quartered'] == 1
+    assert stats['products'] == {'extracted': 1, 'no_section': 0, 'failed': 0}
 
 
 def test_halves_merge_duplicate_event_once(tmp_path: Path) -> None:
@@ -653,7 +773,7 @@ def test_capped_unit_run_stored_by_an_earlier_run_is_halved(tmp_path: Path, monk
     batches = FakeBatches(capped={extract.record_text(unit, 1)}, by_text=_halves_answer(unit))
     with monkeypatch.context() as patched:
         # plan 2d's code: a capped unit-run is not halved
-        patched.setattr(module, '_retry_capped', lambda extractions, *_: (extractions, 0))
+        patched.setattr(module, '_retry_capped', lambda extractions, *_: (extractions, 0, 0))
         first = stage_side_effects(
             _source(tmp_path, [ROWS[1]]),
             str(tmp_path / 'first'),

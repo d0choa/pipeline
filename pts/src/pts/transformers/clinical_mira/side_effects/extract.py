@@ -239,7 +239,8 @@ def extract_units(
         client: The Anthropic client, ``AnthropicGoogleCloud()`` when ``None``.
         model: The Claude model, part of the records' revision.
         max_systemic_rounds: Rounds of submissions, the first included, a unit may take for systemic failures.
-        attempt: The attempt number; a retry (2) and a half-page extraction (3) have their own records and tags.
+        attempt: The attempt number; a retry (2), a half-page extraction (3) and a quarter-page one (4) have their
+            own records and tags.
         effort: The Claude effort, part of the records' revision.
         prompt: The packaged extraction prompt, part of the records' revision.
 
@@ -254,7 +255,7 @@ def extract_units(
     schema = extraction_schema(prompt)
     revision = side_effects_revision(model, system_prompt, UNIT_RENDER_VERSION, effort, EXTRACT_MAX_TOKENS, schema)
     by_text = {record_text(unit, run, attempt): unit for unit in units}
-    suffix = {1: '', 2: '-retry'}.get(attempt, '-half')
+    suffix = {1: '', 2: '-retry', 3: '-half', 4: '-quarter'}[attempt]
     outputs, errors = run_records(
         {text: _content(unit) for text, unit in by_text.items()},
         response_model=schema,

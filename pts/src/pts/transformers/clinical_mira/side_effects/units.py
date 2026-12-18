@@ -221,8 +221,9 @@ def pages_to_read(lines: Sequence[Line], page_count: int) -> set[int] | None:
 
     For each 4.8 heading, its page through the first page holding a section end or an SmPC start after it, or the
     document's last page; every page before the last of those with an SmPC start and, when the start is its page's last
-    line, the pages up to the next one with text (its name). None, to read every page, when pdfium finds no 4.8 or a
-    heading's end lies more than ``MAX_SECTION_PAGES`` pages on.
+    line, the pages up to the next one with text (its name); and the first page, whose SmPC start pdfium's text can
+    miss. None, to read every page, when pdfium finds no 4.8 or a heading's end lies more than ``MAX_SECTION_PAGES``
+    pages on.
     """
     with_text = sorted({page for page, _, _ in lines})
     joined = [
@@ -232,7 +233,7 @@ def pages_to_read(lines: Sequence[Line], page_count: int) -> set[int] | None:
     headings = [i for i, text in enumerate(joined) if SECTION_START_ANYWHERE.search(text)]
     if not headings:
         return None
-    chosen: set[int] = set()
+    chosen: set[int] = {0}
     for i in headings:
         first = lines[i][0]
         last = next(
@@ -452,7 +453,8 @@ def half_units(unit: Unit) -> tuple[Unit, Unit]:
     """The unit's page cut at its vertical midpoint into two units, each reaching ``HALF_OVERLAP`` past the cut.
 
     Half 1 is the top half, preceded by the unit's context page when it has one; half 2 is the bottom half, preceded
-    by the top half as its context page. Both end in the page to extract, as the extraction prompt expects.
+    by the top half as its context page. Both end in the page to extract, as the extraction prompt expects. A half
+    is halved the same way: its keys are then ``…|half=n|half=m``.
     """
     source = pdfium.PdfDocument(unit.pdf)
     try:
@@ -464,12 +466,14 @@ def half_units(unit: Unit) -> tuple[Unit, Unit]:
         first_pages = [*([(0, source[0].get_cropbox())] if unit.has_context else []), (last, upper)]
         halves = []
         for n, pages in enumerate((first_pages, [(last, upper), (last, lower)]), start=1):
-            # has_context and context_text stay the unit's: they do not describe the half's PDF, and nothing reads them
+            # has_context says whether the half's PDF opens with a context page, which halving the half reads;
+            # context_text stays the unit's
             halves.append(
                 replace(
                     unit,
                     unit_key=half_key(unit.unit_key, n),
                     pdf=_cropped_pdf(source, pages),
+                    has_context=len(pages) > 1,
                 )
             )
     finally:

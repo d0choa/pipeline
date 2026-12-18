@@ -61,6 +61,10 @@ DEFAULT_FILTER = 'attribution = product'
 JUDGED_ATTRIBUTIONS = ('product', 'combination')
 """The attributions the judge's question fits; rows of the others keep a null verdict and stay in the summary."""
 JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
+MAX_SPLIT_DEPTH = 2
+"""How many times a unit-run stopped at ``max_tokens`` is halved: into half-pages, then a capped half into quarters.
+    A part still stopped at ``max_tokens`` at this depth is final, and its unit-run keeps the error."""
+SPLIT_NAMES = {1: 'half-page', 2: 'quarter-page'}
 PDF_SCHEMA = {'emaProductNumber': pl.String, 'pdfSha256': pl.String, 'downloadedAt': pl.Datetime('us', 'UTC')}
 """The version of the PDF a product was read from: ``pdfSha256``, the hex SHA-256 of its bytes, and ``downloadedAt``,
     the storage's modification time (for GCS, otter's ``stat().mtime`` is the blob's ``updated``, its creation time
@@ -238,26 +242,45 @@ def _capped_texts(records: pl.DataFrame) -> list[str]:
     return records.filter((pl.col('status') == 'failed') & (pl.col('error') == 'max_tokens'))['text'].to_list()
 
 
+def _split_attempt(depth: int) -> int:
+    """The extraction attempt of a part ``depth`` halvings below its unit: 3 for a half-page, 4 for a quarter."""
+    return 2 + depth
+
+
+def _split_done(part: Unit, run: int, depth: int, ok: set[str], capped: set[str]) -> bool:
+    """Whether every leaf of the split below ``part``, a capped part ``depth`` halvings deep, is stored.
+
+    A leaf is a part stored ``ok``, or one stopped at ``max_tokens`` at ``MAX_SPLIT_DEPTH``, which is final; a part
+    stopped at ``max_tokens`` above that depth is halved again. The record texts depend on the key alone, so no part
+    is cut.
+    """
+    for n in (1, 2):
+        half = replace(part, unit_key=half_key(part.unit_key, n))
+        text = record_text(half, run, _split_attempt(depth + 1))
+        if text in ok:
+            continue
+        if text in capped and (depth + 1 == MAX_SPLIT_DEPTH or _split_done(half, run, depth + 1, ok, capped)):
+            continue
+        return False
+    return True
+
+
 def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
     """The first-attempt unit extractions without an ``ok`` record at ``revision``.
 
-    A unit-run that stopped at ``max_tokens`` counts as done when both its half-page extractions are stored, each
-    ``ok`` or itself stopped at ``max_tokens`` (see :py:func:`_retry_capped`): a capped half is final, and the run
+    A unit-run that stopped at ``max_tokens`` counts as done when every leaf of its split is stored (see
+    :py:func:`_split_done` and :py:func:`_retry_capped`): a part capped at ``MAX_SPLIT_DEPTH`` is final, and the run
     keeps its error.
     """
     records = _records(store_uri, revision, config)
     ok = set(records.filter(pl.col('status') == 'ok')['text'].to_list())
     capped = set(_capped_texts(records))
-
-    def halved(unit: Unit, run: int) -> bool:
-        halves = (record_text(replace(unit, unit_key=half_key(unit.unit_key, n)), run, 3) for n in (1, 2))
-        return record_text(unit, run) in capped and all(text in ok or text in capped for text in halves)
-
     pending = {
         (unit.unit_key, run)
         for unit in units
         for run in range(1, runs + 1)
-        if record_text(unit, run) not in ok and not halved(unit, run)
+        if record_text(unit, run) not in ok
+        and not (record_text(unit, run) in capped and _split_done(unit, run, 0, ok, capped))
     }
     return len(pending)
 
@@ -293,7 +316,8 @@ def _retry_flagged(
     if not total:
         return extractions, 0, 0
     texts = {record_text(unit, run, 2) for run, flagged_units in flagged.items() for unit in flagged_units}
-    to_compute = _missing(texts, settings.store_uri, revision, config)
+    # a retry stopped at max_tokens is final, as extract_units never sends its text again
+    to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
     if settings.max_compute is not None and pending + to_compute > settings.max_compute:
         msg = (
             f'{total} unit runs returned most contexts without a quote; {to_compute} retries and {pending} '
@@ -340,63 +364,105 @@ def _retry_capped(
     pending: int,
     config: Config,
     client: Any,
-) -> tuple[pl.DataFrame, int]:
-    """Extract as two half-pages each unit-run that stopped at ``max_tokens``, and merge the halves into its row.
+) -> tuple[pl.DataFrame, int, int]:
+    """Extract as two half-pages each unit-run that stopped at ``max_tokens``, and merge its parts into its row.
 
-    A row whose halves do not both answer keeps its output and error.
+    A half that stops at ``max_tokens`` is halved again, down to ``MAX_SPLIT_DEPTH`` (quarters). A row is replaced
+    when every leaf of its split has output, by the leaves' outputs merged in page order; otherwise it keeps its
+    output and error.
 
     Returns:
-        The extractions and the number of unit-runs whose row the halves replaced.
+        The extractions, the number of unit-runs whose row their parts replaced and the number of unit-runs whose
+        split went down to quarters.
 
     Raises:
-        ComputeTooLarge: If the first pass, the retries and the half extractions still to compute pass
+        ComputeTooLarge: If, at a depth, the first pass, the retries and the split extractions still to compute pass
             ``max_compute``; ``pending`` counts the first two.
     """
     by_key = {unit.unit_key: unit for unit in units}
-    capped = {
+    roots = {
         run: [
             by_key[key]
             for key in extractions.filter((pl.col('run') == run) & (pl.col('error') == 'max_tokens'))['unit_key']
         ]
         for run in range(1, settings.runs + 1)
     }
-    halves = {run: [half for unit in capped_units for half in half_units(unit)] for run, capped_units in capped.items()}
-    total = sum(len(capped_units) for capped_units in capped.values())
+    total = sum(len(run_roots) for run_roots in roots.values())
     if not total:
-        return extractions, 0
-    texts = {record_text(half, run, 3) for run, run_halves in halves.items() for half in run_halves}
-    to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
-    if settings.max_compute is not None and pending + to_compute > settings.max_compute:
-        msg = (
-            f'{total} unit runs stopped at max_tokens; {to_compute} half-page extractions and {pending} '
-            f'extractions to compute, more than max_compute {settings.max_compute}'
-        )
-        raise ComputeTooLarge(msg)
-    logger.info(f'extracting {total} unit runs that stopped at max_tokens as two half-pages')
-    answered = pl.concat([
-        extract_units(
-            run_halves,
-            run=run,
-            store_uri=settings.store_uri,
-            snapshot=settings.snapshot,
-            config=config,
-            client=client,
-            model=SIDE_EFFECTS_EMA.model,
-            attempt=3,
-            effort=settings.extract_effort,
-            prompt=settings.extract_prompt,
-        )
-        for run, run_halves in halves.items()
-        if run_halves
-    ])
-    outputs = {(key, run): output for key, run, output in answered.select('unit_key', 'run', 'output').iter_rows()}
+        return extractions, 0, 0
+    halves: dict[tuple[str, int], tuple[Unit, Unit]] = {}
+    outputs: dict[tuple[str, int], str | None] = {}
+    computed = 0
+    level = roots
+    for depth in range(1, MAX_SPLIT_DEPTH + 1):
+        if not any(level.values()):
+            break
+        parts = {}
+        for run, run_level in level.items():
+            for part in run_level:
+                halves[(part.unit_key, run)] = half_units(part)
+            parts[run] = [half for part in run_level for half in halves[(part.unit_key, run)]]
+        attempt = _split_attempt(depth)
+        texts = {record_text(part, run, attempt) for run, run_parts in parts.items() for part in run_parts}
+        to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
+        stopped = sum(len(run_level) for run_level in level.values())
+        if settings.max_compute is not None and pending + computed + to_compute > settings.max_compute:
+            what = 'unit runs' if depth == 1 else f'{SPLIT_NAMES[depth - 1]} extractions'
+            msg = (
+                f'{stopped} {what} stopped at max_tokens; {to_compute} {SPLIT_NAMES[depth]} extractions and '
+                f'{pending + computed} extractions to compute, more than max_compute {settings.max_compute}'
+            )
+            raise ComputeTooLarge(msg)
+        computed += to_compute
+        logger.info(f'extracting {stopped} parts that stopped at max_tokens as {SPLIT_NAMES[depth]}s')
+        answered = pl.concat([
+            extract_units(
+                run_parts,
+                run=run,
+                store_uri=settings.store_uri,
+                snapshot=settings.snapshot,
+                config=config,
+                client=client,
+                model=SIDE_EFFECTS_EMA.model,
+                attempt=attempt,
+                effort=settings.extract_effort,
+                prompt=settings.extract_prompt,
+            )
+            for run, run_parts in parts.items()
+            if run_parts
+        ])
+        rows = answered.select('unit_key', 'run', 'output', 'error').iter_rows()
+        stopped_keys = set()
+        for key, run, output, error in rows:
+            outputs[(key, run)] = output
+            if error == 'max_tokens':
+                stopped_keys.add((key, run))
+        level = {
+            run: [part for part in run_parts if (part.unit_key, run) in stopped_keys]
+            for run, run_parts in parts.items()
+        }
+
+    def leaves(part: Unit, run: int) -> list[str] | None:
+        """The outputs of the leaves of ``part``'s split, in page order, or None when one has none."""
+        if (own := outputs.get((part.unit_key, run))) is not None:
+            return [own]
+        if (part.unit_key, run) not in halves:
+            return None
+        found = [leaves(half, run) for half in halves[(part.unit_key, run)]]
+        return None if any(f is None for f in found) else [o for f in found if f is not None for o in f]
+
+    schema = extraction_schema(settings.extract_prompt)
     merged = {}
-    for run, capped_units in capped.items():
-        for unit in capped_units:
-            first, second = (outputs[(half.unit_key, run)] for half in half_units(unit))
-            if first is not None and second is not None:
-                merged[(unit.unit_key, run)] = merge_parts([first, second], extraction_schema(settings.extract_prompt))
-    logger.info(f'{len(merged)} of {total} unit runs that stopped at max_tokens replaced by their halves')
+    quartered = 0
+    for run, run_roots in roots.items():
+        for unit in run_roots:
+            quartered += any((half.unit_key, run) in halves for half in halves[(unit.unit_key, run)])
+            if (parts_out := leaves(unit, run)) is not None:
+                merged[(unit.unit_key, run)] = merge_parts(parts_out, schema)
+    logger.info(
+        f'{len(merged)} of {total} unit runs that stopped at max_tokens replaced by their parts, '
+        f'{quartered} split into quarters'
+    )
     output = [
         merged.get((key, run), old) for key, run, old in extractions.select('unit_key', 'run', 'output').iter_rows()
     ]
@@ -404,9 +470,11 @@ def _retry_capped(
         None if (key, run) in merged else old
         for key, run, old in extractions.select('unit_key', 'run', 'error').iter_rows()
     ]
-    return extractions.with_columns(
-        output=pl.Series(output, dtype=pl.String), error=pl.Series(error, dtype=pl.String)
-    ), len(merged)
+    return (
+        extractions.with_columns(output=pl.Series(output, dtype=pl.String), error=pl.Series(error, dtype=pl.String)),
+        len(merged),
+        quartered,
+    )
 
 
 def _products(
@@ -494,8 +562,8 @@ def stage_side_effects(
     Raises:
         ValueError: If a product appears on more than one manifest row.
         ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision,
-            counting the retries of mostly unquoted unit runs and the half-page extractions of those that stopped at
-            ``max_tokens`` (each checked after the first pass, before publishing).
+            counting the retries of mostly unquoted unit runs and the half- and quarter-page extractions of those that
+            stopped at ``max_tokens`` (each checked after the pass before it, before publishing).
         ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
             is unset.
     """
@@ -543,7 +611,9 @@ def stage_side_effects(
         for run in range(1, settings.runs + 1)
     ])
     extractions, retried, retries = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
-    extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending + retries, config, client)
+    extractions, halved, quartered = _retry_capped(
+        extractions, distinct, settings, revision, pending + retries, config, client
+    )
     unit_rows = units_frame(units)
     contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
     regimens = read_main_regimens(
@@ -632,6 +702,7 @@ def stage_side_effects(
         'judged': judged.height,
         'retried': retried,
         'halved': halved,
+        'quartered': quartered,
         'regimen_reads': regimens.height,
         'regimen_types': typed.height,
         'indication_reads': indications.height,

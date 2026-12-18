@@ -421,6 +421,22 @@ def test_extract_v8_keeps_the_v7_quote_rules() -> None:
         assert rule in v8
 
 
+def test_extract_units_quarter_attempt_names(tmp_path: Path) -> None:
+    extract_units(
+        UNITS,
+        run=1,
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(FakeBatches()),
+        attempt=4,
+    )
+
+    assert [p.name.endswith('-run1-quarter.json') for p in (tmp_path / 'store' / 'batches').iterdir()] == [True]
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert sorted(records['text'].to_list()) == ['u1|run=1|attempt=4', 'u2|run=1|attempt=4']
+
+
 def test_extract_units_half_attempt_names(tmp_path: Path) -> None:
     batches = FakeBatches()
 
