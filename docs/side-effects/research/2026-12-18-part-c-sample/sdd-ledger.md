@@ -67,3 +67,93 @@ Branch `se/plan-c`, plan `plans/2026-12-17-plan-c-table-structure-extraction.md`
 - Judge (300): $1.9–2.3. Typing: ≤ $0.5. Section 4.1 reads: < $0.05.
 - **Total $9.1–11.0, which is ≤ $12.** Adding 002317 adds about $0.06.
 - `max_compute` would be 2,800: 2,129 × 1.25 = 2,662, plus split headroom.
+
+**Ruling (T11): run with 123 products.** 002317 is left out of `LISTED`, and the intake rule for it goes to the
+backlog (commit `6d5d1e34`, which also sets `side_effects_ema_sample` to `max_compute` 2800 and `max_judge` 300).
+- `sample-c.jsonl` has 123 products (23 beyond `sample-100`). It is uploaded to
+  `gs://side_effects_staging/ema/2026-12-18/input/ema/`.
+- The config travels with the DAG upload, so the dev19 image needed no rebuild.
+
+**Sample run:**
+- `side_effects_sample` ran with only `pts_side_effects_ema_sample` (task list asserted), 13:20 to 14:48 UTC
+  (88 min).
+- All 4 tasks succeeded, and VM `up-pts-side-effects-ema-sample-0d8cf` was deleted.
+- Image `pts@v27.3.0rc10.dev19.se-plan-c.b05f5f1`.
+
+**Snapshot:** `3c6af1d4089c-pee3513f2` (`gs://side_effects_staging/ema/2026-12-18/side_effects_sample/`), copied to
+`scratchpad/partC-sample-snap/` (`/tmp/claude-1017/s/012408006422/scratchpad/partC-sample-snap/`).
+
+**Counts** (run log `side effects staged`):
+
+| What | Count |
+|---|---|
+| Products | 123 extracted, 0 failed, 0 without section 4.8. **No product failed at the output cap.** |
+| Units | 727. 2,181 unit-runs to compute (`max_compute` 2800) |
+| Capped unit-runs | 58 (2.7%): 58 halved, 1 quartered, 0 retried |
+| Contexts / dropped / rejected | 35,679 / 2,057 / 42 |
+| Summary rows | 10,061: product 9,018, combination 901, class 65, other_product 43, component 34 |
+| Reads | 122 indication, 119 main-regimen, 2,080 regimen types |
+| Judged | 1,083 (300 new requests) |
+| Widened | 771 contexts, giving 26 rows |
+| Variant merges | 126 |
+| Footnotes / scope statements | 992 / 1,408 |
+| Marks | 6,503, of which 3,961 resolved |
+| Cut cells joined | 9 |
+
+`treatmentFrom`:
+
+| Level | Contexts |
+|---|---|
+| heading | 12,412 |
+| row | 7,691 |
+| caption | 3,597 |
+| section | 3,421 |
+| column | 3,319 |
+| indication | 1,891 |
+| main_regimen | 247 |
+| footnote | 175 |
+| null | 2,926 |
+
+`sourceFrom`:
+
+| Level | Contexts |
+|---|---|
+| heading | 16,493 |
+| caption | 7,048 |
+| section | 3,330 |
+| row | 2,366 |
+| footnote | 319 |
+| column | 41 |
+| null | 6,082 |
+
+**Cost** (`batch_cost.py`, window 13:20–14:50): **$9.80**, below the $10 stop.
+
+| Calls | Requests | Cost |
+|---|---|---|
+| Haiku, first-pass extraction | 2,181 | $7.12 |
+| Haiku, halves and quarters | 118 | $0.57 |
+| Haiku, indication, regimen and typing | 1,364 | $0.03 |
+| Sonnet judge | 300 | $2.08 |
+
+- **Measured v8 rate: $0.00327 per first-pass unit-run**, or $0.00352 with splits. That is 1.42× (1.53×) v7's
+  $0.0023.
+
+**Tecentriq recall:**
+- `recall_judge.py` checked all 22 units (store `gs://side_effects_staging/store`): 8 new Sonnet requests, 14 reused,
+  **$0.06**.
+- **Micro recall 0.778.** 17 of 22 pages are at 1.0 (page 94 has no events).
+- Misses:
+
+  | Page | Found | Missed |
+  |---|---|---|
+  | 22 | 76 | 44 |
+  | 23 | 1 | 23 |
+  | 28 | 0 | 1 |
+  | 88 | 25 | 20 |
+  | 89 | 0 | 34 |
+
+- These are the same footnote pages as v7 (129 missed there; 122 now).
+- All three runs of those units are `ok`, not capped: the extraction leaves those events out.
+- Outputs are in `scratchpad/tecentriq/out/`.
+
+**Plan C spend so far: $9.86 of $15.**
