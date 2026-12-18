@@ -1699,3 +1699,59 @@ def test_libtayo_arthritis_two_column_groups_keep_the_part_a_headline():
     row = summary(contexts, inn='cemiplimab', read=regimens(alone=True, partners=[])).row(0, named=True)
     assert _headline(row) == ('product', 'common', None)
     assert row['frequencyCategorySource'] == 'stated'
+
+
+# v8 structure columns
+
+KALYDECO_PAGE = 'Table 4: Adverse reactions\nInfluenza† common\nRhinitis common\nHeadache very common\n'
+
+
+def _structured(quote: str, **structure) -> dict:
+    return event(structure.pop('name', 'Influenza'), quote, 'common', **structure)
+
+
+def test_v7_contexts_have_null_structure():
+    contexts, dropped = layers([row('key-1-3', r, [event('Nausea', QUOTE_NAUSEA, 'common')]) for r in (1, 2, 3)])
+    assert dropped.height == 0 and contexts.height == 1
+    r = contexts.row(0, named=True)
+    assert (r['tableNumber'], r['tableCaption'], r['columnHeader'], r['termAsWritten']) == (None, None, None, None)
+    assert r['rowMarks'] == []
+    assert contexts.schema['rowMarks'] == pl.List(pl.String)
+
+
+def test_structure_mode_over_runs():
+    structure = {
+        'table_caption': 'Table 4: Adverse reactions',
+        'column_header': 'Frequency',
+        'term_as_written': 'Influenza',
+    }
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [_structured('Influenza† common', table_number='Table 2', row_marks=['†'], **structure)]),
+            row(
+                'key-1-3',
+                2,
+                [_structured('Influenza† common', table_number='Table 2', row_marks=[' † ', ' '], **structure)],
+            ),
+            row('key-1-3', 3, [_structured('Influenza† common', table_number='Table 2.', row_marks=[], **structure)]),
+        ],
+        [unit(text=KALYDECO_PAGE)],
+    )
+    assert contexts.height == 1, 'the structure columns are not in the merge key'
+    r = contexts.row(0, named=True)
+    assert r['tableNumber'] == 'Table 2' and r['agreement'] == 1.0
+    assert (r['tableCaption'], r['columnHeader'], r['termAsWritten']) == tuple(structure.values())
+    assert r['rowMarks'] == ['†']
+
+
+def test_structure_tie_takes_the_sorted_first():
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [_structured('Influenza† common', table_number='Table 4', row_marks=['¹', 'a'])]),
+            row('key-1-3', 2, [_structured('Influenza† common', table_number='Table 3', row_marks=['A'])]),
+        ],
+        [unit(text=KALYDECO_PAGE)],
+    )
+    r = contexts.row(0, named=True)
+    assert r['tableNumber'] == 'Table 3'
+    assert r['rowMarks'] == ['1', 'a']

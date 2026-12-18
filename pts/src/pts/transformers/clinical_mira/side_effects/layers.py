@@ -13,6 +13,7 @@ from pts.transformers.clinical_mira.side_effects.labels import (
     filled_canonical,
     page_vote,
 )
+from pts.transformers.clinical_mira.side_effects.structure import footnotes_frame, marker_key_expr
 from pts.transformers.clinical_mira.side_effects.terms import display_term, severity_scope
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
@@ -33,6 +34,10 @@ _CONTEXT_FIELDS = (
     'evidence_quote',
     'patient_population',
     'source',
+    'table_number',
+    'table_caption',
+    'column_header',
+    'term_as_written',
 )
 _OUTPUT_DTYPE = pl.Struct({
     'adverse_events': pl.List(
@@ -42,7 +47,9 @@ _OUTPUT_DTYPE = pl.Struct({
             'assertion': pl.String,
             'role': pl.String,
             'parent_event': pl.String,
-            'contexts': pl.List(pl.Struct(dict.fromkeys(_CONTEXT_FIELDS, pl.String))),
+            'contexts': pl.List(
+                pl.Struct(dict.fromkeys(_CONTEXT_FIELDS, pl.String) | {'row_marks': pl.List(pl.String)})
+            ),
         })
     )
 })
@@ -62,6 +69,11 @@ _RENAMES = {
     'table_location': 'tableLocation',
     'evidence_quote': 'evidenceQuote',
     'frequency_percent': 'frequencyPercent',
+    'table_number': 'tableNumber',
+    'table_caption': 'tableCaption',
+    'column_header': 'columnHeader',
+    'row_marks': 'rowMarks',
+    'term_as_written': 'termAsWritten',
 }
 _CONTEXT_COLUMNS = [
     *(
@@ -78,7 +90,10 @@ _CONTEXT_COLUMNS = [
     *('frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'frequencyWord', 'severity', 'dose', 'doseUnit'),
     *('treatmentDescription', 'patientPopulation', 'tableLocation', 'evidenceQuote', 'agreement'),
     *('documentUrl', 'documentDate', 'eventAgreement', 'unitKeys', 'quoteFromPage', 'quoteWidened'),
+    *('tableNumber', 'tableCaption', 'columnHeader', 'rowMarks', 'termAsWritten'),
 ]
+# v8 structure, the most frequent value over the merged runs and not in the merge key
+_STRUCTURE_COLUMNS = ('tableNumber', 'tableCaption', 'columnHeader', 'rowMarks', 'termAsWritten')
 _QUOTE_FLAGS = ('quoteFromPage', 'quoteWidened')
 _SUMMARY_ORDER = [c for c in _CONTEXT_COLUMNS if c not in _QUOTE_FLAGS]
 # a model quote ahead of a page or widened quote
@@ -203,13 +218,14 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
 
 def grounded_frames(
     extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame, runs: int = RUNS
-) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """The contexts (see :py:func:`contexts_frame`) and the dropped contexts (see :py:func:`dropped_frame`).
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The contexts, the dropped contexts and the page footnotes of the extractions.
 
-    Grounds the extractions once, where calling the two functions grounds them twice.
+    See :py:func:`contexts_frame`, :py:func:`dropped_frame` and :py:func:`footnotes_frame`. Grounds the extractions
+    once, where calling the two functions grounds them twice.
     """
     grounded = _grounded(extractions, units, manifest)
-    return _contexts_from(grounded, runs), _dropped_from(grounded)
+    return _contexts_from(grounded, runs), _dropped_from(grounded), footnotes_frame(extractions, units, runs)
 
 
 def dropped_frame(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
@@ -231,6 +247,10 @@ def contexts_frame(
     ``eventAgreement`` is the share naming the event on the product, whatever its context. Runs without output count as
     disagreeing. ``quoteFromPage`` and ``quoteWidened`` are true when every run's quote is a page or widened one, and
     ``evidenceQuote`` is a model quote when any run has one.
+
+    ``tableNumber``, ``tableCaption``, ``columnHeader``, ``termAsWritten`` and ``rowMarks`` (the sorted marker keys) are
+    the most frequent value over the merged runs, ties taking the sorted first. They are null, and ``rowMarks`` empty,
+    for a prompt before v8.
     """
     return _contexts_from(_grounded(extractions, units, manifest), runs)
 
@@ -240,7 +260,15 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
     grounded = (
         grounded_all
         .filter(pl.col('dropReason').is_null())
-        .with_columns(termCanonical=filled_canonical())
+        .with_columns(
+            termCanonical=filled_canonical(),
+            rowMarks=pl
+            .col('rowMarks')
+            .fill_null([])
+            .list.eval(marker_key_expr(pl.element()))
+            .list.eval(pl.element().filter(pl.element() != ''))
+            .list.sort(),
+        )
         .with_columns(eventKey=canonical_event_key())
         .with_columns(
             pl.col(c).str.strip_chars().str.to_lowercase().fill_null('').alias(f'{c}Key')
@@ -283,6 +311,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             'parentEvent',
             *_QUOTE_FLAGS,
             'evidenceQuote',
+            *_STRUCTURE_COLUMNS,
         }
     ]
     return (
@@ -305,6 +334,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             pl.col('quoteFromPage').all(),
             pl.col('quoteWidened').all(),
             (pl.col('run').n_unique() / runs).alias('agreement'),
+            *(pl.col(c).drop_nulls().mode().sort().first() for c in _STRUCTURE_COLUMNS),
         )
         .unnest('role')
         .select(_CONTEXT_COLUMNS)

@@ -615,7 +615,7 @@ def stage_side_effects(
         extractions, distinct, settings, revision, pending + retries, config, client
     )
     unit_rows = units_frame(units)
-    contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
+    contexts, dropped, _ = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
     regimens = read_main_regimens(
         units,
         manifest,

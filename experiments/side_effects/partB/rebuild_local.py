@@ -121,8 +121,8 @@ def regrounded(numbers: list[str], out: Path) -> tuple[pl.DataFrame, pl.DataFram
         for run in range(1, settings.runs + 1)
     ])
     extractions, _, _ = _retry_flagged(first_pass, distinct, settings, revision, 0, config, None)
-    extractions, _ = _retry_capped(extractions, distinct, settings, revision, 0, config, None)
-    contexts, dropped = grounded_frames(extractions, units_frame(units), manifest, runs=settings.runs)
+    extractions, _, _ = _retry_capped(extractions, distinct, settings, revision, 0, config, None)
+    contexts, dropped, _ = grounded_frames(extractions, units_frame(units), manifest, runs=settings.runs)
     return manifest, contexts, dropped
 
 
