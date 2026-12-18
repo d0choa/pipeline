@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
@@ -190,24 +191,47 @@ def canonical_partner(name: str) -> str:
     return text
 
 
+def acronym_of(token: str, name: str) -> bool:
+    """True when ``token`` is the initials of ``name``'s two or more words, a plural ``s`` ignored on both.
+
+    Sustiva's NRTIs are nucleoside reverse transcriptase inhibitors; case is ignored.
+    """
+    words = [w for w in re.split(r'[\s-]+', name) if w]
+    initials = ''.join(w[0] for w in words).casefold().removesuffix('s')
+    return len(words) > 1 and token.casefold().removesuffix('s') == initials
+
+
 def canonical_partners(partners: list[str], substances: list[str], main: list[str] | None) -> list[str]:
     """Sorted, unique partners, matched against the product's substances and its main regimen's partners ``main``.
 
     A token that :py:func:`abbreviates` exactly one of ``substances`` becomes it (Kaftrio IVA is ivacaftor); a class
-    word of :py:data:`PARTNER_CLASSES` becomes the members it shares with ``main``, or stays when it shares none. Any
-    other partner is unchanged.
+    word of :py:data:`PARTNER_CLASSES` becomes the members it shares with ``main``, or stays when it shares none; an
+    :py:func:`acronym_of` exactly one of ``main`` becomes it (Sustiva "PIs and/or NRTIs"). Any other partner is
+    unchanged.
     """
     names: set[str] = set()
     for partner in partners:
         own = [s for s in substances if abbreviates(partner, s)]
         members = PARTNER_CLASSES.get(partner, frozenset()) & set(main or [])
+        spelled = [m for m in main or [] if acronym_of(partner, m)]
         if len(own) == 1:
             names.add(own[0])
         elif members:
             names |= members
+        elif len(spelled) == 1:
+            names.add(spelled[0])
         else:
             names.add(partner)
     return sorted(names)
+
+
+def brand_names(name: str | None) -> list[str]:
+    """The names a product goes by besides its substances: its medicine name and its first word, lower case.
+
+    "Trixeo Aerosphere" is ``['trixeo aerosphere', 'trixeo']``.
+    """
+    words = (name or '').lower().split()
+    return list(dict.fromkeys([' '.join(words), *words[:1]])) if words else []
 
 
 def _partners(treatment: str, substances: list[str]) -> list[str] | None:
@@ -248,8 +272,22 @@ def _alone_or_combination(text: str, own: set[str]) -> bool:
     return all(piece in own for piece in (canonical_partner(p) for p in SPLIT.split(rest)) if piece)
 
 
-def type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, list[str]] | None:
-    """(regimenType, sorted canonical partners) of a treatment, or None when the rules cannot decide."""
+def type_regimen(
+    treatment: str | None, substances: list[str], brands: Sequence[str] = ()
+) -> tuple[str, list[str]] | None:
+    """(regimenType, sorted canonical partners) of a treatment, or None when the rules cannot decide.
+
+    ``brands`` are the product's medicine names (see :py:func:`brand_names`): a combination whose only partners are
+    the product's own name is the drug alone (Tecartus "Adverse drug reactions identified with Tecartus").
+    """
+    decided = _type_regimen(treatment, substances)
+    own_names = {n for b in brands for n in brand_names(b)}
+    if decided is not None and decided[0] == 'combination' and own_names and set(decided[1]) <= own_names:
+        return 'alone', []
+    return decided
+
+
+def _type_regimen(treatment: str | None, substances: list[str]) -> tuple[str, list[str]] | None:
     if treatment is None:
         return 'unstated', []
     text = treatment.lower().strip()
@@ -282,6 +320,13 @@ REGIMEN_MAX_TOKENS = 1000
 HAIKU = 'claude-haiku-5-5'
 MAX_TABLE_UNITS = 5
 INN_SPLIT = re.compile(r';| / ')
+
+
+def product_brands(products: pl.DataFrame) -> dict[str, list[str]]:
+    """Each product's ``medicineName`` as a list; empty when ``products`` has no such column."""
+    if 'medicineName' not in products.columns:
+        return {}
+    return {n: [name] if name else [] for n, name in products.select('emaProductNumber', 'medicineName').iter_rows()}
 
 
 def _substances(inn: str | None) -> list[str]:
@@ -501,13 +546,14 @@ def type_regimens(
     """
     pairs = pairs.filter(pl.col('text').is_not_null()).select('emaProductNumber', 'text').unique(maintain_order=True)
     inn = dict(zip(products['emaProductNumber'], products['inn'], strict=True))
+    brands = product_brands(products)
     revision = _revision_of('regimen_type', RegimenType)
     decided: dict[tuple[str, str], tuple[str, list[str]]] = {}
     contents: dict[str, list[dict]] = {}
     texts: dict[tuple[str, str], str] = {}
     for product, treatment in pairs.iter_rows():
         substances = _substances(inn.get(product))
-        if (result := type_regimen(treatment, substances)) is not None:
+        if (result := type_regimen(treatment, substances, brands.get(product, []))) is not None:
             decided[product, treatment] = result
             continue
         text = f'{product}|{"; ".join(substances)}|{treatment}|regtype={revision[:16]}'

@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 import polars as pl
 
@@ -67,14 +68,20 @@ def plain_text(text: str) -> str:
     return ' '.join(re.sub(r'-\s*\n\s*', '-', unicodedata.normalize('NFKC', text).replace('\u00ad', '')).split())
 
 
-def footnote_says(text: str | None, substances: list[str], regimen: tuple[str, list[str]] | None = None) -> str | None:
+def footnote_says(
+    text: str | None,
+    substances: list[str],
+    regimen: tuple[str, list[str]] | None = None,
+    brands: Sequence[str] = (),
+) -> str | None:
     """What a row's footnote says about where the row was seen, or None.
 
     Tried in order, on :py:func:`plain_text`:
     1. ``not_components``: seen with the product but not with its individual components (Ultibro footnote 1);
     2. ``postmarketing``: :py:data:`POSTMARKETING`;
     3. ``component_alone``: one of the product's substances alone (see :py:func:`.regimens.component_alone`);
-    4. ``combination_only``: the text types to ``combination``, by the rules or else as ``regimen`` (its typing pass).
+    4. ``combination_only``: the text types to ``combination``, by the rules (``brands`` the product's own names, see
+       :py:func:`.regimens.type_regimen`) or else as ``regimen`` (its typing pass).
     """
     if not text:
         return None
@@ -85,7 +92,7 @@ def footnote_says(text: str | None, substances: list[str], regimen: tuple[str, l
         return 'postmarketing'
     if component_alone(plain, substances):
         return 'component_alone'
-    typed = type_regimen(plain, substances) or regimen
+    typed = type_regimen(plain, substances, brands) or regimen
     return 'combination_only' if typed is not None and typed[0] == 'combination' else None
 
 

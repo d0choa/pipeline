@@ -90,10 +90,15 @@ def frame(rows: list[dict]) -> pl.DataFrame:
     )
 
 
-def products(inn: str | None = None, alone: bool | None = None) -> pl.DataFrame:
+def products(inn: str | None = None, alone: bool | None = None, name: str | None = None) -> pl.DataFrame:
     return pl.DataFrame(
-        {'emaProductNumber': ['P1'], 'inn': [inn], 'hasDrugAloneData': [alone]},
-        schema={'emaProductNumber': pl.String, 'inn': pl.String, 'hasDrugAloneData': pl.Boolean},
+        {'emaProductNumber': ['P1'], 'inn': [inn], 'hasDrugAloneData': [alone], 'medicineName': [name]},
+        schema={
+            'emaProductNumber': pl.String,
+            'inn': pl.String,
+            'hasDrugAloneData': pl.Boolean,
+            'medicineName': pl.String,
+        },
     )
 
 
@@ -148,11 +153,12 @@ def labelled(
     read: pl.DataFrame | None = None,
     types: dict[str, tuple[str, list[str]]] | None = None,
     label: pl.DataFrame | None = None,
+    name: str | None = None,
 ) -> pl.DataFrame:
     contexts = rows if isinstance(rows, pl.DataFrame) else frame(rows)
     return label_contexts(
         contexts,
-        products(inn),
+        products(inn, name=name),
         read if read is not None else pl.DataFrame(schema=REGIMENS),
         typed(types),
         label,
@@ -167,8 +173,9 @@ def summary(
     types: dict[str, tuple[str, list[str]]] | None = None,
     confidence_model: dict[str, float] | None = None,
     label: pl.DataFrame | None = None,
+    name: str | None = None,
 ) -> pl.DataFrame:
     """The summary of contexts labelled with the given read, typing pass and defaults (none by default)."""
     alone = None if read is None else read['hasDrugAloneData'][0]
-    contexts = labelled(rows, inn=inn, read=read, types=types, label=label)
-    return summary_frame(contexts, products(inn, alone), confidence_model)
+    contexts = labelled(rows, inn=inn, read=read, types=types, label=label, name=name)
+    return summary_frame(contexts, products(inn, alone, name), confidence_model)

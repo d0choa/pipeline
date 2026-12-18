@@ -647,3 +647,62 @@ def test_stored_typings_reused(tmp_path: Path) -> None:
     assert result.select('text', 'regimenType', 'regimenPartners').rows() == [
         ('Fulvestrant-based regimen', 'combination', ['fulvestrant'])
     ]
+
+
+SUSTIVA_MAIN = ['nucleoside reverse transcriptase inhibitors', 'protease inhibitors']
+
+
+def test_acronym_of_a_main_regimen_partner_is_that_partner():
+    # Sustiva p22 "efavirenz in combination with PIs and/or NRTIs" against the spelled-out main regimen
+    assert type_regimen('efavirenz in combination with PIs and/or NRTIs', ['efavirenz']) == (
+        'combination',
+        ['nrtis', 'pis'],
+    )
+    assert canonical_partners(['nrtis', 'pis'], ['efavirenz'], SUSTIVA_MAIN) == SUSTIVA_MAIN
+
+
+@pytest.mark.parametrize('token', ['nrti', 'NRTIs', 'pi'])
+def test_acronym_needs_a_main_regimen_partner_of_several_words(token):
+    assert canonical_partners([token], ['efavirenz'], ['nucleoside', 'protease']) == [token]
+
+
+def test_acronym_of_no_main_regimen_partner_stays():
+    assert canonical_partners(['nnrtis'], ['efavirenz'], SUSTIVA_MAIN) == ['nnrtis']
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'brands'),
+    [
+        ('Adverse drug reactions identified with Tecartus', ['brexucabtagene autoleucel'], ['Tecartus']),
+        ('Table 4: Adverse reactions with Paxlovid', ['nirmatrelvir', 'ritonavir'], ['Paxlovid']),
+        (
+            'Adverse reactions with Trixeo',
+            ['formoterol', 'glycopyrronium bromide', 'budesonide'],
+            ['Trixeo Aerosphere'],
+        ),
+    ],
+)
+def test_brand_named_as_the_only_partner_is_the_drug_alone(text, substances, brands):
+    unnamed = type_regimen(text, substances)
+    assert unnamed is not None
+    assert unnamed[0] == 'combination'
+    assert type_regimen(text, substances, brands) == ('alone', [])
+
+
+def test_brand_beside_another_partner_is_not_dropped():
+    assert type_regimen('Tecartus in combination with rituximab', ['brexucabtagene autoleucel'], ['Tecartus']) == (
+        'combination',
+        ['rituximab'],
+    )
+
+
+def test_brand_reaches_the_typing_rules(tmp_path: Path) -> None:
+    products = pl.DataFrame({
+        'emaProductNumber': ['P1'],
+        'inn': ['brexucabtagene autoleucel'],
+        'medicineName': ['Tecartus'],
+    })
+    pairs = pl.DataFrame({'emaProductNumber': ['P1'], 'text': ['Adverse drug reactions identified with Tecartus']})
+    config = Config(step='t', steps=['t'], work_path=tmp_path)
+    typed = type_regimens(pairs, products, store_uri=str(tmp_path / 'store'), snapshot='s', config=config)
+    assert typed.select('regimenType', 'regimenPartners').row(0) == ('alone', [])

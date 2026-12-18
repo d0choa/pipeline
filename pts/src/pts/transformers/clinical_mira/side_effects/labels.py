@@ -5,10 +5,12 @@ import re
 import polars as pl
 
 from pts.transformers.clinical_mira.side_effects.regimens import (
+    COMPARATOR,
     DEFAULT_TEXTS,
     LEVEL_TEXTS,
     canonical_partners,
     component_alone,
+    product_brands,
     regimen_candidate,
     type_regimen,
 )
@@ -81,6 +83,10 @@ _NOT_REGIMEN_FOOTNOTES = ('not_components', 'postmarketing')
 """What a footnote says that states the product or the source, not a regimen: the treatment walk skips it."""
 _SHADOWING_LEVELS = ('row', 'column')
 """Where a shadowing context's treatment comes from: its own cell (D51), not a scope over many."""
+_SCOPE_LEVELS = ('caption', 'heading', 'section')
+"""Levels whose statement describes a table or a passage: typed ``comparator``, it must name one first."""
+_INDICATION_READS = {'indicationCombinationOnly': pl.Boolean, 'indicationPartners': pl.List(pl.String)}
+"""The 4.1 read columns the main regimen uses; null when the reads lack them."""
 
 
 def active_substances(inn: str | None) -> list[str]:
@@ -106,10 +112,25 @@ def canonical_event_key(canonical: pl.Expr | None = None) -> pl.Expr:
     return pl.coalesce(term, 'adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
 
 
+_COMPARATOR_START = r'^\s*(comparator\b|placebo\b|vehicle\b|soct?\b|standard of care|best supportive care)'
+
+
 def comparator() -> pl.Expr:
     """True when the context's treatment is a comparator arm."""
-    pattern = r'^\s*(comparator\b|placebo\b|vehicle\b|soct?\b|standard of care|best supportive care)'
-    return pl.col('treatmentDescription').str.strip_chars().str.to_lowercase().str.contains(pattern).fill_null(False)
+    return (
+        pl
+        .col('treatmentDescription')
+        .str.strip_chars()
+        .str.to_lowercase()
+        .str.contains(_COMPARATOR_START)
+        .fill_null(False)
+    )
+
+
+def names_a_comparator(text: str) -> bool:
+    """True when the text starts with a comparator word (``placebo``, ``comparator``, ``control``, ``vehicle``…)."""
+    lower = text.strip().lower()
+    return re.search(_COMPARATOR_START, lower) is not None or COMPARATOR.search(lower) is not None
 
 
 def subset() -> pl.Expr:
@@ -203,7 +224,7 @@ def _source(row: dict, footnote_postmarketing: bool) -> tuple[str, str | None]:
     return next(((source, level) for level, source in levels.items() if source), ('unspecified', None))
 
 
-def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Expr:
+def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: dict[str, list[str]]) -> pl.Expr:
     """The regimen and source each context takes by :py:data:`.scopes.LEVELS`, and what its footnotes say.
 
     A level's text states a regimen when it passes :py:func:`.regimens.regimen_candidate` and types, by the rules
@@ -216,6 +237,10 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Exp
     ``sourceFrom`` are :py:func:`_source`'s. ``footnoteSays`` is the first of the row footnotes'
     :py:func:`.structure.footnote_says`; ``componentAlone`` is true when it is ``component_alone`` or
     :py:func:`.regimens.component_alone` accepts the winning text.
+
+    The product's medicine name (``brands``) is one of its own names: a combination with only the brand is the drug
+    alone (Tecartus). A caption, heading or section typed ``comparator`` that does not start with a comparator word
+    (see :py:func:`names_a_comparator`) states no regimen: Ongentys "… in placebo-controlled Phase 3 studies".
     """
     passed = {
         (row['emaProductNumber'], row['text']): (row['regimenType'], row['regimenPartners'] or [])
@@ -223,21 +248,28 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Exp
         if row['regimenType'] is not None
     }
 
-    def regimen(product: str, text: str | None, own: list[str]) -> tuple[str, list[str]] | None:
-        if not regimen_candidate(text):
+    def regimen(product: str, text: str | None, own: list[str], level: str) -> tuple[str, list[str]] | None:
+        if text is None or not regimen_candidate(text):
             return None
-        decided = type_regimen(text, own) or passed.get((product, text))
+        decided = type_regimen(text, own, brands.get(product, [])) or passed.get((product, text))
+        if decided is not None and decided[0] == 'comparator' and level in _SCOPE_LEVELS:
+            return decided if names_a_comparator(text) else None
         return None if decided is None or decided[0] == 'unstated' else decided
 
     def walk(row: dict) -> dict:
         product = row['emaProductNumber']
         own = substances.get(product, [])
         texts = {level: row[column] for level, column in LEVEL_COLUMNS.items()}
+        brand = brands.get(product, [])
         note = texts['footnote']
-        if note and footnote_says(note, own, passed.get((product, note))) in _NOT_REGIMEN_FOOTNOTES:
+        if note and footnote_says(note, own, passed.get((product, note)), brand) in _NOT_REGIMEN_FOOTNOTES:
             texts['footnote'] = None
         found = next(
-            ((level, decided) for level in LEVELS if (decided := regimen(product, texts[level], own)) is not None),
+            (
+                (level, decided)
+                for level in LEVELS
+                if (decided := regimen(product, texts[level], own, level)) is not None
+            ),
             None,
         )
         if found is None:
@@ -249,12 +281,13 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame) -> pl.Exp
                     (
                         s
                         for s in STRUCTURAL_LEVELS
-                        if _repeats(text, texts[s], own) and _same(regimen(product, texts[s], own), kind, partners)
+                        if _repeats(text, texts[s], own) and _same(regimen(product, texts[s], own, s), kind, partners)
                     ),
                     'row',
                 )
         says = [
-            footnote_says(note['text'], own, passed.get((product, note['text']))) for note in row['rowFootnotes'] or []
+            footnote_says(note['text'], own, passed.get((product, note['text'])), brand)
+            for note in row['rowFootnotes'] or []
         ]
         first = next((said for said in says if said), None)
         source, source_from = _source(row, 'postmarketing' in says)
@@ -370,11 +403,15 @@ def _shadowed() -> pl.Expr:
 
 
 def _main_is_own(substances: dict[str, list[str]]) -> pl.Expr:
-    """True when the product's ``studiedWithPartners`` are all its own substances (Kaftrio "with ivacaftor")."""
+    """True when the product's ``studiedWithPartners`` are all its own substances (Kaftrio "with ivacaftor").
+
+    A substance also goes by its first word, so a salt matches: Trixeo's glycopyrronium is glycopyrronium bromide.
+    """
 
     def own(row: dict) -> bool:
         main = row['studiedWithPartners'] or []
-        return bool(main) and set(main) <= set(substances.get(row['emaProductNumber'], []))
+        names = {n for s in substances.get(row['emaProductNumber'], []) for n in (s, s.split()[0])}
+        return bool(main) and set(main) <= names
 
     return pl.struct('emaProductNumber', 'studiedWithPartners').map_elements(
         own, return_dtype=pl.Boolean, skip_nulls=False
@@ -383,6 +420,12 @@ def _main_is_own(substances: dict[str, list[str]]) -> pl.Expr:
 
 def _main_regimen() -> pl.Expr:
     """True for the label's main regimen: the drug alone when the label has drug-alone data, else ``studiedWith``.
+
+    On a label without drug-alone data, a combination naming no partner is the main regimen: Trixeo "the
+    combination", Sustiva "efavirenz … in combination therapy", Fuzeon "with optimised background". On any label, a
+    context typed ``combination`` whose partners share one with a combination-only 4.1 read's
+    (``indicationCombinationOnly``, ``indicationPartners``) is the main regimen too: Trecondi "treosulfan combined with
+    fludarabine", whose 4.8 read saw drug-alone data. An ``unstated`` context never is (D54).
 
     A context matches ``studiedWith`` when its partners are some or all of the main regimen's partners (Ibrance "with
     fulvestrant" of "with letrozole or fulvestrant") or include them all (Thalidomide "with melphalan and prednisone or
@@ -398,8 +441,13 @@ def _main_regimen() -> pl.Expr:
         (partners.list.len() > 0)
         & (main.list.len() > 0)
         & ((overlap == partners.list.len()) | (overlap == main.list.len()))
-    ) | (pl.col('mainIsOwn') & (pl.col('regimenType') == 'combination') & (partners.list.len() == 0))
+    ) | ((pl.col('regimenType') == 'combination') & (partners.list.len() == 0))
     alone = pl.col('hasDrugAloneData')
+    indicated = (
+        pl.col('indicationCombinationOnly').fill_null(value=False)
+        & (pl.col('regimenType') == 'combination')
+        & (partners.list.set_intersection(pl.col('indicationPartners').fill_null([])).list.len() > 0)
+    ).fill_null(value=False)
     return (
         pl
         .when(alone)
@@ -408,7 +456,7 @@ def _main_regimen() -> pl.Expr:
         .then(matches & (pl.col('regimenType') != 'comparator'))
         .otherwise(pl.lit(value=False))
         .fill_null(value=False)
-    )
+    ) | indicated
 
 
 def _names_a_component(substances: dict[str, list[str]]) -> pl.Expr:
@@ -442,7 +490,8 @@ def _attribution(substances: dict[str, list[str]]) -> pl.Expr:
     4. ``other_product`` naming one of the product's own substances without the others is ``component`` (Kyinsu
        semaglutide);
     5. a row footnote typing to a combination (``combination_only``, Kalydeco's dagger) is ``combination`` unless the
-       context is the main regimen, and so is an observed context of a combination that is not the main regimen.
+       context is the main regimen; a row read as the drug alone does not shield it (Kalydeco's "ivacaftor
+       monotherapy" rows); and so is an observed context of a combination that is not the main regimen.
     """
     assertion = pl.col('assertion')
     says = pl.col('footnoteSays')
@@ -458,7 +507,7 @@ def _attribution(substances: dict[str, list[str]]) -> pl.Expr:
         .then(pl.lit('component'))
         .when(assertion == 'other_product')
         .then(pl.when(_names_a_component(substances)).then(pl.lit('component')).otherwise(pl.lit('other_product')))
-        .when((says == 'combination_only') & ~pl.col('isMainRegimen'))
+        .when((says == 'combination_only') & (~pl.col('isMainRegimen') | (pl.col('regimenType') == 'alone')))
         .then(pl.lit('combination'))
         .when(
             pl.col('regimenType').is_in(['combination', 'sequence'])
@@ -531,11 +580,13 @@ def family() -> pl.Expr:
 def _parent_attribution(contexts: pl.DataFrame) -> pl.DataFrame:
     """A manifestation's observed contexts take the attribution of its parent's page vote when that is not ``product``.
 
-    The parent is voted on its stated term on the same product, SmPC and page; a parent not on the page leaves its
-    manifestations as they are.
+    The parent is voted on its stated term on the same product, SmPC, page and table key (see
+    :py:func:`context_table_key`; a context without one votes with the others without one): two tables on one page
+    vote their parents apart (Revlimid p29). A parent not on the page and table leaves its manifestations as they are.
     """
-    page = ['emaProductNumber', 'smpcId', 'page']
+    page = ['emaProductNumber', 'smpcId', 'page', '_parentTable']
     stated = pl.col('adverseEvent').map_elements(event_key, return_dtype=pl.String, skip_nulls=True)
+    contexts = contexts.with_columns(_parentTable=context_table_key().fill_null(''))
     parents = page_vote(contexts.with_columns(parentKey=stated), [*page, 'parentKey']).select(
         *page, 'parentKey', pl.col('pageAttribution').alias('parentAttribution')
     )
@@ -557,7 +608,7 @@ def _parent_attribution(contexts: pl.DataFrame) -> pl.DataFrame:
             .then('parentAttribution')
             .otherwise('attribution')
         )
-        .drop('parentKey', 'parentAttribution')
+        .drop('parentKey', 'parentAttribution', '_parentTable')
     )
 
 
@@ -617,6 +668,31 @@ def _compound_roles(contexts: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _grouping_rates(contexts: pl.DataFrame) -> pl.DataFrame:
+    """``contexts`` without a manifestation's percentage that is its grouping's, read from the same quote.
+
+    A grouping and a manifestation of one product, page and ``evidenceQuote`` sharing a ``frequencyPercent``: the
+    manifestation's is the grouping's rate copied onto an e.g. list (Invega "… prolactin levels (e.g., amenorrhoea,
+    …)" 2.0%), so it is dropped.
+    """
+    where = ['emaProductNumber', 'page', 'evidenceQuote']
+    rates = (
+        contexts
+        .filter(pl.col('eventRole') == 'grouping', pl.col('frequencyPercent').is_not_null())
+        .group_by(where)
+        .agg(pl.col('frequencyPercent').unique().alias('_groupingRates'))
+    )
+    copied = (pl.col('eventRole') == 'manifestation') & pl.col('_groupingRates').list.contains(
+        pl.col('frequencyPercent')
+    )
+    return (
+        contexts
+        .join(rates, on=where, how='left', maintain_order='left')
+        .with_columns(frequencyPercent=pl.when(copied.fill_null(value=False)).then(None).otherwise('frequencyPercent'))
+        .drop('_groupingRates')
+    )
+
+
 def label_contexts(
     contexts: pl.DataFrame,
     products: pl.DataFrame,
@@ -633,8 +709,10 @@ def label_contexts(
     Args:
         contexts: The grounded contexts, with the level columns of :py:func:`.scopes.carry_scopes` and
             ``rowFootnotes`` when there are; a missing one states nothing.
-        products: ``emaProductNumber`` and ``inn``, whose :py:func:`active_substances` type the regimens.
-        regimens: The main-regimen reads, one row per product (``hasDrugAloneData``, ``studiedWithPartners``).
+        products: ``emaProductNumber`` and ``inn``, whose :py:func:`active_substances` type the regimens, and
+            ``medicineName`` when there is, the product's own name (see :py:func:`.regimens.type_regimen`).
+        regimens: The main-regimen reads, one row per product (``hasDrugAloneData``, ``studiedWithPartners``, and the
+            4.1 read's ``indicationCombinationOnly`` and ``indicationPartners`` when there are).
         typed: The typing pass (:py:func:`.regimens.type_regimens`), one row per product and ``text``
             (``regimenType``, ``regimenPartners``), for the texts the rules leave undecided.
         defaults: The label defaults (:py:func:`.scopes.label_defaults`), ``mainRegimenText`` and ``indicationText``
@@ -651,14 +729,17 @@ def label_contexts(
         :py:func:`filled_canonical`), ``variantKey`` (the row key it folds into within its final attribution, see
         :py:func:`variant_keys`, whose ``severe`` or ``serious`` prefix may scope ``severityScope``) and ``isShadowed``
         (see :py:func:`_shadowed`: such a context keeps its attribution but stays out of the summary); compound table
-        terms re-tagged (see :py:func:`_compound_roles`).
+        terms re-tagged (see :py:func:`_compound_roles`); a grouping's percentage copied onto its manifestations dropped
+        (see :py:func:`_grouping_rates`).
     """
     substances = _substances(products)
-    reads = regimens.select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners')
-    levelled = _with_levels(_compound_roles(contexts), defaults)
+    reads = regimens.with_columns(
+        pl.lit(None, dtype=dtype).alias(c) for c, dtype in _INDICATION_READS.items() if c not in regimens.columns
+    ).select('emaProductNumber', 'hasDrugAloneData', 'studiedWithPartners', *_INDICATION_READS)
+    levelled = _with_levels(_compound_roles(_grouping_rates(contexts)), defaults)
     labelled = (
         levelled
-        .with_columns(_precedence(substances, typed))
+        .with_columns(_precedence(substances, typed, product_brands(products)))
         .drop('source')
         .unnest('precedence')
         .select(*levelled.columns, *[c for c in _PRECEDENCE.to_schema() if c not in levelled.columns])
@@ -680,7 +761,7 @@ def label_contexts(
             study=pl.col('evidenceQuote').map_elements(study_of, return_dtype=pl.String, skip_nulls=True),
             sharedRate=_shared_rate(),
         )
-        .drop('hasDrugAloneData', 'studiedWithPartners', 'mainIsOwn')
+        .drop('hasDrugAloneData', 'studiedWithPartners', 'mainIsOwn', *_INDICATION_READS)
         .with_columns(attribution=_attribution(substances))
         .drop('componentAlone', *DEFAULT_TEXTS)
     )

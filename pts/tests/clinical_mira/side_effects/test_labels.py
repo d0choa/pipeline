@@ -1,6 +1,7 @@
+import polars as pl
 import pytest
 
-from pts.transformers.clinical_mira.side_effects.labels import active_substances
+from pts.transformers.clinical_mira.side_effects.labels import _main_is_own, active_substances
 from pts.transformers.clinical_mira.side_effects.layers import regimen_scope
 from tests.clinical_mira.side_effects.label_fixtures import ctx, defaults, labelled, regimens, summary
 
@@ -550,11 +551,12 @@ def test_kaftrio_combination_with_own_substance_only_is_main_regimen():
     assert (r['regimenPartners'], r['isMainRegimen'], r['attribution']) == ([], True, 'product')
 
 
-def test_own_substance_only_combination_not_main_when_main_names_another_drug():
+def test_unnamed_combination_is_main_when_main_names_another_drug():
+    # Task 12c (P1) reverses this test's earlier False: without drug-alone data an unnamed combination is the main one
     contexts = [ctx('9', 'Neutropenia', frequencyWord='very common', treatmentDescription=ENDOCRINE)]
     types = {ENDOCRINE: ('combination', [])}
     r = labelled(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
-    assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
+    assert (r['isMainRegimen'], r['attribution']) == (True, 'product')
 
 
 ENDOCRINE = 'palbociclib in combination with endocrine therapy'
@@ -1265,3 +1267,247 @@ def test_column_typed_combination_band_named_by_its_column():
     )
     assert row['frequencyByPopulation'][0]['treatmentDescription'] == TECENTRIQ_COMBINED
     assert row['frequencyByPopulation'][0]['treatmentFrom'] == 'column'
+
+
+# Task 12c: the rule fixes from the Part C sample diagnosis
+
+TRIXEO = 'formoterol;glycopyrronium bromide;budesonide'
+TRIXEO_READ = regimens(
+    alone=False,
+    studied_with='with formoterol and glycopyrronium or budesonide',
+    partners=['glycopyrronium', 'budesonide'],
+)
+SUSTIVA_READ = regimens(
+    alone=False,
+    studied_with='with protease inhibitors and/or nucleoside reverse transcriptase inhibitors',
+    partners=['protease inhibitors', 'nucleoside reverse transcriptase inhibitors'],
+)
+FUZEON_READ = regimens(
+    alone=False, studied_with='with optimised background', partners=['optimised background antiretroviral']
+)
+
+
+@pytest.mark.parametrize(
+    ('inn', 'read', 'text'),
+    [
+        (TRIXEO, TRIXEO_READ, 'the combination'),
+        ('efavirenz', SUSTIVA_READ, 'efavirenz at the recommended dose in combination therapy'),
+        ('enfuvirtide', FUZEON_READ, 'with optimised background'),
+    ],
+)
+def test_unnamed_combination_without_drug_alone_data_is_the_main_regimen(inn, read, text):
+    # Trixeo p8-24 "the combination", Sustiva p23-25, Fuzeon: the typing pass names no partner
+    contexts = [ctx('8', 'Dysphonia', frequencyWord='common', tableLocation='Table 2', headingText=text)]
+    r = labelled(contexts, inn=inn, read=read, types={text: ('combination', [])}).row(0, named=True)
+    assert (r['regimenType'], r['isMainRegimen'], r['attribution']) == ('combination', True, 'product')
+
+
+def test_unnamed_combination_on_a_drug_alone_label_stays_a_combination():
+    contexts = [ctx('8', 'Dysphonia', frequencyWord='common', headingText='the combination')]
+    r = labelled(contexts, inn='budesonide', read=ALONE_READ, types={'the combination': ('combination', [])}).row(
+        0, named=True
+    )
+    assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
+
+
+def test_salt_name_is_an_own_substance_of_the_main_regimen():
+    # Trixeo: studiedWithPartners glycopyrronium and budesonide, the INN glycopyrronium bromide
+    reads = pl.DataFrame({
+        'emaProductNumber': ['P1', 'P1'],
+        'studiedWithPartners': [['glycopyrronium', 'budesonide'], ['aclidinium']],
+    })
+    own = reads.select(_main_is_own({'P1': active_substances(TRIXEO)}))
+    assert own.to_series().to_list() == [True, False]
+
+
+def test_acronym_partners_are_the_main_regimen():
+    # Sustiva p22 "efavirenz in combination with PIs and/or NRTIs"
+    text = 'efavirenz in combination with PIs and/or NRTIs'
+    contexts = [ctx('22', 'Rash', frequencyWord='common', tableLocation='Table 1', captionText=text)]
+    r = labelled(contexts, inn='efavirenz', read=SUSTIVA_READ).row(0, named=True)
+    assert r['regimenPartners'] == ['nucleoside reverse transcriptase inhibitors', 'protease inhibitors']
+    assert (r['isMainRegimen'], r['attribution']) == (True, 'product')
+
+
+@pytest.mark.parametrize(
+    ('inn', 'name', 'caption'),
+    [
+        ('brexucabtagene autoleucel', 'Tecartus', 'Adverse drug reactions identified with Tecartus'),
+        ('nirmatrelvir;ritonavir', 'Paxlovid', 'Table 4: Adverse reactions with Paxlovid'),
+    ],
+)
+def test_brand_caption_is_the_drug_alone(inn, name, caption):
+    contexts = [ctx('14', 'Encephalopathy', frequencyWord='very common', tableLocation='Table 3', captionText=caption)]
+    r = labelled(contexts, inn=inn, read=ALONE_READ, name=name).row(0, named=True)
+    assert (r['regimenType'], r['isMainRegimen'], r['attribution']) == ('alone', True, 'product')
+    unnamed = labelled(contexts, inn=inn, read=ALONE_READ).row(0, named=True)
+    assert (unnamed['regimenType'], unnamed['attribution']) == ('combination', 'combination')
+
+
+KALYDECO_DAGGER = (
+    'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+    'ivacaftor/tezacaftor/elexacaftor'
+)
+
+
+@pytest.mark.parametrize('event', ['Influenza', 'Hypoglycaemia'])
+def test_combination_footnote_beats_a_row_read_as_the_drug_alone(event):
+    # Kalydeco Influenza† and Hypoglycaemia†: v8 writes "ivacaftor monotherapy" as every row's treatment
+    contexts = [
+        ctx(
+            '9',
+            event,
+            frequencyWord='common',
+            tableLocation='Table 3, Common',
+            treatmentDescription='ivacaftor monotherapy',
+            rowFootnotes=[{'marker': '†', 'text': KALYDECO_DAGGER, 'page': 9}],
+        )
+    ]
+    types = {KALYDECO_DAGGER: ('combination', ['elexacaftor', 'tezacaftor'])}
+    r = labelled(contexts, inn='ivacaftor', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['footnoteSays'], r['attribution']) == ('alone', 'combination_only', 'combination')
+
+
+REVLIMID_TABLE_2 = 'lenalidomide in combination with bortezomib and dexamethasone'
+
+
+def test_manifestation_takes_its_parent_vote_within_its_table():
+    # Revlimid p29: Table 1 (maintenance) ends and Table 2 (combination) starts; footnote a's "Pneumonia"
+    # members belong to Table 1, whose Pneumonia the better-agreed Table 2 Pneumonia outvoted page-wide
+    contexts = [
+        ctx('29', 'Pneumonia', frequencyWord='very common', tableNumber='Table 1', agreement=0.67),
+        ctx(
+            '29',
+            'Pneumonia',
+            frequencyWord='very common',
+            tableNumber='Table 2',
+            treatmentDescription=REVLIMID_TABLE_2,
+            agreement=1.0,
+        ),
+        ctx(
+            '29',
+            'Bronchopneumonia',
+            tableNumber='Table 1',
+            eventRole='manifestation',
+            parentEvent='Pneumonia',
+            agreement=0.67,
+        ),
+    ]
+    labels = labelled(contexts, inn='lenalidomide', read=ALONE_READ)
+    assert labels['attribution'].to_list() == ['product', 'combination', 'product']
+
+
+def test_manifestation_in_the_combination_table_takes_its_parent_vote():
+    contexts = [
+        ctx(
+            '29',
+            'Pneumonia',
+            frequencyWord='very common',
+            tableNumber='Table 2',
+            treatmentDescription=REVLIMID_TABLE_2,
+        ),
+        ctx('29', 'Bronchopneumonia', tableNumber='Table 2', eventRole='manifestation', parentEvent='Pneumonia'),
+    ]
+    assert labelled(contexts, inn='lenalidomide', read=ALONE_READ)['attribution'].to_list() == [
+        'combination',
+        'combination',
+    ]
+
+
+INVEGA_PROLACTIN = (
+    'Adverse reactions that may suggest increase in prolactin levels (e.g., amenorrhoea, galactorrhoea, '
+    'gynaecomastia, menstrual disturbances) were reported in 2.0% of subjects'
+)
+
+
+def test_grouping_rate_copied_onto_its_manifestations_is_dropped():
+    # Invega: one run gives the grouping's 2.0% to each of its e.g. manifestations
+    group = 'Adverse reactions that may suggest increase in prolactin levels'
+    contexts = [
+        ctx('12', group, frequencyPercent=2.0, eventRole='grouping', evidenceQuote=INVEGA_PROLACTIN),
+        ctx(
+            '12',
+            'amenorrhoea',
+            frequencyPercent=2.0,
+            eventRole='manifestation',
+            parentEvent=group,
+            evidenceQuote=INVEGA_PROLACTIN,
+        ),
+        ctx(
+            '12',
+            'galactorrhoea',
+            frequencyPercent=0.5,
+            eventRole='manifestation',
+            parentEvent=group,
+            evidenceQuote=INVEGA_PROLACTIN,
+        ),
+        ctx('12', 'gynaecomastia', frequencyPercent=2.0, eventRole='manifestation', parentEvent=group),
+    ]
+    assert labelled(contexts, inn='paliperidone')['frequencyPercent'].to_list() == [2.0, None, 0.5, 2.0]
+
+
+@pytest.mark.parametrize(
+    'caption',
+    [
+        'Frequency of adverse reactions (MedDRA) in placebo-controlled Phase 3 studies',
+        'Summary of potentially Tasmar-related adverse reactions in placebo-controlled studies',
+    ],
+)
+def test_comparator_typed_caption_not_naming_a_comparator_states_no_regimen(caption):
+    # Ongentys, Tasmar: the typing pass reads a placebo-controlled studies caption as a comparator
+    contexts = [ctx('6', 'Dyskinesia', frequencyWord='very common', tableLocation='Table 1', captionText=caption)]
+    r = labelled(contexts, inn='opicapone', read=ALONE_READ, types={caption: ('comparator', [])}).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['isComparator'], r['attribution']) == (
+        'unstated',
+        None,
+        False,
+        'product',
+    )
+
+
+def test_comparator_caption_naming_a_comparator_stays():
+    contexts = [ctx('6', 'Dyskinesia', frequencyWord='common', tableLocation='Table 1', captionText='Placebo (N=257)')]
+    r = labelled(contexts, inn='opicapone', read=ALONE_READ, types={'Placebo (N=257)': ('comparator', [])}).row(
+        0, named=True
+    )
+    assert (r['regimenType'], r['treatmentFrom'], r['isComparator']) == ('comparator', 'caption', True)
+
+
+def _indication_read(partners: list[str], *, combination_only: bool = True) -> pl.DataFrame:
+    """A drug-alone main-regimen read beside a 4.1 read (Trecondi: combination-only, with fludarabine)."""
+    return ALONE_READ.with_columns(
+        indicationCombinationOnly=pl.lit(combination_only),
+        indicationPartners=pl.lit(partners, dtype=pl.List(pl.String)),
+    )
+
+
+TRECONDI = 'treosulfan combined with fludarabine'
+
+
+def test_typed_combination_with_the_indication_s_partners_is_the_main_regimen():
+    # Trecondi: 4.1 combination-only with fludarabine, while the 4.8 read saw drug-alone data (D54)
+    contexts = [ctx('9', 'Mucositis', frequencyWord='very common', tableLocation='Table 2', headingText=TRECONDI)]
+    r = labelled(contexts, inn='treosulfan', read=_indication_read(['fludarabine'])).row(0, named=True)
+    assert (r['regimenType'], r['isMainRegimen'], r['attribution']) == ('combination', True, 'product')
+
+
+@pytest.mark.parametrize(
+    'read',
+    [
+        _indication_read(['busulfan']),
+        _indication_read(['fludarabine'], combination_only=False),
+        ALONE_READ,
+    ],
+)
+def test_combination_beside_another_indication_read_stays(read):
+    contexts = [ctx('9', 'Mucositis', frequencyWord='very common', tableLocation='Table 2', headingText=TRECONDI)]
+    r = labelled(contexts, inn='treosulfan', read=read).row(0, named=True)
+    assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
+
+
+def test_combination_naming_no_partner_beside_a_combination_only_indication_stays():
+    # D54: Thiotepa Riemser's conditioning combination names no partner; 4.1 changes nothing on its own
+    contexts = [ctx('10', 'Abdominal pain', frequencyWord='very common', treatmentDescription=THIOTEPA_CONDITIONING)]
+    types = {THIOTEPA_CONDITIONING: ('combination', [])}
+    r = labelled(contexts, inn='thiotepa', read=_indication_read(['cyclophosphamide']), types=types).row(0, named=True)
+    assert (r['isMainRegimen'], r['attribution']) == (False, 'combination')
