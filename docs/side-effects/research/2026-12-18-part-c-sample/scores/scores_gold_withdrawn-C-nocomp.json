@@ -1,0 +1,210 @@
+{
+ "full arm, union": {
+  "pooled": {
+   "events": [
+    0.7539267015706806,
+    0.8044692737430168
+   ],
+   "category": [
+    0.841726618705036,
+    0.8068965517241379
+   ],
+   "percent": [
+    0.5393258426966292,
+    0.6233766233766234
+   ]
+  },
+  "per_doc": {
+   "WC500058311": {
+    "events": [
+     69,
+     8,
+     29
+    ],
+    "category": [
+     53,
+     8,
+     0
+    ],
+    "percent": [
+     18,
+     20,
+     29
+    ]
+   },
+   "olanzapine-apotex-epar-product-information_en": {
+    "events": [
+     75,
+     27,
+     18
+    ],
+    "category": [
+     64,
+     20,
+     22
+    ],
+    "percent": [
+     30,
+     9,
+     12
+    ]
+   }
+  }
+ },
+ "full arm, reactions": {
+  "pooled": {
+   "events": [
+    0.7277486910994765,
+    0.8424242424242424
+   ],
+   "category": [
+    0.841726618705036,
+    0.8068965517241379
+   ],
+   "percent": [
+    0.5168539325842697,
+    0.6133333333333333
+   ]
+  },
+  "per_doc": {
+   "WC500058311": {
+    "events": [
+     65,
+     7,
+     33
+    ],
+    "category": [
+     53,
+     8,
+     0
+    ],
+    "percent": [
+     16,
+     20,
+     31
+    ]
+   },
+   "olanzapine-apotex-epar-product-information_en": {
+    "events": [
+     74,
+     19,
+     19
+    ],
+    "category": [
+     64,
+     20,
+     22
+    ],
+    "percent": [
+     30,
+     9,
+     12
+    ]
+   }
+  }
+ },
+ "default arm, union": {
+  "pooled": {
+   "events": [
+    0.5026178010471204,
+    0.7559055118110236
+   ],
+   "category": [
+    0.460431654676259,
+    0.7111111111111111
+   ],
+   "percent": [
+    0.4044943820224719,
+    0.5538461538461539
+   ]
+  },
+  "per_doc": {
+   "WC500058311": {
+    "events": [
+     22,
+     4,
+     76
+    ],
+    "category": [
+     0,
+     6,
+     53
+    ],
+    "percent": [
+     11,
+     20,
+     36
+    ]
+   },
+   "olanzapine-apotex-epar-product-information_en": {
+    "events": [
+     74,
+     27,
+     19
+    ],
+    "category": [
+     64,
+     20,
+     22
+    ],
+    "percent": [
+     25,
+     9,
+     17
+    ]
+   }
+  }
+ },
+ "default arm, reactions": {
+  "pooled": {
+   "events": [
+    0.4869109947643979,
+    0.8017241379310345
+   ],
+   "category": [
+    0.460431654676259,
+    0.7111111111111111
+   ],
+   "percent": [
+    0.38202247191011235,
+    0.5396825396825397
+   ]
+  },
+  "per_doc": {
+   "WC500058311": {
+    "events": [
+     20,
+     4,
+     78
+    ],
+    "category": [
+     0,
+     6,
+     53
+    ],
+    "percent": [
+     9,
+     20,
+     38
+    ]
+   },
+   "olanzapine-apotex-epar-product-information_en": {
+    "events": [
+     73,
+     19,
+     20
+    ],
+    "category": [
+     64,
+     20,
+     22
+    ],
+    "percent": [
+     25,
+     9,
+     17
+    ]
+   }
+  }
+ }
+}

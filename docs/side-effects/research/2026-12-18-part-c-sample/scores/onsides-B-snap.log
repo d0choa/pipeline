@@ -1,0 +1,8 @@
+labels 9, summary rows 10189, dropped {'generic_or_heading': 155, 'part_of_longer_name': 7, 'not_whole_word': 87, 'shifted_mention': 265, 'not_in_text': 6}
+full    union           pooled {"string": {"recall": 0.84, "precision": 0.883}, "concept": {"recall": 0.872, "precision": 0.91}} median {"string": {"recall": 0.857, "precision": 0.925}, "concept": {"recall": 0.893, "precision": 0.925}}
+full    union_reactions pooled {"string": {"recall": 0.745, "precision": 0.888}, "concept": {"recall": 0.771, "precision": 0.916}} median {"string": {"recall": 0.75, "precision": 0.897}, "concept": {"recall": 0.763, "precision": 0.934}}
+full    majority        pooled {"string": {"recall": 0.834, "precision": 0.898}, "concept": {"recall": 0.866, "precision": 0.924}} median {"string": {"recall": 0.857, "precision": 0.925}, "concept": {"recall": 0.879, "precision": 0.95}}
+default union           pooled {"string": {"recall": 0.755, "precision": 0.877}, "concept": {"recall": 0.786, "precision": 0.907}} median {"string": {"recall": 0.796, "precision": 0.925}, "concept": {"recall": 0.893, "precision": 0.927}}
+default union_reactions pooled {"string": {"recall": 0.687, "precision": 0.887}, "concept": {"recall": 0.712, "precision": 0.917}} median {"string": {"recall": 0.699, "precision": 0.897}, "concept": {"recall": 0.763, "precision": 0.947}}
+default majority        pooled {"string": {"recall": 0.75, "precision": 0.894}, "concept": {"recall": 0.781, "precision": 0.923}} median {"string": {"recall": 0.796, "precision": 0.925}, "concept": {"recall": 0.879, "precision": 0.95}}
+apart: {}

@@ -157,3 +157,41 @@ backlog (commit `6d5d1e34`, which also sets `side_effects_ema_sample` to `max_co
 - Outputs are in `scratchpad/tecentriq/out/`.
 
 **Plan C spend so far: $9.86 of $15.**
+
+## Task 12a: gates and reader packets (readers not run)
+
+2026-12-18. No Claude calls; nothing written to the bucket. The full table is in `gate-scores.md`.
+
+- **Inputs:**
+  - the sample snapshot `3c6af1d4089c-pee3513f2` (123 products);
+  - Part A `rerun-snap` and Part B v10 `partB2-snap`, both restricted to the sample's products (121 in common);
+  - Tecentriq recall from Task 11.
+- **Scorers:**
+  - `partC/checks.py`;
+  - `fullrun/score_onsides.py`, on the 9 OnSIDES labels in the sample, with Part A's `label_text.json` cache;
+  - `fullrun/score_gold.py`, on the 8 authorised gold labels;
+  - each as scored, and with comparators dropped (F27/D58);
+  - the withdrawn gold labels (Olanzapine Apotex and Sustiva), on their own;
+  - `sample/evaluate.py`, on the stored judge verdicts.
+- **Fail:**
+  - `tableNumber` 0.629;
+  - footnote marks 0.609;
+  - the 1,700-row set: 0.435 with a product headline (0.817 if a combination-scoped band counts);
+  - Tecentriq: 5 pages below 0.95;
+  - OnSIDES recall on 11 of 12 arms, with the default arm down 0.17–0.20 (Trixeo, Tecartus, Revlimid);
+  - gold on 10 of 12 arm-measures: Invega p11 lost its bands, and Palbociclib Viatris and Invega have new percent
+    false positives. Dropping comparators does not explain it;
+  - judge 0.9787 against 0.9795.
+- **Pass:**
+  - captions;
+  - unstated-treatment and unspecified-source rates;
+  - output cap: 0 failed, 2.7% capped;
+  - Rybelsus hypoglycaemia.
+- **Pending (readers):**
+  - the leak draw;
+  - the 10 labels and their scope packets: the 95% scope gate, and Kaftrio and Kalydeco attribution;
+  - the six example labels;
+  - Ines's questions.
+
+  The packets are in this folder (`leak_*`, `scope-packets/`, `ines-questions.md` and `reader-instructions/`). Those
+  with whole label text, and the PDFs, are in `/tmp/claude-1017/s/159595920571/scratchpad/readers/`.

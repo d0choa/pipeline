@@ -1,0 +1,1487 @@
+{
+ "full": {
+  "union": {
+   "no_4_8": [],
+   "pooled": {
+    "string": {
+     "labels": 9,
+     "recall": 0.8397515527950311,
+     "precision": 0.8995873452544704
+    },
+    "concept": {
+     "labels": 9,
+     "recall": 0.8583850931677018,
+     "precision": 0.9188445667125172
+    }
+   },
+   "per_label": {
+    "akynzeo": {
+     "string": {
+      "annotated": 105,
+      "found": 83,
+      "ours": 86,
+      "ours_matched": 83
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 84,
+      "ours": 86,
+      "ours_matched": 84
+     }
+    },
+    "defitelio": {
+     "string": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "controloc control": {
+     "string": {
+      "annotated": 66,
+      "found": 52,
+      "ours": 64,
+      "ours_matched": 52
+     },
+     "concept": {
+      "annotated": 66,
+      "found": 56,
+      "ours": 64,
+      "ours_matched": 57
+     }
+    },
+    "ultibro breezhaler": {
+     "string": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     }
+    },
+    "tecartus": {
+     "string": {
+      "annotated": 93,
+      "found": 72,
+      "ours": 79,
+      "ours_matched": 71
+     },
+     "concept": {
+      "annotated": 93,
+      "found": 77,
+      "ours": 79,
+      "ours_matched": 75
+     }
+    },
+    "trixeo aerosphere": {
+     "string": {
+      "annotated": 28,
+      "found": 24,
+      "ours": 37,
+      "ours_matched": 24
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 25,
+      "ours": 37,
+      "ours_matched": 25
+     }
+    },
+    "filgrastim hexal": {
+     "string": {
+      "annotated": 105,
+      "found": 85,
+      "ours": 99,
+      "ours_matched": 83
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 85,
+      "ours": 99,
+      "ours_matched": 84
+     }
+    },
+    "brukinsa": {
+     "string": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     }
+    },
+    "revlimid": {
+     "string": {
+      "annotated": 301,
+      "found": 258,
+      "ours": 254,
+      "ours_matched": 239
+     },
+     "concept": {
+      "annotated": 301,
+      "found": 262,
+      "ours": 254,
+      "ours_matched": 241
+     }
+    }
+   },
+   "missed_total": 114,
+   "missed_by_our_role": {},
+   "found_only_by_our_role": {
+    "manifestation": 88,
+    "grouping": 8
+   },
+   "top_missed": [
+    [
+     "agitation",
+     2
+    ],
+    [
+     "allergic reaction",
+     2
+    ],
+    [
+     "polyps",
+     2
+    ],
+    [
+     "discomfort",
+     2
+    ],
+    [
+     "death",
+     2
+    ],
+    [
+     "diarrhoea eructation",
+     1
+    ],
+    [
+     "increased mb",
+     1
+    ],
+    [
+     "increased electrocardiogram",
+     1
+    ],
+    [
+     "qt prolonged",
+     1
+    ],
+    [
+     "depression",
+     1
+    ]
+   ],
+   "top_extra": [
+    [
+     "anaphylactic reactions",
+     2
+    ],
+    [
+     "blood creatinine increased",
+     1
+    ],
+    [
+     "anaphylactoid reactions",
+     1
+    ],
+    [
+     "fundic gland polyps benign",
+     1
+    ],
+    [
+     "taste disorders",
+     1
+    ],
+    [
+     "abdominal distension and bloating",
+     1
+    ],
+    [
+     "lipid increases",
+     1
+    ],
+    [
+     "rash exanthema eruption",
+     1
+    ],
+    [
+     "weight changes",
+     1
+    ],
+    [
+     "hyperlipidaemias",
+     1
+    ]
+   ],
+   "median_label": {
+    "string": {
+     "recall": 0.8571428571428571,
+     "precision": 0.9047619047619048
+    },
+    "concept": {
+     "recall": 0.8704318936877077,
+     "precision": 0.9488188976377953
+    }
+   }
+  },
+  "union_reactions": {
+   "no_4_8": [],
+   "pooled": {
+    "string": {
+     "labels": 9,
+     "recall": 0.7267080745341615,
+     "precision": 0.902555910543131
+    },
+    "concept": {
+     "labels": 9,
+     "recall": 0.7391304347826086,
+     "precision": 0.9201277955271565
+    }
+   },
+   "per_label": {
+    "akynzeo": {
+     "string": {
+      "annotated": 105,
+      "found": 77,
+      "ours": 80,
+      "ours_matched": 77
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 78,
+      "ours": 80,
+      "ours_matched": 78
+     }
+    },
+    "defitelio": {
+     "string": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "controloc control": {
+     "string": {
+      "annotated": 66,
+      "found": 51,
+      "ours": 61,
+      "ours_matched": 51
+     },
+     "concept": {
+      "annotated": 66,
+      "found": 54,
+      "ours": 61,
+      "ours_matched": 55
+     }
+    },
+    "ultibro breezhaler": {
+     "string": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     }
+    },
+    "tecartus": {
+     "string": {
+      "annotated": 93,
+      "found": 58,
+      "ours": 63,
+      "ours_matched": 58
+     },
+     "concept": {
+      "annotated": 93,
+      "found": 60,
+      "ours": 63,
+      "ours_matched": 60
+     }
+    },
+    "trixeo aerosphere": {
+     "string": {
+      "annotated": 28,
+      "found": 21,
+      "ours": 34,
+      "ours_matched": 21
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 22,
+      "ours": 34,
+      "ours_matched": 22
+     }
+    },
+    "filgrastim hexal": {
+     "string": {
+      "annotated": 105,
+      "found": 66,
+      "ours": 80,
+      "ours_matched": 65
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 66,
+      "ours": 80,
+      "ours_matched": 66
+     }
+    },
+    "brukinsa": {
+     "string": {
+      "annotated": 39,
+      "found": 29,
+      "ours": 33,
+      "ours_matched": 29
+     },
+     "concept": {
+      "annotated": 39,
+      "found": 29,
+      "ours": 33,
+      "ours_matched": 29
+     }
+    },
+    "revlimid": {
+     "string": {
+      "annotated": 301,
+      "found": 219,
+      "ours": 209,
+      "ours_matched": 200
+     },
+     "concept": {
+      "annotated": 301,
+      "found": 222,
+      "ours": 209,
+      "ours_matched": 202
+     }
+    }
+   },
+   "missed_total": 210,
+   "missed_by_our_role": {
+    "manifestation": 88,
+    "grouping": 8
+   },
+   "found_only_by_our_role": {},
+   "top_missed": [
+    [
+     "angioedema",
+     3
+    ],
+    [
+     "agitation",
+     2
+    ],
+    [
+     "hypersensitivity nos",
+     2
+    ],
+    [
+     "allergic reaction",
+     2
+    ],
+    [
+     "anaphylaxis",
+     2
+    ],
+    [
+     "polyps",
+     2
+    ],
+    [
+     "discomfort",
+     2
+    ],
+    [
+     "hypotension",
+     2
+    ],
+    [
+     "dyspnoea",
+     2
+    ],
+    [
+     "death",
+     2
+    ]
+   ],
+   "top_extra": [
+    [
+     "blood creatinine increased",
+     1
+    ],
+    [
+     "anaphylactoid reactions",
+     1
+    ],
+    [
+     "anaphylactic reactions",
+     1
+    ],
+    [
+     "fundic gland polyps benign",
+     1
+    ],
+    [
+     "taste disorders",
+     1
+    ],
+    [
+     "abdominal distension and bloating",
+     1
+    ],
+    [
+     "lipid increases",
+     1
+    ],
+    [
+     "rash exanthema eruption",
+     1
+    ],
+    [
+     "weight changes",
+     1
+    ],
+    [
+     "hyperlipidaemias",
+     1
+    ]
+   ],
+   "median_label": {
+    "string": {
+     "recall": 0.7435897435897436,
+     "precision": 0.9206349206349206
+    },
+    "concept": {
+     "recall": 0.7435897435897436,
+     "precision": 0.95
+    }
+   }
+  },
+  "majority": {
+   "no_4_8": [],
+   "pooled": {
+    "string": {
+     "labels": 9,
+     "recall": 0.8111801242236025,
+     "precision": 0.911849710982659
+    },
+    "concept": {
+     "labels": 9,
+     "recall": 0.831055900621118,
+     "precision": 0.9291907514450867
+    }
+   },
+   "per_label": {
+    "akynzeo": {
+     "string": {
+      "annotated": 105,
+      "found": 83,
+      "ours": 86,
+      "ours_matched": 83
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 84,
+      "ours": 86,
+      "ours_matched": 84
+     }
+    },
+    "defitelio": {
+     "string": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "controloc control": {
+     "string": {
+      "annotated": 66,
+      "found": 52,
+      "ours": 61,
+      "ours_matched": 52
+     },
+     "concept": {
+      "annotated": 66,
+      "found": 56,
+      "ours": 61,
+      "ours_matched": 56
+     }
+    },
+    "ultibro breezhaler": {
+     "string": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 39,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 39,
+      "ours_matched": 38
+     }
+    },
+    "tecartus": {
+     "string": {
+      "annotated": 93,
+      "found": 72,
+      "ours": 79,
+      "ours_matched": 71
+     },
+     "concept": {
+      "annotated": 93,
+      "found": 77,
+      "ours": 79,
+      "ours_matched": 75
+     }
+    },
+    "trixeo aerosphere": {
+     "string": {
+      "annotated": 28,
+      "found": 24,
+      "ours": 37,
+      "ours_matched": 24
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 25,
+      "ours": 37,
+      "ours_matched": 25
+     }
+    },
+    "filgrastim hexal": {
+     "string": {
+      "annotated": 105,
+      "found": 83,
+      "ours": 95,
+      "ours_matched": 81
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 83,
+      "ours": 95,
+      "ours_matched": 81
+     }
+    },
+    "brukinsa": {
+     "string": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     }
+    },
+    "revlimid": {
+     "string": {
+      "annotated": 301,
+      "found": 237,
+      "ours": 227,
+      "ours_matched": 218
+     },
+     "concept": {
+      "annotated": 301,
+      "found": 242,
+      "ours": 227,
+      "ours_matched": 220
+     }
+    }
+   },
+   "missed_total": 136,
+   "missed_by_our_role": {
+    "manifestation": 20
+   },
+   "found_only_by_our_role": {
+    "manifestation": 68,
+    "grouping": 8
+   },
+   "top_missed": [
+    [
+     "agitation",
+     2
+    ],
+    [
+     "allergic reaction",
+     2
+    ],
+    [
+     "polyps",
+     2
+    ],
+    [
+     "discomfort",
+     2
+    ],
+    [
+     "death",
+     2
+    ],
+    [
+     "diarrhoea eructation",
+     1
+    ],
+    [
+     "increased mb",
+     1
+    ],
+    [
+     "increased electrocardiogram",
+     1
+    ],
+    [
+     "qt prolonged",
+     1
+    ],
+    [
+     "depression",
+     1
+    ]
+   ],
+   "top_extra": [
+    [
+     "anaphylactic reactions",
+     2
+    ],
+    [
+     "blood creatinine increased",
+     1
+    ],
+    [
+     "anaphylactoid reactions",
+     1
+    ],
+    [
+     "taste disorders",
+     1
+    ],
+    [
+     "abdominal distension and bloating",
+     1
+    ],
+    [
+     "lipid increases",
+     1
+    ],
+    [
+     "weight changes",
+     1
+    ],
+    [
+     "hyperlipidaemias",
+     1
+    ],
+    [
+     "liver enzymes increased",
+     1
+    ],
+    [
+     "abdominal pain and discomfort",
+     1
+    ]
+   ],
+   "median_label": {
+    "string": {
+     "recall": 0.7904761904761904,
+     "precision": 0.9047619047619048
+    },
+    "concept": {
+     "recall": 0.8484848484848485,
+     "precision": 0.9493670886075949
+    }
+   }
+  }
+ },
+ "default": {
+  "union": {
+   "no_4_8": [],
+   "pooled": {
+    "string": {
+     "labels": 9,
+     "recall": 0.5888198757763975,
+     "precision": 0.904572564612326
+    },
+    "concept": {
+     "labels": 9,
+     "recall": 0.6,
+     "precision": 0.9204771371769384
+    }
+   },
+   "per_label": {
+    "akynzeo": {
+     "string": {
+      "annotated": 105,
+      "found": 74,
+      "ours": 75,
+      "ours_matched": 74
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 74,
+      "ours": 75,
+      "ours_matched": 74
+     }
+    },
+    "defitelio": {
+     "string": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "controloc control": {
+     "string": {
+      "annotated": 66,
+      "found": 52,
+      "ours": 64,
+      "ours_matched": 52
+     },
+     "concept": {
+      "annotated": 66,
+      "found": 56,
+      "ours": 64,
+      "ours_matched": 57
+     }
+    },
+    "ultibro breezhaler": {
+     "string": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     }
+    },
+    "tecartus": {
+     "string": {
+      "annotated": 93,
+      "found": 25,
+      "ours": 26,
+      "ours_matched": 24
+     },
+     "concept": {
+      "annotated": 93,
+      "found": 28,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "trixeo aerosphere": {
+     "string": {
+      "annotated": 28,
+      "found": 1,
+      "ours": 1,
+      "ours_matched": 1
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 1,
+      "ours": 1,
+      "ours_matched": 1
+     }
+    },
+    "filgrastim hexal": {
+     "string": {
+      "annotated": 105,
+      "found": 85,
+      "ours": 99,
+      "ours_matched": 83
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 85,
+      "ours": 99,
+      "ours_matched": 84
+     }
+    },
+    "brukinsa": {
+     "string": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     }
+    },
+    "revlimid": {
+     "string": {
+      "annotated": 301,
+      "found": 135,
+      "ours": 130,
+      "ours_matched": 119
+     },
+     "concept": {
+      "annotated": 301,
+      "found": 137,
+      "ours": 130,
+      "ours_matched": 119
+     }
+    }
+   },
+   "missed_total": 322,
+   "missed_by_our_role": {},
+   "found_only_by_our_role": {
+    "manifestation": 58,
+    "grouping": 5
+   },
+   "top_missed": [
+    [
+     "hypersensitivity nos",
+     4
+    ],
+    [
+     "depression",
+     3
+    ],
+    [
+     "agitation",
+     3
+    ],
+    [
+     "anaphylaxis",
+     2
+    ],
+    [
+     "angioedema",
+     2
+    ],
+    [
+     "tremor",
+     2
+    ],
+    [
+     "allergic reaction",
+     2
+    ],
+    [
+     "polyps",
+     2
+    ],
+    [
+     "abdominal pain nos",
+     2
+    ],
+    [
+     "discomfort",
+     2
+    ]
+   ],
+   "top_extra": [
+    [
+     "blood creatinine increased",
+     1
+    ],
+    [
+     "fundic gland polyps benign",
+     1
+    ],
+    [
+     "anaphylactic reactions",
+     1
+    ],
+    [
+     "taste disorders",
+     1
+    ],
+    [
+     "abdominal distension and bloating",
+     1
+    ],
+    [
+     "lipid increases",
+     1
+    ],
+    [
+     "rash exanthema eruption",
+     1
+    ],
+    [
+     "weight changes",
+     1
+    ],
+    [
+     "hyperlipidaemias",
+     1
+    ],
+    [
+     "hyperlipidaemias and lipid increases",
+     1
+    ]
+   ],
+   "median_label": {
+    "string": {
+     "recall": 0.7878787878787878,
+     "precision": 0.9230769230769231
+    },
+    "concept": {
+     "recall": 0.8095238095238095,
+     "precision": 0.95
+    }
+   }
+  },
+  "union_reactions": {
+   "no_4_8": [],
+   "pooled": {
+    "string": {
+     "labels": 9,
+     "recall": 0.515527950310559,
+     "precision": 0.9128440366972477
+    },
+    "concept": {
+     "labels": 9,
+     "recall": 0.5217391304347826,
+     "precision": 0.9243119266055045
+    }
+   },
+   "per_label": {
+    "akynzeo": {
+     "string": {
+      "annotated": 105,
+      "found": 72,
+      "ours": 73,
+      "ours_matched": 72
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 72,
+      "ours": 73,
+      "ours_matched": 72
+     }
+    },
+    "defitelio": {
+     "string": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "controloc control": {
+     "string": {
+      "annotated": 66,
+      "found": 51,
+      "ours": 61,
+      "ours_matched": 51
+     },
+     "concept": {
+      "annotated": 66,
+      "found": 54,
+      "ours": 61,
+      "ours_matched": 55
+     }
+    },
+    "ultibro breezhaler": {
+     "string": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 40,
+      "ours_matched": 38
+     }
+    },
+    "tecartus": {
+     "string": {
+      "annotated": 93,
+      "found": 11,
+      "ours": 11,
+      "ours_matched": 11
+     },
+     "concept": {
+      "annotated": 93,
+      "found": 11,
+      "ours": 11,
+      "ours_matched": 11
+     }
+    },
+    "trixeo aerosphere": {
+     "string": {
+      "annotated": 28,
+      "found": 1,
+      "ours": 1,
+      "ours_matched": 1
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 1,
+      "ours": 1,
+      "ours_matched": 1
+     }
+    },
+    "filgrastim hexal": {
+     "string": {
+      "annotated": 105,
+      "found": 66,
+      "ours": 80,
+      "ours_matched": 65
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 66,
+      "ours": 80,
+      "ours_matched": 66
+     }
+    },
+    "brukinsa": {
+     "string": {
+      "annotated": 39,
+      "found": 29,
+      "ours": 33,
+      "ours_matched": 29
+     },
+     "concept": {
+      "annotated": 39,
+      "found": 29,
+      "ours": 33,
+      "ours_matched": 29
+     }
+    },
+    "revlimid": {
+     "string": {
+      "annotated": 301,
+      "found": 121,
+      "ours": 111,
+      "ours_matched": 105
+     },
+     "concept": {
+      "annotated": 301,
+      "found": 123,
+      "ours": 111,
+      "ours_matched": 105
+     }
+    }
+   },
+   "missed_total": 385,
+   "missed_by_our_role": {
+    "manifestation": 58,
+    "grouping": 5
+   },
+   "found_only_by_our_role": {},
+   "top_missed": [
+    [
+     "hypersensitivity nos",
+     5
+    ],
+    [
+     "angioedema",
+     4
+    ],
+    [
+     "depression",
+     3
+    ],
+    [
+     "dyspnoea",
+     3
+    ],
+    [
+     "myalgia",
+     3
+    ],
+    [
+     "anaphylaxis",
+     3
+    ],
+    [
+     "agitation",
+     3
+    ],
+    [
+     "tachycardia",
+     3
+    ],
+    [
+     "tremor",
+     2
+    ],
+    [
+     "allergic reaction",
+     2
+    ]
+   ],
+   "top_extra": [
+    [
+     "blood creatinine increased",
+     1
+    ],
+    [
+     "fundic gland polyps benign",
+     1
+    ],
+    [
+     "taste disorders",
+     1
+    ],
+    [
+     "abdominal distension and bloating",
+     1
+    ],
+    [
+     "lipid increases",
+     1
+    ],
+    [
+     "rash exanthema eruption",
+     1
+    ],
+    [
+     "weight changes",
+     1
+    ],
+    [
+     "hyperlipidaemias",
+     1
+    ],
+    [
+     "liver enzymes increased",
+     1
+    ],
+    [
+     "abdominal pain and discomfort",
+     1
+    ]
+   ],
+   "median_label": {
+    "string": {
+     "recall": 0.6857142857142857,
+     "precision": 0.95
+    },
+    "concept": {
+     "recall": 0.6857142857142857,
+     "precision": 0.95
+    }
+   }
+  },
+  "majority": {
+   "no_4_8": [],
+   "pooled": {
+    "string": {
+     "labels": 9,
+     "recall": 0.5826086956521739,
+     "precision": 0.9240246406570842
+    },
+    "concept": {
+     "labels": 9,
+     "recall": 0.5937888198757764,
+     "precision": 0.9363449691991786
+    }
+   },
+   "per_label": {
+    "akynzeo": {
+     "string": {
+      "annotated": 105,
+      "found": 74,
+      "ours": 75,
+      "ours_matched": 74
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 74,
+      "ours": 75,
+      "ours_matched": 74
+     }
+    },
+    "defitelio": {
+     "string": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 26,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "controloc control": {
+     "string": {
+      "annotated": 66,
+      "found": 52,
+      "ours": 61,
+      "ours_matched": 52
+     },
+     "concept": {
+      "annotated": 66,
+      "found": 56,
+      "ours": 61,
+      "ours_matched": 56
+     }
+    },
+    "ultibro breezhaler": {
+     "string": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 39,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 40,
+      "found": 38,
+      "ours": 39,
+      "ours_matched": 38
+     }
+    },
+    "tecartus": {
+     "string": {
+      "annotated": 93,
+      "found": 25,
+      "ours": 26,
+      "ours_matched": 24
+     },
+     "concept": {
+      "annotated": 93,
+      "found": 28,
+      "ours": 26,
+      "ours_matched": 26
+     }
+    },
+    "trixeo aerosphere": {
+     "string": {
+      "annotated": 28,
+      "found": 1,
+      "ours": 1,
+      "ours_matched": 1
+     },
+     "concept": {
+      "annotated": 28,
+      "found": 1,
+      "ours": 1,
+      "ours_matched": 1
+     }
+    },
+    "filgrastim hexal": {
+     "string": {
+      "annotated": 105,
+      "found": 83,
+      "ours": 95,
+      "ours_matched": 81
+     },
+     "concept": {
+      "annotated": 105,
+      "found": 83,
+      "ours": 95,
+      "ours_matched": 81
+     }
+    },
+    "brukinsa": {
+     "string": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     },
+     "concept": {
+      "annotated": 39,
+      "found": 38,
+      "ours": 42,
+      "ours_matched": 38
+     }
+    },
+    "revlimid": {
+     "string": {
+      "annotated": 301,
+      "found": 132,
+      "ours": 122,
+      "ours_matched": 116
+     },
+     "concept": {
+      "annotated": 301,
+      "found": 134,
+      "ours": 122,
+      "ours_matched": 116
+     }
+    }
+   },
+   "missed_total": 327,
+   "missed_by_our_role": {
+    "manifestation": 3
+   },
+   "found_only_by_our_role": {
+    "manifestation": 55,
+    "grouping": 5
+   },
+   "top_missed": [
+    [
+     "hypersensitivity nos",
+     4
+    ],
+    [
+     "depression",
+     3
+    ],
+    [
+     "agitation",
+     3
+    ],
+    [
+     "anaphylaxis",
+     2
+    ],
+    [
+     "angioedema",
+     2
+    ],
+    [
+     "tremor",
+     2
+    ],
+    [
+     "allergic reaction",
+     2
+    ],
+    [
+     "polyps",
+     2
+    ],
+    [
+     "abdominal pain nos",
+     2
+    ],
+    [
+     "discomfort",
+     2
+    ]
+   ],
+   "top_extra": [
+    [
+     "blood creatinine increased",
+     1
+    ],
+    [
+     "anaphylactic reactions",
+     1
+    ],
+    [
+     "taste disorders",
+     1
+    ],
+    [
+     "abdominal distension and bloating",
+     1
+    ],
+    [
+     "lipid increases",
+     1
+    ],
+    [
+     "weight changes",
+     1
+    ],
+    [
+     "hyperlipidaemias",
+     1
+    ],
+    [
+     "liver enzymes increased",
+     1
+    ],
+    [
+     "abdominal pain and discomfort",
+     1
+    ],
+    [
+     "sleep disorders",
+     1
+    ]
+   ],
+   "median_label": {
+    "string": {
+     "recall": 0.7878787878787878,
+     "precision": 0.9508196721311475
+    },
+    "concept": {
+     "recall": 0.7904761904761904,
+     "precision": 0.9743589743589743
+    }
+   }
+  }
+ },
+ "apart": {
+  "full": {
+   "union": {},
+   "union_reactions": {},
+   "majority": {}
+  },
+  "default": {
+   "union": {},
+   "union_reactions": {},
+   "majority": {}
+  }
+ },
+ "annotations_dropped": {
+  "generic_or_heading": 155,
+  "part_of_longer_name": 7,
+  "not_whole_word": 87,
+  "shifted_mention": 265,
+  "not_in_text": 6
+ }
+}
