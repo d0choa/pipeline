@@ -1457,13 +1457,13 @@ steps:
           quoteFromPage: -0.3181
           n_pages: 0.0157
 
-  # The 100-product sample of side_effects_ema (decision D24): same transformer over
-  # input/ema/sample-100.jsonl, into its own dataset
+  # The sample of side_effects_ema (decision D24): same transformer over input/ema/sample-c.jsonl
+  # (the 100-product sample and the labels plan C lists), into its own dataset
   side_effects_ema_sample:
     - name: transform side_effects_ema_sample
       transformer: clinical_mira.side_effects_ema
       source:
-        manifest: input/ema/sample-100.jsonl
+        manifest: input/ema/sample-c.jsonl
         pdf_dir: input/ema/pdf
       destination:
         side_effects: side_effects_sample
