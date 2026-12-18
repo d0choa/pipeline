@@ -41,6 +41,8 @@ from pts.transformers.clinical_mira.side_effects.labels import active_substances
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
 from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, regimen_texts, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, extraction_schema
+from pts.transformers.clinical_mira.side_effects.scopes import LEVELS, carry_scopes, label_defaults, scopes_frame
+from pts.transformers.clinical_mira.side_effects.structure import resolve_footnotes
 from pts.transformers.clinical_mira.side_effects.units import (
     Unit,
     build_units,
@@ -67,8 +69,11 @@ MAX_SPLIT_DEPTH = 2
 SPLIT_NAMES = {1: 'half-page', 2: 'quarter-page'}
 PDF_SCHEMA = {'emaProductNumber': pl.String, 'pdfSha256': pl.String, 'downloadedAt': pl.Datetime('us', 'UTC')}
 """The version of the PDF a product was read from: ``pdfSha256``, the hex SHA-256 of its bytes, and ``downloadedAt``,
-    the storage's modification time (for GCS, otter's ``stat().mtime`` is the blob's ``updated``, its creation time
-    for a PDF pis writes once; a later metadata patch moves it), null when the storage gives none."""
+    the manifest's (when pis fetched the PDF, kept when it copies the PDF forward), else the storage's modification
+    time (for GCS, otter's ``stat().mtime`` is the blob's ``updated``: the copy time for a copied PDF), null when
+    neither gives one."""
+MEDICINE_SCHEMA = {'medicineStatus': pl.String, 'authorisationDate': pl.Date, 'endDate': pl.Date}
+"""The manifest's medicine columns the summary carries, null when the manifest lacks them."""
 
 
 @dataclass
@@ -81,7 +86,8 @@ class ProductRead:
     pdf_sha256: str
     """The hex SHA-256 of the bytes read."""
     downloaded_at: datetime | None
-    """The storage's modification time, in UTC (see ``PDF_SCHEMA``), None when it gives none."""
+    """The storage's modification time, in UTC, None when it gives none. ``downloadedAt`` takes it only when the
+        manifest has none (see ``PDF_SCHEMA``)."""
 
 
 class SideEffectsEmaSettings(BaseModel):
@@ -140,6 +146,10 @@ class SideEffectsEmaSettings(BaseModel):
 def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     """The products of the pis manifest ``uri`` (jsonl), ordered by product number.
 
+    ``documentDate``, ``authorisationDate`` and ``endDate`` are dates and ``downloadedAt`` a UTC datetime, null when
+    unparsable; ``medicineStatus``, ``authorisationDate``, ``endDate`` and ``downloadedAt`` are null when the manifest
+    lacks them.
+
     Raises:
         ValueError: If a product number appears on more than one row.
     """
@@ -149,8 +159,19 @@ def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     if duplicated.len():
         msg = f'{duplicated.len()} products on more than one manifest row, e.g. {duplicated.head(5).to_list()}'
         raise ValueError(msg)
-    return manifest.with_columns(pl.col('documentDate').cast(pl.String).str.to_date(strict=False)).sort(
-        'emaProductNumber'
+    absent = [c for c in (*MEDICINE_SCHEMA, 'downloadedAt') if c not in manifest.columns]
+    return (
+        manifest
+        .with_columns(pl.lit(None, dtype=pl.String).alias(c) for c in absent)
+        .with_columns(
+            *(
+                pl.col(c).cast(pl.String).str.to_date(strict=False)
+                for c in ('documentDate', 'authorisationDate', 'endDate')
+            ),
+            pl.col('medicineStatus').cast(pl.String),
+            pl.col('downloadedAt').cast(pl.String).str.to_datetime(time_unit='us', time_zone='UTC', strict=False),
+        )
+        .sort('emaProductNumber')
     )
 
 
@@ -201,21 +222,35 @@ def _product_units(
     return units, errors, reads
 
 
-def _pdf_versions(reads: dict[str, ProductRead]) -> pl.DataFrame:
-    """Per product read, the version of its PDF (``PDF_SCHEMA``)."""
-    return pl.DataFrame(
+def _pdf_versions(reads: dict[str, ProductRead], manifest: pl.DataFrame) -> pl.DataFrame:
+    """Per product read, the version of its PDF (``PDF_SCHEMA``): the manifest's ``downloadedAt``, else the read's."""
+    read = pl.DataFrame(
         [(number, read.pdf_sha256, read.downloaded_at) for number, read in reads.items()],
         schema=PDF_SCHEMA,
         orient='row',
     )
+    return (
+        read
+        .join(manifest.select('emaProductNumber', 'downloadedAt'), on='emaProductNumber', how='left', suffix='Manifest')
+        .with_columns(downloadedAt=pl.coalesce('downloadedAtManifest', 'downloadedAt'))
+        .select(*PDF_SCHEMA)
+    )
 
 
-def _with_pdf_versions(summary: pl.DataFrame, versions: pl.DataFrame) -> pl.DataFrame:
-    """The summary with its product's ``pdfSha256`` and ``downloadedAt`` after ``documentDate``."""
+def _with_versions(summary: pl.DataFrame, versions: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
+    """The summary with its product's ``pdfSha256``, ``downloadedAt`` and ``MEDICINE_SCHEMA`` after ``documentDate``."""
     columns = summary.columns
     at = columns.index('documentDate') + 1
-    return summary.join(versions, on='emaProductNumber', how='left', maintain_order='left').select(
-        *columns[:at], 'pdfSha256', 'downloadedAt', *columns[at:]
+    return (
+        summary
+        .join(versions, on='emaProductNumber', how='left', maintain_order='left')
+        .join(
+            manifest.select('emaProductNumber', *MEDICINE_SCHEMA),
+            on='emaProductNumber',
+            how='left',
+            maintain_order='left',
+        )
+        .select(*columns[:at], 'pdfSha256', 'downloadedAt', *MEDICINE_SCHEMA, *columns[at:])
     )
 
 
@@ -486,7 +521,8 @@ def _products(
 ) -> pl.DataFrame:
     """The manifest rows with their units, ``status``, error, substances and PDF version.
 
-    The error is a failed product's; the PDF version (``PDF_SCHEMA``) is null when the PDF was not read.
+    The error is a failed product's; the PDF version (``PDF_SCHEMA``) is null when the PDF was not read, even when the
+    manifest gives a ``downloadedAt``.
 
     ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
     has no output in some run; ``no_section``: no 4.8 was found.
@@ -509,6 +545,7 @@ def _products(
     )
     return (
         manifest
+        .drop('downloadedAt')
         .join(counts, on='emaProductNumber', how='left', maintain_order='left')
         .join(failed, on='emaProductNumber', how='left', maintain_order='left')
         .join(pdf, on='emaProductNumber', how='left', maintain_order='left')
@@ -537,6 +574,30 @@ def _products(
         .with_columns(combinationProduct=pl.col('activeSubstances').list.len() > 1)
         .join(versions, on='emaProductNumber', how='left', maintain_order='left')
     )
+
+
+def _by_level(column: pl.Series) -> dict[str, int]:
+    """The count of each level of :py:data:`.scopes.LEVELS` in ``column``, ``null`` for the contexts with none."""
+    found = dict(column.value_counts().iter_rows())
+    return {level: int(found.get(level, 0)) for level in LEVELS} | {'null': int(column.null_count())}
+
+
+def _structure_counts(contexts: pl.DataFrame, footnotes: pl.DataFrame, scopes: pl.DataFrame) -> dict[str, Any]:
+    """The table-structure counts of the metadata.
+
+    ``footnotes`` and ``scope_statements`` are the merged page footnotes and scope statements; ``marks`` the contexts'
+    row marks and ``marks_resolved`` those a footnote resolved; ``treatment_from`` and ``source_from`` the contexts by
+    level (see :py:func:`_by_level`); ``cut_cells_joined`` the contexts with a cell joined across a page break.
+    """
+    return {
+        'footnotes': footnotes.height,
+        'scope_statements': scopes.height,
+        'marks': int(contexts['rowMarks'].list.len().sum()),
+        'marks_resolved': int(contexts['rowFootnotes'].list.len().sum()),
+        'treatment_from': _by_level(contexts['treatmentFrom']),
+        'source_from': _by_level(contexts['sourceFrom']),
+        'cut_cells_joined': int(contexts['cutCellJoined'].fill_null(value=False).sum()),
+    }
 
 
 def stage_side_effects(
@@ -580,7 +641,7 @@ def stage_side_effects(
         downloaded = downloaded.head(settings.max_products)
         manifest = downloaded
     units, pdf_errors, reads = _product_units(downloaded, source['pdf_dir'], config)
-    versions = _pdf_versions(reads)
+    versions = _pdf_versions(reads, manifest)
     logger.info(
         f'{manifest.height} products, {downloaded.height} downloaded, {len(units)} units, '
         f'{len(pdf_errors)} PDFs unreadable'
@@ -614,8 +675,12 @@ def stage_side_effects(
     extractions, halved, quartered = _retry_capped(
         extractions, distinct, settings, revision, pending + retries, config, client
     )
+    capped_unit_runs = int((first_pass['error'] == 'max_tokens').sum())
     unit_rows = units_frame(units)
-    contexts, dropped, _ = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
+    # grounding joins the cells a page break cut
+    contexts, dropped, footnotes = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
+    scopes = scopes_frame(extractions, unit_rows, runs=settings.runs)
+    contexts = carry_scopes(resolve_footnotes(contexts, footnotes), scopes, unit_rows)
     regimens = read_main_regimens(
         units,
         manifest,
@@ -634,15 +699,16 @@ def stage_side_effects(
         client=client,
     )
     product_regimens = merge_indications(regimens, indications)
+    defaults = label_defaults(product_regimens)
     typed = type_regimens(
-        regimen_texts(contexts),
+        regimen_texts(contexts, defaults),
         manifest,
         store_uri=settings.store_uri,
         snapshot=settings.snapshot,
         config=config,
         client=client,
     )
-    contexts = label_contexts(contexts, manifest, product_regimens, typed)
+    contexts = label_contexts(contexts, manifest, product_regimens, typed, defaults)
     summary = summary_frame(
         contexts,
         manifest.join(product_regimens, on='emaProductNumber', how='left', maintain_order='left'),
@@ -687,7 +753,7 @@ def stage_side_effects(
         how='left',
         maintain_order='left',
     ).drop('eventKey')
-    summary = _with_pdf_versions(summary, versions)
+    summary = _with_versions(summary, versions, manifest)
     rejected = summary.filter(pl.col('judgeVerdict') == 'no')
     summary = summary.filter(pl.col('judgeVerdict').is_null() | (pl.col('judgeVerdict') != 'no'))
     products = _products(manifest, units, extractions, pdf_errors, versions).join(
@@ -715,6 +781,8 @@ def stage_side_effects(
         'widened_rows': int(summary['quoteWidened'].fill_null(value=False).sum()),
         'variant_merges': int((contexts['variantKey'] != contexts['eventKey']).fill_null(value=False).sum()),
         'by_attribution': {a: int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()},
+        **_structure_counts(contexts, footnotes, scopes),
+        'capped_unit_runs': capped_unit_runs,
     }
     judge_counts = {
         'max_judge': settings.max_judge,

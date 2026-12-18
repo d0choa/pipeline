@@ -826,8 +826,14 @@ def _fallback(kept: pl.DataFrame) -> pl.DataFrame:
             pl.col('fallbackStated').first(),
             pl.col('fallbackRegimen').first(),
             pl.col('evidenceQuote').first().alias('fallbackQuote'),
+            _provenance().first().alias('fallbackFrom'),
         )
     )
+
+
+def _provenance() -> pl.Expr:
+    """A context's ``treatmentFrom`` and ``sourceFrom``, as one struct."""
+    return pl.struct('treatmentFrom', 'sourceFrom')
 
 
 def _dosed_only(banded: pl.DataFrame) -> pl.DataFrame:
@@ -950,12 +956,18 @@ def summary_frame(
     ``adverseEvent`` and ``termCanonical`` come from the contexts stating the row key itself, when any is in the row,
     so a folded variant never lends its name (Iscover "Neutropenia" keeps no canonical term rather than "Severe
     neutropenia"). ``quoteWidened`` is true when every context in the row has a widened quote (false for contexts
-    without the column). ``eventKey`` is the merge key, unique per product.
+    without the column). ``treatmentFrom`` and ``sourceFrom`` are those of the context that set
+    ``frequencyCategory``: the one whose quote a stated or derived band takes, the first primary context of a
+    post-marketing band, the fallback's; null without a band (or for contexts without the columns).
+    ``eventKey`` is the merge key, unique per product.
     ``confidence`` is null, or with a ``confidence_model`` its :py:func:`apply_confidence`.
     """
     reads = products.select('emaProductNumber', 'hasDrugAloneData').unique('emaProductNumber')
     if 'quoteWidened' not in contexts.columns:
         contexts = contexts.with_columns(quoteWidened=pl.lit(value=False))
+    contexts = contexts.with_columns(
+        pl.lit(None, dtype=pl.String).alias(c) for c in ('treatmentFrom', 'sourceFrom') if c not in contexts.columns
+    )
     kept = (
         _voted_pages(contexts)
         .join(reads, on='emaProductNumber', how='left')
@@ -998,6 +1010,8 @@ def summary_frame(
     own_rank = pl.coalesce('statedRank', 'postmarketingRank', 'derivedRank')
     use_fallback = own_rank.is_null() & pl.col('fallbackRank').is_not_null()
     own_term = (pl.col('termKey') == pl.col('eventKey')) | (pl.col('termKey') != pl.col('eventKey')).all()
+    stated_context = primary & (pl.col('rank') == stated) & (pl.col('main') | main_rank.is_null())
+    derived_context = primary & (pl.col('derivable') == top_percent)
     in_table = pl.col('tableLocation').is_not_null()
     summary = (
         observed
@@ -1036,16 +1050,11 @@ def summary_frame(
             pl.col('smpcId').unique().sort().alias('smpcIds'),
             pl.col('page').unique().sort().alias('pages'),
             pl.col('unitKeys').explode().unique().sort().alias('unitKeys'),
-            pl
-            .col('evidenceQuote')
-            .filter(primary & (pl.col('rank') == stated) & (pl.col('main') | main_rank.is_null()))
-            .first()
-            .alias('statedQuote'),
-            pl
-            .col('evidenceQuote')
-            .filter(primary & (pl.col('derivable') == top_percent))
-            .first()
-            .alias('derivedQuote'),
+            pl.col('evidenceQuote').filter(stated_context).first().alias('statedQuote'),
+            _provenance().filter(stated_context).first().alias('statedFrom'),
+            _provenance().filter(primary).first().alias('postmarketingFrom'),
+            pl.col('evidenceQuote').filter(derived_context).first().alias('derivedQuote'),
+            _provenance().filter(derived_context).first().alias('derivedFrom'),
             pl.col('evidenceQuote').first().alias('firstQuote'),
             pl.col('documentUrl').first(),
             pl.col('documentDate').first(),
@@ -1086,6 +1095,15 @@ def summary_frame(
                 pl.when(use_fallback).then('fallbackQuote'),
                 'firstQuote',
             ),
+            headlineFrom=pl
+            .when(pl.col('statedRank').is_not_null())
+            .then('statedFrom')
+            .when(pl.col('postmarketingRank').is_not_null())
+            .then('postmarketingFrom')
+            .when(pl.col('derivedRank').is_not_null())
+            .then('derivedFrom')
+            .when(use_fallback)
+            .then('fallbackFrom'),
             confidence=pl.lit(None, dtype=pl.Float64),
             eventRole=pl.col('roleRank').replace_strict(dict(enumerate(_ROLES)), return_dtype=pl.String),
         )
@@ -1119,6 +1137,8 @@ def summary_frame(
             'eventRole',
             'parentEvent',
             'quoteWidened',
+            pl.col('headlineFrom').struct.field('treatmentFrom'),
+            pl.col('headlineFrom').struct.field('sourceFrom'),
             'eventKey',
         )
     )

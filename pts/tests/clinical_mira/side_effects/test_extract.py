@@ -128,7 +128,14 @@ def test_effort_changes_revision(tmp_path: Path) -> None:
 
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
     low, medium = (
-        side_effects_revision('claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, e, EXTRACT_MAX_TOKENS)
+        side_effects_revision(
+            'claude-haiku-5-5',
+            load_prompt('extract_v8'),
+            UNIT_RENDER_VERSION,
+            e,
+            EXTRACT_MAX_TOKENS,
+            schema=SideEffectExtractionV8,
+        )
         for e in ('low', 'medium')
     )
     assert low != medium
@@ -155,11 +162,16 @@ def test_prompt_changes_revision(tmp_path: Path) -> None:
     assert set(records['model_revision'].unique().to_list()) == {v3, v4, v5, v6, v7}
 
 
-def test_extract_units_uses_v7_by_default(tmp_path: Path) -> None:
+def test_extract_units_uses_v8_by_default(tmp_path: Path) -> None:
     _extract(tmp_path, FakeBatches(), 0)
 
     expected = side_effects_revision(
-        'claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
+        'claude-haiku-5-5',
+        load_prompt('extract_v8'),
+        UNIT_RENDER_VERSION,
+        EXTRACT_EFFORT,
+        EXTRACT_MAX_TOKENS,
+        schema=SideEffectExtractionV8,
     )
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
     revisions = records['model_revision'].unique().to_list()

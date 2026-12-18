@@ -3,7 +3,7 @@ import hashlib
 import itertools
 import json
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +17,7 @@ from pts.transformers.clinical_mira import side_effects_ema as module
 from pts.transformers.clinical_mira.moa.claude import custom_id
 from pts.transformers.clinical_mira.record_store import ComputeAborted
 from pts.transformers.clinical_mira.side_effects import extract
+from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
 from pts.transformers.clinical_mira.side_effects.units import build_units, half_units
 from pts.transformers.clinical_mira.side_effects_ema import SideEffectsEmaSettings, stage_side_effects
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA, SIDE_EFFECTS_EMA_ATTRIBUTION
@@ -1084,21 +1085,22 @@ def test_downloaded_at_null_without_mtime(tmp_path: Path, monkeypatch: pytest.Mo
         assert frame['pdfSha256'].null_count() == 0
 
 
-def test_logic_version_is_10() -> None:
-    assert SIDE_EFFECTS_EMA.logic_version == 10
+def test_logic_version_is_11() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 11
 
 
 def test_regimen_and_judge_prompts_are_pinned() -> None:
     prompts = Path(module.__file__).parent / 'side_effects' / 'prompts'
     digests = {
         name: hashlib.sha256((prompts / name).read_bytes()).hexdigest()
-        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt', 'indication.txt')
+        for name in ('main_regimen.txt', 'regimen_type.txt', 'judge.txt', 'indication.txt', 'extract_v8.txt')
     }
     assert digests == {
         'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
         'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
         'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
         'indication.txt': '8caf0fd0a520983233e7bcd23928b759c882b4c3bd2eb97e41df9e249cff7b82',
+        'extract_v8.txt': '3a01c75b8675c948007809e35d236d7fe1b810e06ce269050b7635481f364647',
     }, 'a prompt edit needs a logic_version bump (and new digests here)'
 
 
@@ -1155,3 +1157,163 @@ def test_product_units_pool_keeps_manifest_order_and_errors(tmp_path, monkeypatc
     assert reads['EMEA/H/C/000002'].pdf_sha256 == hashlib.sha256((FIXTURES / 'two_smpcs.pdf').read_bytes()).hexdigest()
     assert reads['EMEA/H/C/000004'].indication is None
     assert len(pools) == 1  # one pool over the products, read in worker processes
+
+
+SUSTIVA = {
+    **_manifest_row('EMEA/H/C/000249', 'vaxchora_4_8.pdf'),
+    'medicineName': 'Sustiva',
+    'activeSubstance': 'efavirenz',
+    'inn': 'efavirenz',
+    'medicineStatus': 'Withdrawn',
+    'authorisationDate': '1999-05-28',
+    'endDate': '2024-02-01',
+}
+
+
+def test_products_and_summary_carry_medicine_status(tmp_path: Path) -> None:
+    rows = [SUSTIVA, _manifest_row('EMEA/H/C/000002', 'two_smpcs.pdf')]
+
+    stats = stage_side_effects(
+        _source(tmp_path, rows),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path),
+        _config(tmp_path),
+        client=_client(RegimenBatches()),
+    )
+
+    expected = {
+        'EMEA/H/C/000002': (None, None, None),
+        'EMEA/H/C/000249': ('Withdrawn', date(1999, 5, 28), date(2024, 2, 1)),
+    }
+    for table in ('products', 'summary'):
+        frame = _read(tmp_path, stats, table)
+        assert frame.schema['medicineStatus'] == pl.String
+        assert frame.schema['authorisationDate'] == pl.Date
+        assert frame.schema['endDate'] == pl.Date
+        found = frame.select('emaProductNumber', 'medicineStatus', 'authorisationDate', 'endDate').unique().rows()
+        assert {number: tuple(rest) for number, *rest in found} == expected, table
+
+
+def test_downloaded_at_prefers_manifest(tmp_path: Path) -> None:
+    # a PDF copied forward from the previous version: its blob mtime is the copy time
+    row = {**ROWS[1], 'downloadSource': 'copied', 'downloadedAt': '2026-12-10T08:15:30.123456+00:00'}
+
+    stats = stage_side_effects(
+        _source(tmp_path, [row]),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path),
+        _config(tmp_path),
+        client=_client(RegimenBatches()),
+    )
+
+    first_download = datetime(2026, 12, 10, 8, 15, 30, 123456, tzinfo=UTC)
+    for table in ('products', 'summary'):
+        frame = _read(tmp_path, stats, table)
+        assert frame.schema['downloadedAt'] == pl.Datetime('us', 'UTC')
+        assert frame['downloadedAt'].unique().to_list() == [first_download], table
+
+
+CAPECITABINE_TABLE_5 = 'Table 5 Summary of related ADRs reported in patients treated with capecitabine monotherapy'
+CAPECITABINE_STATEMENT = (
+    'The following ADRs were associated with the use of capecitabine monotherapy based on a pooled analysis from '
+    'clinical safety data'
+)
+CAPECITABINE_FOOTNOTE = 'Based on post-marketing experience'
+CAPECITABINE = {
+    'adverse_events': [
+        {
+            'adverse_event': 'headache',
+            'term_canonical': None,
+            'assertion': 'observed',
+            'contexts': [
+                {
+                    'frequency_word': 'common',
+                    'evidence_quote': 'headache',
+                    'source': 'unspecified',
+                    'table_location': 'Table 5',
+                    'table_number': 'Table 5',
+                    'table_caption': CAPECITABINE_TABLE_5,
+                },
+                {'frequency_word': 'not known', 'evidence_quote': 'headache', 'source': 'postmarketing'},
+            ],
+        },
+        {
+            'adverse_event': 'vomiting',
+            'term_canonical': None,
+            'assertion': 'observed',
+            'contexts': [
+                {
+                    'frequency_word': 'uncommon',
+                    'evidence_quote': 'vomiting (3.8% vs 0.2%)',
+                    'source': 'unspecified',
+                    'table_location': 'Table 5',
+                    'table_number': 'Table 5',
+                    'table_caption': CAPECITABINE_TABLE_5,
+                    'row_marks': ['*', '†'],
+                },
+            ],
+        },
+    ],
+    'footnotes': [{'marker': '*', 'text': CAPECITABINE_FOOTNOTE, 'table_number': 'Table 5'}],
+    'scope_statements': [
+        {'text': CAPECITABINE_STATEMENT, 'treatment': None, 'source': 'clinical_trial', 'applies_to': 'section'}
+    ],
+}
+
+
+def _stage_capecitabine(tmp_path: Path, batches: FakeBatches) -> dict[str, Any]:
+    row = {**ROWS[1], 'medicineName': 'Capecitabine Accord', 'activeSubstance': 'capecitabine', 'inn': 'capecitabine'}
+    return stage_side_effects(
+        _source(tmp_path, [row]),
+        str(tmp_path / 'side_effects'),
+        _settings(tmp_path),
+        _config(tmp_path),
+        client=_client(batches),
+    )
+
+
+def test_summary_headline_traceable(tmp_path: Path) -> None:
+    stats = _stage_capecitabine(tmp_path, RegimenBatches(CAPECITABINE))
+
+    contexts = _read(tmp_path, stats, 'contexts').filter(pl.col('adverseEvent') == 'headache')
+    by_word = {
+        row['frequencyWord']: (row['treatmentFrom'], row['sourceFrom']) for row in contexts.iter_rows(named=True)
+    }
+    # the caption states the treatment and the section the source of the band; the post-marketing row states its own
+    assert by_word == {'common': ('caption', 'section'), 'not known': (None, 'row')}
+    summary = _read(tmp_path, stats, 'summary').filter(pl.col('adverseEvent') == 'headache')
+    assert summary.select('frequencyCategory', 'treatmentFrom', 'sourceFrom').rows() == [
+        ('common', 'caption', 'section')
+    ]
+
+
+def test_structure_counts_in_metadata(tmp_path: Path) -> None:
+    unit = build_units((FIXTURES / 'vaxchora_4_8.pdf').read_bytes(), 'EMEA/H/C/000001')[0]
+    batches = RegimenBatches(CAPECITABINE, capped={extract.record_text(unit, 2)})
+
+    stats = _stage_capecitabine(tmp_path, batches)
+
+    counts = json.loads((tmp_path / 'side_effects' / stats['tag'] / 'summary' / 'metadata.json').read_text())['counts']
+    contexts = _read(tmp_path, stats, 'contexts')
+    # one footnote and one statement per page, the same on both pages (5 and 6)
+    assert counts['footnotes'] == 2
+    assert counts['scope_statements'] == 2
+    # vomiting's two marks on each page; '*' resolves on its page, the dagger nowhere
+    assert counts['marks'] == 2 * contexts.filter(pl.col('adverseEvent') == 'vomiting').height
+    assert counts['marks_resolved'] == counts['marks'] // 2
+    for column, key in (('treatmentFrom', 'treatment_from'), ('sourceFrom', 'source_from')):
+        assert counts[key] == {level: contexts.filter(pl.col(column) == level).height for level in LEVELS} | {
+            'null': contexts[column].null_count()
+        }
+        assert sum(counts[key].values()) == contexts.height
+    assert counts['treatment_from']['caption'] > 0
+    assert counts['source_from']['section'] > 0
+    assert counts['cut_cells_joined'] == int(contexts['cutCellJoined'].sum())
+    assert counts['capped_unit_runs'] == 1
+    assert counts['quartered'] == 0
+    assert stats['capped_unit_runs'] == 1
+
+
+def test_default_prompt_is_v8() -> None:
+    assert extract.EXTRACT_PROMPT == 'extract_v8'
+    assert SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s').extract_prompt == 'extract_v8'
