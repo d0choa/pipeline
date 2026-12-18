@@ -9,7 +9,7 @@ from pts.transformers.clinical_mira.side_effects.layers import (
     dropped_frame,
     units_frame,
 )
-from pts.transformers.clinical_mira.side_effects.structure import _quotes_the_rest
+from pts.transformers.clinical_mira.side_effects.structure import _quotes_the_rest, _starts_the_page
 from pts.transformers.clinical_mira.side_effects.units import Unit
 from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, regimens, summary
 
@@ -2269,3 +2269,113 @@ def test_capecitabine_cell_whose_rest_is_quoted_on_the_next_page_is_joined():
 def test_quotes_the_rest(event_name, quote, reason, joins):
     row = {'adverseEvent': event_name, 'evidenceQuote': quote, 'dropReason': reason}
     assert _quotes_the_rest('International Normalised Ratio (INR)', row) is joins
+
+
+# Page ends and next-page heads where a run's last event and the next page's first are two whole terms
+WHOLE_TERM_CUTS = [
+    # Opdivo p164-165: "Rare vasculitis" ends a page, the next starts a row "Very common dyspnoea"
+    (
+        (
+            'Uncommon myocarditisa, pericardial disordersh, arrhythmia (including ventricular arrhythmia) '
+            'Vascular disorders Common hypertension Rare vasculitis 164'
+        ),
+        (
+            'Nivolumab monotherapy Respiratory, thoracic and mediastinal disorders Very common dyspnoeaa, '
+            'cough Common pneumonitisa, pleural effusion'
+        ),
+        'vasculitis',
+        'dyspnoea',
+    ),
+    # Opdivo p26-27
+    (
+        (
+            'thyroiditis Uncommon adrenal insufficiencyj, hypopituitarism, hypophysitis, diabetes mellitus '
+            'Rare diabetic ketoacidosis, hypoparathyroidism 26'
+        ),
+        (
+            'Nivolumab monotherapy Metabolism and nutrition disorders Very common decreased appetite, '
+            'hyperglycaemiab Common dehydration'
+        ),
+        'hypoparathyroidism',
+        'decreased appetite',
+    ),
+    # 004452 p28-29
+    (
+        (
+            'Gastrointestinal disorders very common: diarrhoea Skin and subcutaneous tissue disorders very '
+            'common: skin rashf common: pruritus, alopecia 28'
+        ),
+        ('uncommon: lichenoid eruption not known: drug reaction with eosinophilia and systemic symptoms (DRESS)e'),
+        'alopecia',
+        'lichenoid eruption',
+    ),
+    # 000709 p13-14
+    (
+        (
+            'lism and nutrition disorders Common appetite disturbancesa, hyperuricaemia Uncommon tumour '
+            'lysis syndrome, dehydration, hypoalbuminemia, hypercholesterolemia 13'
+        ),
+        'Rare diabetes mellitus Psychiatric disorders Common depression, insomnia',
+        'hypercholesterolemia',
+        'diabetes mellitus',
+    ),
+    # 004186 p11-12
+    (
+        (
+            'Common myalgia, back pain Renal and urinary disorders Uncommon haematuria Reproductive system '
+            'and breast disorders 11'
+        ),
+        (
+            'MedDRA system organ class (V.14.0) Adverse reaction Uncommon penile haemorrhage, '
+            'haematospermia, gynaecomastia'
+        ),
+        'haematuria',
+        'penile haemorrhage',
+    ),
+    # Ganfort p6-7: the next page's text is a parenthetical "including signs or symptoms of allergic dermatitis"
+    (
+        (
+            'all GANFORT formulations (multi-dose and single-dose) System Organ Class Frequency Adverse '
+            'reaction Immune system disorders Not known Hypersensitivity reactions'
+        ),
+        ('7 including signs or symptoms of allergic dermatitis, angioedema, eye allergy Psychiatric disorders'),
+        'Hypersensitivity reactions',
+        'allergic dermatitis',
+    ),
+    # 000481 p13-14: the page ends inside "urinary tract infections (including pyelonephritis)"
+    (
+        (
+            'oral herpes and tooth infections), reproductive tract infections (including vulvovaginal '
+            'mycotic infection), urinary tract infections (including'
+        ),
+        ('14 System Organ Class Frequency Adverse Reaction pyelonephritis), fungal infections, joint infections'),
+        'urinary tract infections',
+        'pyelonephritis',
+    ),
+]
+
+
+@pytest.mark.parametrize(('page', 'following', 'last', 'first'), WHOLE_TERM_CUTS)
+def test_two_whole_terms_across_a_page_break_are_not_joined(page, following, last, first):
+    contexts, _ = _cut((page, following), [_cell(last, 'rare')], [_cell(first, 'common')])
+    assert set(contexts['adverseEvent']) == {last, first}
+    assert not contexts['cutCellJoined'].any()
+
+
+@pytest.mark.parametrize(
+    ('continuation', 'head', 'starts'),
+    [
+        ('reflux disease', RYBELSUS_P9, True),
+        ('optic neuropathy', KYINSU_P11, True),
+        ('penile haemorrhage', 'MedDRA system organ class (V.14.0) Adverse reaction penile haemorrhage', True),
+        (
+            'penile haemorrhage',
+            'MedDRA system organ class (V.14.0) Adverse reaction Uncommon penile haemorrhage',
+            False,
+        ),
+        ('diabetes mellitus', 'Rare diabetes mellitus Psychiatric disorders', False),
+        ('allergic dermatitis', '7 including signs or symptoms of allergic dermatitis', False),
+    ],
+)
+def test_starts_the_page(continuation, head, starts):
+    assert _starts_the_page(continuation, head) is starts

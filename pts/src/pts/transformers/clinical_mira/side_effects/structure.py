@@ -382,6 +382,43 @@ def _joined_fragments(indexed: pl.DataFrame, texts: dict[tuple[str, int], str]) 
     return indexed.update(updates, on='_cut', include_nulls=True).filter(~pl.col('_cut').is_in(removed - set(rescued)))
 
 
+_HEADER_WORDS = re.compile(
+    r'\b(?:meddra|system|organ|class(?:es)?|soc|body|frequency|frequencies|adverse|drug|reactions?|events?)\b'
+    r'|\bv\.?\s*\d+(?:\.\d+)*|^\s*\d+\b'
+)
+"""The words of a table's header, a MedDRA version and the page number that start a continuation page."""
+_BAND_NAMES = re.compile(r'\b(?:very common|very rare|not known|uncommon|common|rare)\b')
+_BAND_LEFTOVER = re.compile(r'\b(?:very|not|known|frequency)\b|[:/,;()]')
+BAND_HEADER_RUN = 3
+"""The fewest band names in a row that make a band header ("Very common Common Uncommon Rare Very Rare Not known")."""
+
+
+def _opens_a_parenthesis(term: str, page_text: str) -> bool:
+    """True when a parenthesis opens after the term's last print on the page and does not close."""
+    text, key = normalise(page_text), normalise(display_term(term))
+    at = text.rfind(key) if key else -1
+    rest = text[at + len(key) :] if at >= 0 else ''
+    return rest.rfind('(') > rest.rfind(')')
+
+
+def _starts_the_page(continuation: str, head: str) -> bool:
+    """True when only the page number, table header words and a band header come before ``continuation`` in ``head``.
+
+    A single band name before it ("Rare diabetes mellitus", "uncommon: lichenoid eruption") makes it a row of its
+    own; a band header (:py:data:`BAND_HEADER_RUN` band names or more) is the table's column header, repeated on the
+    page (Rybelsus "Very common Common Uncommon Rare Very Rare Not known reflux disease").
+    """
+    text = normalise(head)
+    word = normalise(display_term(continuation)).split()[:1]
+    at = re.search(rf'(?<![\w-]){re.escape(word[0])}', text) if word else None
+    if at is None:
+        return False
+    before = _HEADER_WORDS.sub(' ', text[: at.start()])
+    bands = len(_BAND_NAMES.findall(before))
+    leftover = _BAND_LEFTOVER.sub(' ', _BAND_NAMES.sub(' ', before)).split()
+    return not leftover and (bands == 0 or bands >= BAND_HEADER_RUN)
+
+
 def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """Per-run rows with the cells a page break cut joined, and ``cutCellJoined`` true on the joined rows.
 
@@ -390,10 +427,13 @@ def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     1. the fragment is the run's last event of a table on page p, and the continuation the run's first event of the
        same table on page p + 1 of the same SmPC: the same non-null :py:func:`table_key` of ``tableNumber``; each
        event has one context;
-    2. the fragment's term grounds nowhere on its own (``dropReason``), or is in the last :py:data:`CUT_REACH`
-       characters of page p's normalised text;
+    2. the fragment's term grounds nowhere on its own (``dropReason``), or is printed on page p only in its last
+       :py:data:`CUT_REACH` characters (see :py:func:`_only_at_the_cut`) and no parenthesis opens after it (000481
+       "urinary tract infections (including" ends a page: the next continues the parenthesis, not the term);
     3. the continuation's first word is printed in lower case in page p + 1's first :py:data:`CUT_REACH` characters
-       (a cell's second line: "reflux disease"; a row of its own starts with a capital);
+       (a cell's second line: "reflux disease"; a row of its own starts with a capital), and only the page number,
+       the table's header words and its band header come before it (see :py:func:`_starts_the_page`: Opdivo's
+       "Very common dyspnoea" starts a row of its own, after "Rare vasculitis" ended the page);
     4. the joined term ``f'{a} {b}'`` grounds, as its own quote, on page p's last :py:data:`CUT_REACH` characters
        followed by page p + 1's first ones.
 
@@ -418,9 +458,13 @@ def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
         page_text = texts.get((pair['smpcId'], pair['page']), '')
         tail, head = page_text[-CUT_REACH:], texts.get((pair['smpcId'], pair['page'] + 1), '')[:CUT_REACH]
         fragment = pair['adverseEvent']
-        near_end = _squashed(display_term(fragment)) in _squashed(normalise(page_text)[-CUT_REACH:])
+        cut_off = pair['dropReason'] is not None or (
+            _only_at_the_cut(fragment, page_text) and not _opens_a_parenthesis(fragment, page_text)
+        )
         term = f'{fragment.strip()} {pair["adverseEventNext"].strip()}'
-        if not (pair['dropReason'] is not None or near_end) or not _continues(pair['adverseEventNext'], head):
+        if not cut_off or not _continues(pair['adverseEventNext'], head):
+            continue
+        if not _starts_the_page(pair['adverseEventNext'], head):
             continue
         if ground(term, term, f'{tail} {head}')[0] is not None:
             continue
