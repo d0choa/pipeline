@@ -54,6 +54,8 @@ from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from otter.config.model import Config
 
 JUDGE_SEED = 0
@@ -576,6 +578,40 @@ def _products(
     )
 
 
+def structured_contexts(
+    extractions: pl.DataFrame, unit_rows: pl.DataFrame, manifest: pl.DataFrame, runs: int
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The grounded contexts with their footnotes and carried scopes, the dropped contexts, footnotes and scopes.
+
+    Grounding joins the cells a page break cut (:py:func:`.layers.grounded_frames`); then
+    :py:func:`.structure.resolve_footnotes`, :py:func:`.scopes.scopes_frame` and :py:func:`.scopes.carry_scopes`.
+    """
+    contexts, dropped, footnotes = grounded_frames(extractions, unit_rows, manifest, runs=runs)
+    scopes = scopes_frame(extractions, unit_rows, runs=runs)
+    return carry_scopes(resolve_footnotes(contexts, footnotes), scopes, unit_rows), dropped, footnotes, scopes
+
+
+def labelled_summary(
+    contexts: pl.DataFrame,
+    products: pl.DataFrame,
+    regimens: pl.DataFrame,
+    type_texts: Callable[[pl.DataFrame], pl.DataFrame],
+    confidence_model: dict[str, float] | None = None,
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The labelled contexts, their summary and the typing of the regimen texts.
+
+    ``contexts`` come from :py:func:`structured_contexts`; ``products`` hold ``inn``; ``regimens`` are the merged
+    main-regimen and 4.1 reads (:py:func:`.indications.merge_indications`), one row per product. The label defaults
+    (:py:func:`.scopes.label_defaults`) join the level texts in :py:func:`.regimens.regimen_texts`, which
+    ``type_texts`` types (:py:func:`.regimens.type_regimens` in the step); then :py:func:`.labels.label_contexts` and
+    :py:func:`.layers.summary_frame`.
+    """
+    defaults = label_defaults(regimens)
+    typed = type_texts(regimen_texts(contexts, defaults))
+    labelled = label_contexts(contexts, products, regimens, typed, defaults)
+    return labelled, summary_frame(labelled, regimens, confidence_model), typed
+
+
 def _by_level(column: pl.Series) -> dict[str, int]:
     """The count of each level of :py:data:`.scopes.LEVELS` in ``column``, ``null`` for the contexts with none."""
     found = dict(column.value_counts().iter_rows())
@@ -677,10 +713,7 @@ def stage_side_effects(
     )
     capped_unit_runs = int((first_pass['error'] == 'max_tokens').sum())
     unit_rows = units_frame(units)
-    # grounding joins the cells a page break cut
-    contexts, dropped, footnotes = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
-    scopes = scopes_frame(extractions, unit_rows, runs=settings.runs)
-    contexts = carry_scopes(resolve_footnotes(contexts, footnotes), scopes, unit_rows)
+    contexts, dropped, footnotes, scopes = structured_contexts(extractions, unit_rows, manifest, settings.runs)
     regimens = read_main_regimens(
         units,
         manifest,
@@ -699,19 +732,18 @@ def stage_side_effects(
         client=client,
     )
     product_regimens = merge_indications(regimens, indications)
-    defaults = label_defaults(product_regimens)
-    typed = type_regimens(
-        regimen_texts(contexts, defaults),
-        manifest,
-        store_uri=settings.store_uri,
-        snapshot=settings.snapshot,
-        config=config,
-        client=client,
-    )
-    contexts = label_contexts(contexts, manifest, product_regimens, typed, defaults)
-    summary = summary_frame(
+    contexts, summary, typed = labelled_summary(
         contexts,
-        manifest.join(product_regimens, on='emaProductNumber', how='left', maintain_order='left'),
+        manifest,
+        product_regimens,
+        lambda pairs: type_regimens(
+            pairs,
+            manifest,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=client,
+        ),
         settings.confidence_model,
     )
 
