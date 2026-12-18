@@ -10,6 +10,7 @@ from pts.transformers.clinical_mira.side_effects.structure import (
     marker_key,
     resolve_footnotes,
     table_key,
+    table_key_expr,
 )
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
@@ -109,12 +110,29 @@ def resolved(frame: pl.DataFrame) -> dict[str, tuple[list[tuple[str, str, int]],
         ('Table 3 (continued)', 'table3'),
         ('Table 2a', 'table2a'),
         ('Tabulated list of adverse reactions', None),
+        ('Adverse reactions in ≥ 5% of patients', None),
+        ('5', 'table5'),
+        (' 18 ', 'table18'),
         ('', None),
         (None, None),
     ],
 )
 def test_table_key_forms(table, key):
     assert table_key(table) == key
+
+
+def test_table_key_expr_agrees_with_table_key():
+    texts = [
+        'Table 2',
+        'TABLE 2.',
+        'Table 3 (continued)',
+        '5',
+        'Adverse reactions in ≥ 5% of patients',
+        'in 5% of',
+        None,
+    ]
+    keys = pl.select(table_key_expr(pl.Series(texts, dtype=pl.String))).to_series().to_list()
+    assert keys == [table_key(t) for t in texts]
 
 
 def test_marker_key_superscripts():
@@ -322,6 +340,18 @@ def test_kalydeco_dagger_footnote_on_next_page_resolves():
         'Hypoglycaemia': ([('†', KALYDECO_DAGGER, 14)], []),
         'Nausea': ([('*', KALYDECO_STAR, 14)], []),
     }
+
+
+def test_repeated_row_marks_give_one_footnote():
+    p14 = _output(
+        [_event('Nausea', 'Nausea* common', ['*', '*'])],
+        [{'marker': '*', 'text': KALYDECO_STAR, 'table_number': 'Table 4'}],
+    )
+    extractions = _extractions([('kalydeco-14', r, p14) for r in (1, 2, 3)])
+    found, _, notes = grounded_frames(extractions, units_frame([_unit(14, KALYDECO_P14)]), MANIFEST)
+
+    assert found['rowMarks'].to_list() == [['*']]
+    assert resolved(resolve_footnotes(found, notes)) == {'Nausea': ([('*', KALYDECO_STAR, 14)], [])}
 
 
 def test_footnotes_frame_mode_and_agreement_over_runs():

@@ -1009,7 +1009,7 @@ def test_indication_read_runs_after_regimen_read(tmp_path: Path) -> None:
     root = tmp_path / 'side_effects' / stats['tag']
     products = pl.read_parquet(root / 'products' / 'data.parquet')
     assert products['indicationCombinationOnly'].to_list() == [False]
-    for column in ('indicationRegimen', 'indicationPartners', 'indicationReadError'):
+    for column in ('indicationMonotherapyOnly', 'indicationRegimen', 'indicationPartners', 'indicationReadError'):
         assert column in products.columns
     counts = json.loads((root / 'summary' / 'metadata.json').read_text())['counts']
     assert counts['indication_reads'] == 1
@@ -1098,7 +1098,7 @@ def test_regimen_and_judge_prompts_are_pinned() -> None:
         'main_regimen.txt': 'ab8d44845a3178ef2726ccd7d90e8b04f3b178838fd9ef0310db2409d0cddaf6',
         'regimen_type.txt': 'b6be6b147e74706d98f85ce789410d65fcc6e8a53c8f658b5e3b4fc2c0e85dcf',
         'judge.txt': '15dec5a26b8a2f96ce650bc083df41277bb9c8a26af62c76af9850bd4ee2f8e0',
-        'indication.txt': '8114e18847000db48cd710e002a08d258ab4a100f677b98e0171f7788d9fe6a3',
+        'indication.txt': '8caf0fd0a520983233e7bcd23928b759c882b4c3bd2eb97e41df9e249cff7b82',
     }, 'a prompt edit needs a logic_version bump (and new digests here)'
 
 

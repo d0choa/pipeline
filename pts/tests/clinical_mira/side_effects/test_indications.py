@@ -2,7 +2,12 @@ from pathlib import Path
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.indications import merge_indications, read_indications
+from pts.transformers.clinical_mira.side_effects import indications
+from pts.transformers.clinical_mira.side_effects.indications import (
+    indication_revision,
+    merge_indications,
+    read_indications,
+)
 from tests.clinical_mira.side_effects.test_regimens import FakeBatches, _client, _config, _distinct_run_ids  # noqa: F401
 
 MYOCET = 'EMEA/H/C/000297'
@@ -73,6 +78,7 @@ def test_no_indication_sends_nothing(tmp_path: Path) -> None:
     assert result.columns == [
         'emaProductNumber',
         'indicationCombinationOnly',
+        'indicationMonotherapyOnly',
         'indicationRegimen',
         'indicationPartners',
         'indicationReadError',
@@ -193,3 +199,24 @@ def test_changed_indication_text_sends_a_new_request(tmp_path: Path) -> None:
     _read({MYOCET: MYOCET_TEXT}, tmp_path, _cyclophosphamide)
     _, batches = _read({MYOCET: f'{MYOCET_TEXT} Changed.'}, tmp_path, _cyclophosphamide)
     assert len(batches.sent) == 1
+
+
+def test_indication_monotherapy_only(tmp_path: Path) -> None:
+    def alone(_text: str) -> dict:
+        return {'combination_only': False, 'regimen': None, 'partners': [], 'monotherapy_only': True}
+
+    result, _ = _read({KEYTRUDA: KEYTRUDA_TEXT}, tmp_path, alone)
+    assert result['indicationMonotherapyOnly'].to_list() == [True]
+    assert result['indicationCombinationOnly'].to_list() == [False]
+
+
+def test_indication_without_monotherapy_answer_is_not_monotherapy_only(tmp_path: Path) -> None:
+    result, _ = _read({MYOCET: MYOCET_TEXT}, tmp_path, _cyclophosphamide)
+    assert result['indicationMonotherapyOnly'].to_list() == [False]
+
+
+def test_indication_max_tokens_enters_the_revision(monkeypatch) -> None:
+    assert indications.INDICATION_MAX_TOKENS == 1000
+    revision = indication_revision()
+    monkeypatch.setattr(indications, 'INDICATION_MAX_TOKENS', 500)
+    assert indication_revision() != revision

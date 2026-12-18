@@ -23,10 +23,11 @@ if TYPE_CHECKING:
 INDICATION_MODEL = 'side_effects_indication'
 # name of the model in the record store
 INDICATION_EFFORT = 'low'
-INDICATION_MAX_TOKENS = 500
+INDICATION_MAX_TOKENS = 1000
 INDICATION_SCHEMA = {
     'emaProductNumber': pl.String,
     'indicationCombinationOnly': pl.Boolean,
+    'indicationMonotherapyOnly': pl.Boolean,
     'indicationRegimen': pl.String,
     'indicationPartners': pl.List(pl.String),
     'indicationReadError': pl.String,
@@ -60,15 +61,15 @@ def read_indications(
     config: Config,
     client: Any = None,
 ) -> pl.DataFrame:
-    """Read, per product with a section 4.1 text, whether every indication is in combination with named drugs.
+    """Read, per product with a section 4.1 text, whether every indication is in combination with named drugs or alone.
 
     ``texts`` holds per product the text of its section 4.1 (:py:func:`.units.pdf_indication`); a None text sends
     nothing. ``products`` gives each product's ``inn``.
 
     Returns:
         pl.DataFrame: One row per product with a text, with ``emaProductNumber``, ``indicationCombinationOnly``,
-        ``indicationRegimen``, ``indicationPartners`` (canonical, without the product's substances) and
-        ``indicationReadError`` (null on success; the fields are null on error).
+        ``indicationMonotherapyOnly``, ``indicationRegimen``, ``indicationPartners`` (canonical, without the
+        product's substances) and ``indicationReadError`` (null on success; the fields are null on error).
 
     Raises:
         ComputeAborted: If there is something to read, no client is given and the workspace id variable is unset.
@@ -111,6 +112,7 @@ def read_indications(
         rows.append({
             'emaProductNumber': product,
             'indicationCombinationOnly': read.combination_only if read else None,
+            'indicationMonotherapyOnly': read.monotherapy_only if read else None,
             'indicationRegimen': read.regimen if read else None,
             'indicationPartners': _partners(read.partners, _substances(inn.get(product))) if read else None,
             'indicationReadError': None if read else errors.get(record, 'failed'),

@@ -342,13 +342,16 @@ class RegimenType(BaseModel):
 
 
 class Indication(BaseModel):
-    """Whether a label's section 4.1 indicates the medicine only in combination, and with what."""
+    """Whether a label's section 4.1 indicates the medicine only in combination, and with what, or only alone."""
 
     combination_only: bool = Field(
         description='True when every indication is in combination with other named drugs; false when any is not.'
     )
     regimen: str | None = Field(description='When combination_only, the regimen as "with" and its partners; else null.')
     partners: list[str] = Field(description='When combination_only, the names of the partner drugs; else empty.')
+    monotherapy_only: bool = Field(
+        default=False, description='True when every indication is for the medicine given alone; false otherwise.'
+    )
 
 
 def load_prompt(name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type', 'indication']) -> str:

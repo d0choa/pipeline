@@ -267,6 +267,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             .fill_null([])
             .list.eval(marker_key_expr(pl.element()))
             .list.eval(pl.element().filter(pl.element() != ''))
+            .list.unique()
             .list.sort(),
         )
         .with_columns(eventKey=canonical_event_key())

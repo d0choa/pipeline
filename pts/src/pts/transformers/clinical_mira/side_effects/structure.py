@@ -8,7 +8,15 @@ import polars as pl
 FOOTNOTE_REACH = 2
 """How many pages from a marked row its footnote may be, in the same SmPC and table."""
 
-_TABLE_NUMBER = r'(\d+[a-z]?)\b'
+POSTMARKETING = re.compile(
+    r'post-?marketing|spontaneous(?:ly)? report|since (?:the )?(?:market|authori)', re.IGNORECASE
+)
+"""A text that says its data come from post-marketing experience."""
+CLINICAL = re.compile(r'clinical (?:trial|stud)', re.IGNORECASE)
+"""A text that says its data come from clinical trials."""
+
+# 'Table 2', 'TABLE 2.', 'Table 3 (continued)' or a bare '2a'; not a number inside other text ('in ≥ 5% of patients')
+_TABLE_NUMBER = r'^\s*(?:table\s*)?(\d+[a-z]?)(?:$|[^\w%])'
 _FOOTNOTES_DTYPE = pl.Struct({
     'footnotes': pl.List(pl.Struct({'marker': pl.String, 'text': pl.String, 'table_number': pl.String}))
 })
@@ -25,7 +33,7 @@ _ROW_FOOTNOTE = pl.Struct({'marker': pl.String, 'text': pl.String, 'page': pl.In
 
 
 def table_key(table_number: str | None) -> str | None:
-    """``table2`` for ``Table 2``, ``TABLE 2.`` or ``table 2``; None for text without a number."""
+    """``table2`` for ``Table 2``, ``TABLE 2.``, ``table 2`` or ``2``; None for other text."""
     found = re.search(_TABLE_NUMBER, (table_number or '').lower())
     return f'table{found.group(1)}' if found else None
 
