@@ -1362,6 +1362,22 @@ def test_scope_naming_only_the_product_states_no_regimen(heading):
     assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
 
 
+def test_row_copying_a_product_only_heading_states_no_regimen():
+    # Myocet: v8 copies the heading "Myocet liposomal" into 141 rows' treatment
+    contexts = [
+        ctx(
+            '6',
+            'Neutropenia',
+            frequencyWord='very common',
+            headingText='Myocet liposomal',
+            treatmentDescription='Myocet liposomal',
+        )
+    ]
+    types = {'Myocet liposomal': ('alone', [])}
+    r = labelled(contexts, inn='doxorubicin', read=ALONE_READ, name=MYOCET, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom']) == ('unstated', None)
+
+
 @pytest.mark.parametrize(
     ('heading', 'kind'),
     [

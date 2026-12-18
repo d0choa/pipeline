@@ -130,7 +130,8 @@ def comparator() -> pl.Expr:
 
 
 _REGIMEN_WORD = re.compile(
-    r'\b(alone|monotherapy|single[- ]agents?|without|combin\w*|plus|added to|add-on|together with|co-?administ\w*)\b'
+    r'\b(alone|monotherapy|single[- ]agents?|without|combin\w*|plus|added to|add-on|together with|co-?administ\w*'
+    r'|including|regimens?|conditioning|backbone|background|followed by)\b'
 )
 
 
@@ -138,9 +139,10 @@ def names_only_the_product(text: str, decided: tuple[str, list[str]], own: list[
     """True when ``text`` names the product and no regimen: a statement about the product, not about its regimen.
 
     The product is named by its medicine name, a substance, or "the combination" on a fixed combination; a regimen
-    word (``alone``, ``monotherapy``, ``single agent``, ``without``, ``in combination``…) or a typed partner other
-    than the product's own names states a regimen. Myocet liposomal "The following adverse reactions have been
-    reported with Myocet liposomal during clinical studies and post marketing experience"; Trixeo "the combination".
+    word (``alone``, ``monotherapy``, ``single agent``, ``without``, ``in combination``, ``including``…) or a typed
+    partner other than the product's own names states a regimen. Myocet liposomal "The following adverse reactions
+    have been reported with Myocet liposomal during clinical studies and post marketing experience"; Trixeo "the
+    combination".
     """
     kind, partners = decided
     if kind not in {'alone', 'combination'}:
@@ -268,9 +270,9 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
 
     The product's medicine name (``brands``) is one of its own names: a combination with only the brand states no
     regimen (Tecartus), and neither does a caption, heading or section naming only the product (see
-    :py:func:`names_only_the_product`, Myocet liposomal). A caption, heading or section typed ``comparator`` that
-    does not start with a comparator word (see :py:func:`names_a_comparator`) states no regimen: Ongentys "… in
-    placebo-controlled Phase 3 studies".
+    :py:func:`names_only_the_product`), nor a row repeating one (Myocet liposomal, whose rows copy the heading). A
+    caption, heading or section typed ``comparator`` that does not start with a comparator word (see
+    :py:func:`names_a_comparator`) states no regimen: Ongentys "… in placebo-controlled Phase 3 studies".
     """
     passed = {
         (row['emaProductNumber'], row['text']): (row['regimenType'], row['regimenPartners'] or [])
@@ -278,17 +280,22 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
         if row['regimenType'] is not None
     }
 
-    def regimen(product: str, text: str | None, own: list[str], level: str) -> tuple[str, list[str]] | None:
+    def typed_as(product: str, text: str | None, own: list[str]) -> tuple[str, list[str]] | None:
         if text is None or not regimen_candidate(text):
             return None
-        brand = brands.get(product, [])
-        decided = type_regimen(text, own, brand) or passed.get((product, text))
+        return type_regimen(text, own, brands.get(product, [])) or passed.get((product, text))
+
+    def product_only(product: str, text: str | None, own: list[str]) -> bool:
+        decided = typed_as(product, text, own)
+        own_names = [n for b in brands.get(product, []) for n in brand_names(b)]
+        return text is not None and decided is not None and names_only_the_product(text, decided, own, own_names)
+
+    def regimen(product: str, text: str | None, own: list[str], level: str) -> tuple[str, list[str]] | None:
+        decided = typed_as(product, text, own)
         if decided is not None and decided[0] == 'comparator' and level in _SCOPE_LEVELS:
-            return decided if names_a_comparator(text) else None
-        if decided is not None and level in _SCOPE_LEVELS:
-            own_names = [n for b in brand for n in brand_names(b)]
-            if names_only_the_product(text, decided, own, own_names):
-                return None
+            return decided if text is not None and names_a_comparator(text) else None
+        if level in _SCOPE_LEVELS and product_only(product, text, own):
+            return None
         return None if decided is None or decided[0] == 'unstated' else decided
 
     def walk(row: dict) -> dict:
@@ -299,6 +306,10 @@ def _precedence(substances: dict[str, list[str]], typed: pl.DataFrame, brands: d
         note = texts['footnote']
         if note and footnote_says(note, own, passed.get((product, note)), brand) in _NOT_REGIMEN_FOOTNOTES:
             texts['footnote'] = None
+        if texts['row'] and any(
+            _repeats(texts['row'], texts[s], own) and product_only(product, texts[s], own) for s in _SCOPE_LEVELS
+        ):
+            texts['row'] = None
         found = next(
             (
                 (level, decided)
