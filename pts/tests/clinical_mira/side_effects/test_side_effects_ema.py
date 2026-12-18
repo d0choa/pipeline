@@ -1295,7 +1295,7 @@ def test_structure_counts_in_metadata(tmp_path: Path) -> None:
 
     counts = json.loads((tmp_path / 'side_effects' / stats['tag'] / 'summary' / 'metadata.json').read_text())['counts']
     contexts = _read(tmp_path, stats, 'contexts')
-    # one footnote and one statement per page, the same on both pages (5 and 6)
+    # the fixture's two pages each give one footnote and one statement, the same on both
     assert counts['footnotes'] == 2
     assert counts['scope_statements'] == 2
     # vomiting's two marks on each page; '*' resolves on its page, the dagger nowhere

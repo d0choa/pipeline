@@ -622,8 +622,10 @@ def _structure_counts(contexts: pl.DataFrame, footnotes: pl.DataFrame, scopes: p
     """The table-structure counts of the metadata.
 
     ``footnotes`` and ``scope_statements`` are the merged page footnotes and scope statements; ``marks`` the contexts'
-    row marks and ``marks_resolved`` those a footnote resolved; ``treatment_from`` and ``source_from`` the contexts by
-    level (see :py:func:`_by_level`); ``cut_cells_joined`` the contexts with a cell joined across a page break.
+    row marks and ``marks_resolved`` those a footnote resolved (each mark takes at most one footnote, see
+    :py:func:`.side_effects.structure.resolve_footnotes`, so it never exceeds ``marks``); ``treatment_from`` and
+    ``source_from`` the contexts by level (see :py:func:`_by_level`); ``cut_cells_joined`` the contexts with a cell
+    joined across a page break.
     """
     return {
         'footnotes': footnotes.height,

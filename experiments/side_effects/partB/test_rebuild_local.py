@@ -9,6 +9,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
+from pts.transformers.clinical_mira.record_store import ComputeAborted
 from pts.transformers.clinical_mira.side_effects import extract
 
 STEP_TESTS = (
@@ -31,7 +32,10 @@ def _load(name: str, path: Path):
     return module
 
 
-rules_only = _load('partB_rebuild_local', Path(__file__).parent / 'rebuild_local.py').rules_only
+REBUILD = _load('partB_rebuild_local', Path(__file__).parent / 'rebuild_local.py')
+NUMBER = 'EMEA/H/C/000001'
+XELOX_FOOTNOTE = 'Observed in the XELOX arm'
+"""A footnote the rules do not type; only the typing pass makes it a combination."""
 
 
 @pytest.fixture(autouse=True)
@@ -40,45 +44,116 @@ def _distinct_run_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(extract, 'new_run_id', lambda snapshot: f'{snapshot}-{next(counter)}')
 
 
-def test_rules_only_relabels_a_snapshot_as_the_step_did(tmp_path: Path) -> None:
-    step = _load('step_tests', STEP_TESTS)
-    extraction = step.CAPECITABINE
-    # a row text that types by itself, beside the caption
-    row = {**extraction['adverse_events'][0]['contexts'][0], 'treatment_description': 'capecitabine monotherapy'}
-    nausea = {
-        'adverse_event': 'nausea',
-        'term_canonical': None,
-        'assertion': 'observed',
-        'contexts': [{**row, 'evidence_quote': 'nausea/vomiting (17.9%)', 'frequency_word': 'very common'}],
+@pytest.fixture(scope='module')
+def step():
+    return _load('step_tests', STEP_TESTS)
+
+
+def _with_nausea(extraction: dict, **context: object) -> dict:
+    """``extraction`` plus nausea, whose row text "capecitabine monotherapy" types by the rules."""
+    row = {
+        **extraction['adverse_events'][0]['contexts'][0],
+        'treatment_description': 'capecitabine monotherapy',
+        'evidence_quote': 'nausea/vomiting (17.9%)',
+        'frequency_word': 'very common',
+        **context,
     }
-    extraction = {**extraction, 'adverse_events': [*extraction['adverse_events'], nausea]}
+    nausea = {'adverse_event': 'nausea', 'term_canonical': None, 'assertion': 'observed', 'contexts': [row]}
+    return {**extraction, 'adverse_events': [*extraction['adverse_events'], nausea]}
+
+
+def _assert_rebuilt(snap: Path, labelled: pl.DataFrame, summary: pl.DataFrame) -> pl.DataFrame:
+    """The rebuild equals the snapshot: contexts column for column, summary on every shared column."""
+    stored = pl.read_parquet(snap / 'contexts' / 'data.parquet')
+    assert labelled.drop('contextId', strict=False).columns == stored.columns
+    assert_frame_equal(labelled.drop('contextId', strict=False), stored)
+    published = pl.read_parquet(snap / 'summary' / 'data.parquet')
+    shared = [c for c in summary.columns if c in published.columns]
+    assert {'treatmentFrom', 'sourceFrom', 'frequencyCategory', 'attribution'} <= set(shared)
+    assert_frame_equal(summary.select(shared), published.select(shared))
+    return stored
+
+
+def _stage_combination_default(
+    step, tmp_path: Path, extraction: dict | None = None, regtype: dict | None = None
+) -> Path:
+    """The Capecitabine Accord step whose main-regimen read finds no drug-alone data.
+
+    The typing pass answers ``regtype`` when given.
+    """
     combination = {
         'has_drug_alone_data': False,
         'main_regimen': 'in combination with oxaliplatin',
         'partners': ['oxaliplatin'],
         'regimen_columns': [],
     }
+    answers = {'regimen': combination, **({'regtype': regtype} if regtype else {})}
 
     class Batches(step.RegimenBatches):
-        """The main-regimen read finds no drug-alone data, so the label default fills the unstated contexts."""
+        """The label default fills the unstated contexts."""
 
         def results(self, batch_id: str):
             number = int(batch_id.split('_')[1])
-            if self.kinds()[number - 1] == 'regimen':
-                yield from step._answered(self.created[number - 1], combination)
+            if (kind := self.kinds()[number - 1]) in answers:
+                yield from step._answered(self.created[number - 1], answers[kind])
             else:
                 yield from super().results(batch_id)
 
-    stats = step._stage_capecitabine(tmp_path, Batches(extraction))
-    snap = tmp_path / 'side_effects' / stats['tag']
+    stats = step._stage_capecitabine(tmp_path, Batches(extraction or _with_nausea(step.CAPECITABINE)))
+    return tmp_path / 'side_effects' / stats['tag']
 
-    labelled, summary = rules_only(snap, tmp_path / 'out')
 
-    stored = pl.read_parquet(snap / 'contexts' / 'data.parquet')
-    assert labelled.drop('contextId').columns == stored.columns
-    assert_frame_equal(labelled.drop('contextId'), stored)
-    published = pl.read_parquet(snap / 'summary' / 'data.parquet')
-    shared = [c for c in summary.columns if c in published.columns]
-    assert {'treatmentFrom', 'sourceFrom', 'frequencyCategory', 'attribution'} <= set(shared)
-    assert_frame_equal(summary.select(shared), published.select(shared))
+@pytest.mark.parametrize('from_stored', [False, True], ids=['store', 'stored-typing'])
+def test_rules_only_relabels_a_snapshot_as_the_step_did(step, tmp_path: Path, from_stored: bool) -> None:
+    snap = _stage_combination_default(step, tmp_path)
+
+    labelled, summary = REBUILD.rules_only(
+        snap, tmp_path / 'out', from_stored=from_stored, store_uri=str(tmp_path / 'store')
+    )
+
+    stored = _assert_rebuilt(snap, labelled, summary)
     assert {'caption', 'main_regimen'} <= set(stored['treatmentFrom'].drop_nulls())
+
+
+def test_rules_only_types_texts_that_did_not_win(step, tmp_path: Path) -> None:
+    extraction = _with_nausea(step.CAPECITABINE, row_marks=['*'])
+    # only nausea, whose own text wins, carries the footnote's mark
+    headache, vomiting, nausea = extraction['adverse_events']
+    vomiting = {**vomiting, 'contexts': [{**vomiting['contexts'][0], 'row_marks': ['†']}]}
+    extraction['adverse_events'] = [headache, vomiting, nausea]
+    extraction['footnotes'] = [{'marker': '*', 'text': XELOX_FOOTNOTE, 'table_number': 'Table 5'}]
+    combination = {'regimen_type': 'combination', 'partners': ['oxaliplatin']}
+    snap = _stage_combination_default(step, tmp_path, extraction, regtype=combination)
+
+    labelled, summary = REBUILD.rules_only(snap, tmp_path / 'out', store_uri=str(tmp_path / 'store'))
+
+    stored = _assert_rebuilt(snap, labelled, summary)
+    # the caption wins, as the row repeats it; only the footnote's typing, which no context won with, makes nausea a
+    # combination
+    assert XELOX_FOOTNOTE not in stored['scopedTreatment'].to_list()
+    nausea = stored.filter(pl.col('adverseEvent') == 'nausea')
+    assert nausea.select('treatmentFrom', 'scopedTreatment', 'footnoteSays', 'attribution').rows() == [
+        ('caption', 'capecitabine monotherapy', 'combination_only', 'combination')
+    ]
+
+
+def test_rules_only_never_requests_a_missing_typing(step, tmp_path: Path) -> None:
+    snap = _stage_combination_default(step, tmp_path)
+
+    with pytest.raises(ComputeAborted):
+        REBUILD.rules_only(snap, tmp_path / 'out', store_uri=str(tmp_path / 'empty_store'))
+
+
+def test_products_regrounds_as_the_step_did(step, tmp_path: Path) -> None:
+    snap = _stage_combination_default(step, tmp_path)
+
+    labelled, summary = REBUILD.named_products(
+        snap,
+        tmp_path / 'out',
+        [NUMBER],
+        source={'manifest': str(tmp_path / 'input' / 'ema' / 'manifest.jsonl'), 'pdf_dir': str(step.FIXTURES)},
+        store_uri=str(tmp_path / 'store'),
+    )
+
+    _assert_rebuilt(snap, labelled, summary)
+    assert (tmp_path / 'out' / 'dropped.parquet').exists()

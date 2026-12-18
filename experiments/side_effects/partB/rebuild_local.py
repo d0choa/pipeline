@@ -5,11 +5,14 @@ summary), so they cannot drift from it.
 
 ``--rules-only`` relabels the snapshot's stored contexts and rebuilds the summary; no PDF is read. The stored contexts
 keep their carried scopes and footnotes (a Part C snapshot's level columns). It keeps the snapshot's main-regimen and
-4.1 reads (its ``products``) and typing pass (the stored contexts' ``regimenType`` and ``regimenPartners`` per
-product and winning text, see :py:func:`stored_typing`), so only the rules move rows (preflight F18). A regimen text
-no stored context won with stays untyped unless the rules type it. It writes ``contexts.parquet`` (with
-``contextId``, the stored context's row number), ``stored_labels.parquet`` (the stored labels by ``contextId``),
-``summary.parquet``, ``reads.parquet`` and ``typed.parquet``.
+4.1 reads (its ``products``), and types every regimen text the step typed (each level's, each footnote's, each
+default's) through ``type_regimens`` from the stored typing records, so only the rules move rows (preflight F18). No
+client is given and the workspace variable is unset, so a text without a stored record raises ``ComputeAborted``
+before any request. ``--stored-typing`` instead answers the texts from the stored contexts (see
+:py:func:`stored_typing`), for a snapshot whose typing records predate the store's typing revision; a text no stored
+context won with then stays untyped unless the rules type it. It writes ``contexts.parquet`` (with ``contextId``, the
+stored context's row number), ``stored_labels.parquet`` (the stored labels by ``contextId``), ``summary.parquet``,
+``reads.parquet`` and ``typed.parquet``.
 
 ``--products`` reads the named products' PDFs and their stored extractions, retries and split-page extractions as the
 step does, regrounds them, resolves their footnotes and carries their scopes (:py:func:`structured_contexts`), types
@@ -18,7 +21,7 @@ unset and no client is given, so a unit or text without a stored record raises `
 It writes ``contexts.parquet``, ``dropped.parquet`` and ``summary.parquet``.
 
 Usage (from ``pts``):
-    uv run --frozen python -I ../experiments/side_effects/partB/rebuild_local.py SNAP OUT --rules-only
+    uv run --frozen python -I ../experiments/side_effects/partB/rebuild_local.py SNAP OUT --rules-only [--stored-typing]
     uv run --frozen python -I ../experiments/side_effects/partB/rebuild_local.py SNAP OUT --products NUMBER ...
 """
 
@@ -53,6 +56,8 @@ from partA.postrun_measure import LABELLED, READS
 from partA.rebuild_local import SNAPSHOT, STORE_URI
 
 INPUT_URI = 'gs://side_effects_staging/ema/2026-12-10/input/ema'
+INPUT = {'manifest': f'{INPUT_URI}/manifest.jsonl', 'pdf_dir': f'{INPUT_URI}/pdf'}
+"""The step's source that ``--products`` reads."""
 MAX_PRODUCTS = 20
 """The most products ``--products`` reads."""
 PART_B_LABELLED = ['eventKey', 'study', 'variantKey', 'isShadowed']
@@ -72,6 +77,22 @@ TYPED_SCHEMA = {
     'regimenPartners': pl.List(pl.String),
     'regimenTypeError': pl.String,
 }
+
+
+def no_requests(out: Path) -> Config:
+    """The config of a rebuild that sends no request.
+
+    The workspace variable is unset and no client is given, so a missing record raises ``ComputeAborted``.
+    """
+    os.environ.pop(WORKSPACE_ID_ENV, None)
+    return Config(step='partB_local', steps=['partB_local'], work_path=out / 'work')
+
+
+def store_typing(
+    products: pl.DataFrame, config: Config, store_uri: str = STORE_URI, snapshot: str = SNAPSHOT
+) -> Callable[[pl.DataFrame], pl.DataFrame]:
+    """A typing pass that answers the step's regimen texts from the stored typing records, with no client."""
+    return lambda pairs: type_regimens(pairs, products, store_uri=store_uri, snapshot=snapshot, config=config)
 
 
 def stored_typing(stored: pl.DataFrame) -> pl.DataFrame:
@@ -95,7 +116,9 @@ def stored_typing(stored: pl.DataFrame) -> pl.DataFrame:
 def typed_from(stored: pl.DataFrame) -> Callable[[pl.DataFrame], pl.DataFrame]:
     """A typing pass that answers the step's regimen texts from ``stored`` (:py:func:`stored_typing`).
 
-    A text no stored context won with stays untyped, as a failed request leaves it.
+    A text no stored context won with stays untyped, as a failed request leaves it. Only for a snapshot whose typing
+    records predate the store's typing revision: the precedence also reads the typing of texts that did not win (a
+    footnote's, a structural level a row repeats), which this pass lacks.
     """
     typing = stored_typing(stored).drop('regimenTypeError')
     return lambda pairs: (
@@ -129,11 +152,19 @@ def relabel(
     )
 
 
-def rules_only(snap: Path, out: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
+def rules_only(
+    snap: Path,
+    out: Path,
+    *,
+    from_stored: bool = False,
+    store_uri: str = STORE_URI,
+    snapshot: str = SNAPSHOT,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
     stored = pl.read_parquet(snap / 'contexts' / 'data.parquet').with_row_index('contextId')
     products = pl.read_parquet(snap / 'products' / 'data.parquet')
     reads = snapshot_regimens(products)
-    labelled, summary, typed = relabel(stored, products, typed_from(stored))
+    type_texts = typed_from(stored) if from_stored else store_typing(products, no_requests(out), store_uri, snapshot)
+    labelled, summary, typed = relabel(stored, products, type_texts)
     out.mkdir(parents=True, exist_ok=True)
     labelled.write_parquet(out / 'contexts.parquet')
     stored.select('contextId', *LABELLED).write_parquet(out / 'stored_labels.parquet')
@@ -143,16 +174,16 @@ def rules_only(snap: Path, out: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
     return labelled, summary
 
 
-def regrounded(numbers: list[str], out: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+def regrounded(
+    numbers: list[str], config: Config, source: dict[str, str], store_uri: str, snapshot: str
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """The products' manifest rows, contexts (:py:func:`structured_contexts`) and dropped contexts.
 
-    From their stored extractions.
+    From their stored extractions. ``source`` is the step's: the ``manifest`` and the ``pdf_dir``.
     """
-    os.environ.pop(WORKSPACE_ID_ENV, None)  # a missing record raises ComputeAborted, never a request
-    config = Config(step='partB_local', steps=['partB_local'], work_path=out / 'work')
-    settings = SideEffectsEmaSettings(store_uri=STORE_URI, snapshot=SNAPSHOT, max_compute=0, workspace_id_env='')
-    manifest = read_manifest(f'{INPUT_URI}/manifest.jsonl', config).filter(pl.col('emaProductNumber').is_in(numbers))
-    units, errors, _ = _product_units(manifest, f'{INPUT_URI}/pdf', config)
+    settings = SideEffectsEmaSettings(store_uri=store_uri, snapshot=snapshot, max_compute=0, workspace_id_env='')
+    manifest = read_manifest(source['manifest'], config).filter(pl.col('emaProductNumber').is_in(numbers))
+    units, errors, _ = _product_units(manifest, source['pdf_dir'], config)
     if errors or manifest.height != len(numbers):
         msg = f'{manifest.height} of {len(numbers)} products in the manifest; unreadable: {errors}'
         raise SystemExit(msg)
@@ -183,18 +214,22 @@ def regrounded(numbers: list[str], out: Path) -> tuple[pl.DataFrame, pl.DataFram
     return manifest, contexts, dropped
 
 
-def named_products(snap: Path, out: Path, numbers: list[str]) -> tuple[pl.DataFrame, pl.DataFrame]:
+def named_products(
+    snap: Path,
+    out: Path,
+    numbers: list[str],
+    *,
+    source: dict[str, str] = INPUT,
+    store_uri: str = STORE_URI,
+    snapshot: str = SNAPSHOT,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
     if len(numbers) > MAX_PRODUCTS:
         msg = f'--products takes at most {MAX_PRODUCTS} products'
         raise SystemExit(msg)
     products = pl.read_parquet(snap / 'products' / 'data.parquet').filter(pl.col('emaProductNumber').is_in(numbers))
-    _, contexts, dropped = regrounded(numbers, out)
-    config = Config(step='partB_local', steps=['partB_local'], work_path=out / 'work')
-    labelled, summary, _ = relabel(
-        contexts,
-        products,
-        lambda pairs: type_regimens(pairs, products, store_uri=STORE_URI, snapshot=SNAPSHOT, config=config),
-    )
+    config = no_requests(out)
+    _, contexts, dropped = regrounded(numbers, config, source, store_uri, snapshot)
+    labelled, summary, _ = relabel(contexts, products, store_typing(products, config, store_uri, snapshot))
     out.mkdir(parents=True, exist_ok=True)
     labelled.write_parquet(out / 'contexts.parquet')
     dropped.write_parquet(out / 'dropped.parquet')
@@ -209,9 +244,12 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--rules-only', action='store_true')
     mode.add_argument('--products', nargs='+')
+    parser.add_argument('--stored-typing', action='store_true', help='with --rules-only: type from the stored contexts')
     args = parser.parse_args()
+    if args.stored_typing and not args.rules_only:
+        parser.error('--stored-typing goes with --rules-only')
     if args.rules_only:
-        labelled, summary = rules_only(args.snap, args.out)
+        labelled, summary = rules_only(args.snap, args.out, from_stored=args.stored_typing)
     else:
         labelled, summary = named_products(args.snap, args.out, args.products)
     sys.stdout.write(f'{labelled.height} contexts, {summary.height} summary rows\n')
