@@ -1471,9 +1471,9 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
-        # Humira and Ganfort, newly located, need 78 unit-runs before their retries and halves
-        max_compute: 200
-        max_judge: 600
+        # Part C sample: 2,129 v8 unit-runs pending, plus 25% and split headroom
+        max_compute: 2800
+        max_judge: 300
         confidence_model: *side_effects_confidence_model
   ##################################################################################################
 

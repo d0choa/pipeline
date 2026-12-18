@@ -36,7 +36,8 @@ LISTED = {
     # the withdrawn gold labels
     'EMEA/H/C/001178': 'Olanzapine Apotex',
     'EMEA/H/C/000249': 'Sustiva',
-    'EMEA/H/C/002317': 'Docetaxel Mylan',
+    # Docetaxel Mylan 002317 is left out: EMA files its PDF under the never-authorised 001193 (backlog: intake rule
+    # for documents filed under a never-authorised sibling)
     # cystic fibrosis and oncology
     'EMEA/H/C/003954': 'Orkambi',
     'EMEA/H/C/004682': 'Symkevi',
