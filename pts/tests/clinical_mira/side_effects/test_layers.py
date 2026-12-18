@@ -1406,6 +1406,7 @@ def test_stated_table_band_wins_over_prose_band():
 
 KALYDECO_COMBINATION_SCOPE = 'with elexacaftor and ivacaftor and tezacaftor'
 
+
 def test_kalydeco_dagger_row_does_not_vote():
     row = _kalydeco_v8([])['Flatulence']
     assert _headline(row) == ('combination', 'common', KALYDECO_COMBINATION_SCOPE)
@@ -2162,3 +2163,29 @@ def test_no_join_when_the_next_page_starts_a_row():
         [event('Nausea', 'Nausea* common', 'common', table_number='Table 4')],
     )
     assert set(contexts['adverseEvent']) == {'Hypoglycaemia', 'Nausea'}
+
+
+def test_rybelsus_fragment_of_a_term_already_joined_on_the_next_page_is_dropped():
+    # v8: page 8's events go by band column (the last is Intestinal obstruction), and every run writes the whole
+    # "Gastro-oesophageal reflux disease" on page 9, quoting "reflux disease"
+    contexts, dropped = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastritis', 'common'), _cell('Gastro-oesophageal', 'common'), _cell('Intestinal obstruction', 'rare')],
+        [event('Gastro-oesophageal reflux disease', 'reflux disease', None), _cell('Flatulence', 'common')],
+    )
+    assert dropped.height == 0
+    rows = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert set(rows) == {'Gastritis', 'Intestinal obstruction', 'Gastro-oesophageal reflux disease', 'Flatulence'}
+    joined = rows['Gastro-oesophageal reflux disease']
+    assert (joined['frequencyWord'], joined['agreement'], joined['cutCellJoined']) == ('common', 1.0, True)
+
+
+def test_term_grounding_on_its_own_page_is_not_a_fragment():
+    # "Gastritis" is printed well before page 8's end: a term of its own, kept beside a longer term on page 9
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9 + 'Gastritis erosive\r\n'),
+        [_cell('Gastritis', 'common')],
+        [_cell('Gastritis erosive', 'rare')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastritis', 'Gastritis erosive'}
+    assert not contexts['cutCellJoined'].any()

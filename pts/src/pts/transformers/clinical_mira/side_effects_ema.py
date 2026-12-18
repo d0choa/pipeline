@@ -42,7 +42,11 @@ from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, 
 from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, regimen_texts, type_regimens
 from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, extraction_schema
 from pts.transformers.clinical_mira.side_effects.scopes import LEVELS, carry_scopes, label_defaults, scopes_frame
-from pts.transformers.clinical_mira.side_effects.structure import resolve_footnotes
+from pts.transformers.clinical_mira.side_effects.structure import (
+    carry_table_numbers,
+    footnote_members,
+    resolve_footnotes,
+)
 from pts.transformers.clinical_mira.side_effects.units import (
     Unit,
     build_units,
@@ -584,11 +588,14 @@ def structured_contexts(
     """The grounded contexts with their footnotes and carried scopes, the dropped contexts, footnotes and scopes.
 
     Grounding joins the cells a page break cut (:py:func:`.layers.grounded_frames`); then
-    :py:func:`.structure.resolve_footnotes`, :py:func:`.scopes.scopes_frame` and :py:func:`.scopes.carry_scopes`.
+    :py:func:`.structure.carry_table_numbers`, :py:func:`.structure.resolve_footnotes`,
+    :py:func:`.structure.footnote_members`, :py:func:`.scopes.scopes_frame` and :py:func:`.scopes.carry_scopes`.
     """
     contexts, dropped, footnotes = grounded_frames(extractions, unit_rows, manifest, runs=runs)
     scopes = scopes_frame(extractions, unit_rows, runs=runs)
-    return carry_scopes(resolve_footnotes(contexts, footnotes), scopes, unit_rows), dropped, footnotes, scopes
+    numbered = carry_table_numbers(contexts, unit_rows)
+    expanded = footnote_members(resolve_footnotes(numbered, footnotes), footnotes, unit_rows)
+    return carry_scopes(expanded, scopes, unit_rows), dropped, footnotes, scopes
 
 
 def labelled_summary(

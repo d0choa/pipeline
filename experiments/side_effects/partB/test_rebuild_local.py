@@ -157,3 +157,27 @@ def test_products_regrounds_as_the_step_did(step, tmp_path: Path) -> None:
 
     _assert_rebuilt(snap, labelled, summary)
     assert (tmp_path / 'out' / 'dropped.parquet').exists()
+
+
+def test_snapshot_products_rebuilds_every_product_without_the_cap(
+    step, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snap = _stage_combination_default(step, tmp_path)
+    monkeypatch.setattr(REBUILD, 'MAX_PRODUCTS', 0)
+    source = {'manifest': str(tmp_path / 'input' / 'ema' / 'manifest.jsonl'), 'pdf_dir': str(step.FIXTURES)}
+
+    with pytest.raises(SystemExit):
+        REBUILD.named_products(snap, tmp_path / 'capped', [NUMBER], source=source, store_uri=str(tmp_path / 'store'))
+    labelled, summary = REBUILD.snapshot_products(
+        snap, tmp_path / 'out', source=source, store_uri=str(tmp_path / 'store')
+    )
+
+    _assert_rebuilt(snap, labelled, summary)
+
+
+def test_intakes_name_the_part_c_sample() -> None:
+    assert REBUILD.INTAKES['2026-12-10'] == REBUILD.INPUT
+    assert REBUILD.INTAKES['2026-12-18'] == {
+        'manifest': 'gs://side_effects_staging/ema/2026-12-18/input/ema/sample-c.jsonl',
+        'pdf_dir': 'gs://side_effects_staging/ema/2026-12-18/input/ema/pdf',
+    }

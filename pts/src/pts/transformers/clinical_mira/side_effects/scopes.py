@@ -48,11 +48,23 @@ def _mode(column: str) -> pl.Expr:
     return pl.col(column).fill_null('').mode().replace('', None).sort(nulls_last=True).first()
 
 
+def _squashed(text: pl.Expr) -> pl.Expr:
+    """:py:func:`_searchable` text without spaces and hyphens, so a word broken over a cell's lines is found."""
+    return _searchable(text).str.replace_all(r'[\s-]+', '')
+
+
 def _page_texts(units: pl.DataFrame) -> pl.DataFrame:
-    """One searchable text per SmPC page."""
+    """One searchable text per SmPC page, and its pdfium-order text squashed (``altText``, see :py:func:`_squashed`)."""
+    alt = units['page_text_alt'] if 'page_text_alt' in units.columns else pl.lit(None, dtype=pl.String)
     return (
         units
-        .select(pl.col('smpc_id').alias('smpcId'), 'page', _searchable(pl.col('page_text')).alias('pageText'))
+        .with_columns(alt.alias('_alt'))
+        .select(
+            pl.col('smpc_id').alias('smpcId'),
+            'page',
+            _searchable(pl.col('page_text')).alias('pageText'),
+            _squashed(pl.col('_alt').fill_null('')).alias('altText'),
+        )
         .sort('smpcId', 'page', 'pageText')
         .unique(['smpcId', 'page'], keep='first')
     )
@@ -191,8 +203,10 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
     """``contexts`` with the treatment and source each level states for them.
 
     Each SmPC is read in ``(page, position)`` order. A context's position is where its ``evidenceQuote`` is in its
-    page text, or the end of the page when it is not found. Treatment and source are carried apart: a statement
-    stating only one replaces only that one. For each, a context takes:
+    page text; else where it is in the page's pdfium-order text (``page_text_alt``, which keeps a cell's lines
+    together; both squashed), scaled to the page text's length; else the end of the page. pdfplumber interleaves the
+    lines of multi-line cells, so Invega p11's cell quotes are found only in the pdfium text. Treatment and source
+    are carried apart: a statement stating only one replaces only that one. For each, a context takes:
     - the latest ``section`` statement at or before it;
     - the latest ``heading`` statement at or before it with no ``section`` statement between the two;
     - its own ``tableCaption``, else a ``caption`` statement with its table key in the same SmPC: the latest before
@@ -209,6 +223,11 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
     """
     smpc = ['emaProductNumber', 'smpcId']
     quote = _searchable(pl.col('evidenceQuote'))
+    squashed = _squashed(pl.col('evidenceQuote'))
+    in_alt = pl.when(squashed != '').then(pl.col('altText').str.find(squashed, literal=True))
+    scaled = (
+        in_alt * pl.col('pageText').str.len_bytes() / pl.col('altText').str.len_bytes().clip(lower_bound=1)
+    ).floor()
     placed = (
         contexts
         .with_row_index('_row')
@@ -218,13 +237,14 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
                 pl.col('page'),
                 pl.coalesce(
                     pl.col('pageText').str.find(quote, literal=True),
+                    scaled.cast(pl.Int64),
                     pl.col('pageText').str.len_bytes(),
                     pl.lit(0),
                 ),
             ).alias('_order'),
             table_key_expr(pl.col('tableNumber')).alias('_tableKey'),
         )
-        .drop('pageText')
+        .drop('pageText', 'altText')
         .sort('_order')
     )
     table = [*smpc, '_tableKey']

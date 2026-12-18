@@ -6,8 +6,12 @@ import pytest
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, units_frame
 from pts.transformers.clinical_mira.side_effects.structure import (
     FOOTNOTE_REACH,
+    carry_table_numbers,
+    column_bands,
+    footnote_members,
     footnote_says,
     footnotes_frame,
+    includes_clauses,
     marker_key,
     resolve_footnotes,
     table_key,
@@ -204,17 +208,54 @@ def test_later_page_wins_over_earlier_page():
     assert resolved(frame) == {'Angioedema': ([('2', ULTIBRO_2, 9)], [])}
 
 
-def test_cross_page_join_needs_same_table_number():
+def test_cross_page_join_takes_a_null_table_number_on_either_side():
+    # Task 12c reverses this test's earlier rule (both keys equal and not null off the row's page): v8 leaves the key
+    # null on continuation pages and on footnotes printed after the table
     rows = footnotes([footnote(TECENTRIQ, 23, 'Table 3', 'ac', TECENTRIQ_AC)])
     frame = resolve_footnotes(contexts([context(TECENTRIQ, 22, 'Proteinuria', None, ['ac'])]), rows)
-    assert resolved(frame) == {'Proteinuria': ([], ['ac'])}
-    # nor a footnote without a table number, nor one of another table
-    rows = footnotes([
-        footnote(TECENTRIQ, 23, None, 'ac', TECENTRIQ_AC),
-        footnote(TECENTRIQ, 23, 'Table 4', 'ac', TECENTRIQ_AC),
-    ])
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 23)], [])}
+    rows = footnotes([footnote(TECENTRIQ, 23, None, 'ac', TECENTRIQ_AC)])
+    frame = resolve_footnotes(contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]), rows)
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 23)], [])}
+
+
+def test_cross_page_join_never_takes_another_table_s_footnote():
+    rows = footnotes([footnote(TECENTRIQ, 23, 'Table 4', 'ac', TECENTRIQ_AC)])
     frame = resolve_footnotes(contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]), rows)
     assert resolved(frame) == {'Proteinuria': ([], ['ac'])}
+
+
+def test_nearest_page_wins_over_an_equal_table_further_away():
+    frame = resolve_footnotes(
+        contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]),
+        footnotes([
+            footnote(TECENTRIQ, 24, 'Table 3', 'ac', 'Further'),
+            footnote(TECENTRIQ, 23, None, 'ac', TECENTRIQ_AC),
+        ]),
+    )
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 23)], [])}
+
+
+def test_equal_table_wins_over_a_null_one_on_the_same_later_page():
+    frame = resolve_footnotes(
+        contexts([context(TECENTRIQ, 22, 'Proteinuria', 'Table 3', ['ac'])]),
+        footnotes([
+            footnote(TECENTRIQ, 23, None, 'ac', 'Other'),
+            footnote(TECENTRIQ, 23, 'Table 3', 'ac', TECENTRIQ_AC),
+        ]),
+    )
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 23)], [])}
+
+
+def test_forward_page_wins_over_a_backward_one_with_null_keys():
+    frame = resolve_footnotes(
+        contexts([context(TECENTRIQ, 22, 'Proteinuria', None, ['ac'])]),
+        footnotes([
+            footnote(TECENTRIQ, 21, None, 'ac', 'Before'),
+            footnote(TECENTRIQ, 23, None, 'ac', TECENTRIQ_AC),
+        ]),
+    )
+    assert resolved(frame) == {'Proteinuria': ([('ac', TECENTRIQ_AC, 23)], [])}
 
 
 def test_same_page_join_takes_a_null_table_number_on_either_side():
@@ -414,3 +455,313 @@ KAFTRIO_DAGGER = (
 )
 def test_footnote_says(text, substances, regimen, says):
     assert footnote_says(text, substances, regimen) == says
+
+
+# the table number carried onto a continuation page
+
+REVLIMID = 'EMEA/H/C/000717'
+REVLIMID_P29 = (
+    'Table 2: ADRs reported in clinical studies in patients with MM treated with lenalidomide in combination with '
+    'bortezomib and dexamethasone Infections and infestations Pneumonia◊,◊◊ Urinary tract infection'
+)
+REVLIMID_P30 = 'Nervous system disorders Peripheral sensory neuropathy Dizziness Tremor Eye disorders Cataract'
+REVLIMID_P31 = 'Skin and subcutaneous tissue disorders Rash Pruritus Table 3: Pooled MM monotherapy Neutropenia Anaemia'
+
+
+def _placed(page: int, event: str, quote: str, table: str | None, location: str | None = 'SOC row') -> dict:
+    return {
+        'emaProductNumber': REVLIMID,
+        'smpcId': f'{REVLIMID}#0',
+        'page': page,
+        'adverseEvent': event,
+        'evidenceQuote': quote,
+        'tableNumber': table,
+        'tableLocation': location,
+    }
+
+
+def _revlimid_units(pages: dict[int, str]) -> pl.DataFrame:
+    return units_frame([Unit(f'r-{p}', REVLIMID, f'{REVLIMID}#0', p, b'', t, False) for p, t in pages.items()])
+
+
+def test_continuation_pages_take_the_table_continued_from_the_page_before():
+    # Revlimid p29-31: Table 2's continuation pages print no table number
+    rows = [
+        _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
+        _placed(30, 'Dizziness', 'Dizziness', None),
+        _placed(30, 'Cataract', 'Cataract', None),
+        _placed(31, 'Rash', 'Rash', None),
+        _placed(31, 'Neutropenia', 'Neutropenia', None),
+        _placed(31, 'Anaemia', 'Anaemia', 'Table 3'),
+    ]
+    units = _revlimid_units({29: REVLIMID_P29, 30: REVLIMID_P30, 31: REVLIMID_P31})
+    carried = carry_table_numbers(pl.DataFrame(rows), units)
+    assert carried['tableNumber'].to_list() == ['Table 2', 'Table 2', 'Table 2', 'Table 2', None, 'Table 3']
+
+
+def test_only_table_contexts_take_a_carried_number():
+    rows = [
+        _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
+        _placed(30, 'Dizziness', 'Dizziness', None, location=None),
+    ]
+    units = _revlimid_units({29: REVLIMID_P29, 30: REVLIMID_P30})
+    assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 2', None]
+
+
+def test_the_last_numbered_table_of_the_page_before_is_carried():
+    p29 = REVLIMID_P29.replace('Table 2:', 'Table 1: maintenance Sepsis Table 2:')
+    rows = [
+        _placed(29, 'Sepsis', 'Sepsis', 'Table 1'),
+        _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
+        _placed(30, 'Dizziness', 'Dizziness', None),
+    ]
+    units = _revlimid_units({29: p29, 30: REVLIMID_P30})
+    assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 1', 'Table 2', 'Table 2']
+
+
+def test_no_number_is_carried_over_a_gap_or_into_another_smpc():
+    rows = [
+        _placed(29, 'Pneumonia', 'Pneumonia', 'Table 2'),
+        _placed(31, 'Rash', 'Rash', None),
+        _placed(30, 'Dizziness', 'Dizziness', None) | {'smpcId': f'{REVLIMID}#1'},
+    ]
+    units = _revlimid_units({29: REVLIMID_P29, 31: REVLIMID_P31})
+    assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 2', None, None]
+
+
+# footnote members: "X includes a, b, c" footnotes expanded into manifestations
+
+TECVAYLI = 'EMEA/H/C/005865'
+TECVAYLI_SEPSIS = 'Sepsis includes bacteraemia, sepsis, and septic shock'
+TECVAYLI_P18 = 'Infections and infestations Sepsise Very common Pneumoniab COVID-19'
+TECVAYLI_P19 = (
+    'Blood and lymphatic system disorders Neutropeniaf a Viral infection includes COVID-19 e Sepsis includes '
+    'bacteraemia, sepsis, and septic shock f Neutropenia includes neutropenia and neutrophil count decreased'
+)
+MEMBER_COLUMNS = {
+    'emaProductNumber': pl.String,
+    'smpcId': pl.String,
+    'page': pl.Int64,
+    'adverseEvent': pl.String,
+    'termCanonical': pl.String,
+    'eventRole': pl.String,
+    'parentEvent': pl.String,
+    'frequencyWord': pl.String,
+    'frequencyPercent': pl.Float64,
+    'treatmentDescription': pl.String,
+    'tableLocation': pl.String,
+    'tableNumber': pl.String,
+    'evidenceQuote': pl.String,
+    'agreement': pl.Float64,
+    'unitKeys': pl.List(pl.String),
+    'rowMarks': pl.List(pl.String),
+    'rowFootnotes': pl.List(pl.Struct({'marker': pl.String, 'text': pl.String, 'page': pl.Int64})),
+}
+
+
+def _member_context(page: int, event: str, *, notes: list[dict] | None = None, **kw) -> dict:
+    return {
+        'emaProductNumber': TECVAYLI,
+        'smpcId': f'{TECVAYLI}#0',
+        'page': page,
+        'adverseEvent': event,
+        'termCanonical': None,
+        'eventRole': 'reaction',
+        'parentEvent': None,
+        'frequencyWord': 'very common',
+        'frequencyPercent': None,
+        'treatmentDescription': 'teclistamab',
+        'tableLocation': 'Infections and infestations, Very common',
+        'tableNumber': 'Table 4',
+        'evidenceQuote': event,
+        'agreement': 0.67,
+        'unitKeys': [f't-{page}'],
+        'rowMarks': [n['marker'] for n in notes or []],
+        'rowFootnotes': notes or [],
+    } | kw
+
+
+def _tecvayli_units() -> pl.DataFrame:
+    return units_frame([
+        Unit('t-18', TECVAYLI, f'{TECVAYLI}#0', 18, b'', TECVAYLI_P18, False),
+        Unit('t-19', TECVAYLI, f'{TECVAYLI}#0', 19, b'', TECVAYLI_P19, False),
+    ])
+
+
+def _tecvayli_note(page: int, marker: str, text: str, table: str | None = None) -> dict:
+    return footnote(TECVAYLI, page, table, marker, text) | {'agreement': 1.0}
+
+
+def _members(frame: pl.DataFrame) -> list[tuple]:
+    return (
+        frame
+        .filter(pl.col('eventRole') == 'manifestation')
+        .select(
+            'page',
+            'adverseEvent',
+            'parentEvent',
+            'frequencyWord',
+            'treatmentDescription',
+            'tableNumber',
+            'evidenceQuote',
+        )
+        .rows()
+    )
+
+
+def test_includes_footnote_of_a_marked_row_gives_manifestations():
+    # Tecvayli p18-19: "Sepsis includes ..." is listed as a footnote and its terms left out
+    note = {'marker': 'e', 'text': TECVAYLI_SEPSIS, 'page': 19}
+    contexts = pl.DataFrame([_member_context(18, 'Sepsis', notes=[note])], schema=MEMBER_COLUMNS)
+    notes = footnotes([_tecvayli_note(19, 'e', TECVAYLI_SEPSIS)])
+    expanded = footnote_members(contexts, notes, _tecvayli_units())
+    member = ('teclistamab', 'Table 4', TECVAYLI_SEPSIS)
+    assert _members(expanded) == [
+        (19, 'bacteraemia', 'Sepsis', None, *member),
+        (19, 'septic shock', 'Sepsis', None, *member),
+    ]
+    added = expanded.filter(pl.col('eventRole') == 'manifestation').row(0, named=True)
+    assert (added['agreement'], added['unitKeys'], added['rowMarks'], added['rowFootnotes']) == (0.67, ['t-19'], [], [])
+
+
+def test_includes_footnote_finds_its_parent_by_name():
+    contexts = pl.DataFrame([_member_context(19, 'Neutropenia')], schema=MEMBER_COLUMNS)
+    text = 'Neutropenia includes neutropenia and neutrophil count decreased'
+    expanded = footnote_members(contexts, footnotes([_tecvayli_note(19, 'f', text)]), _tecvayli_units())
+    assert [r[1:3] for r in _members(expanded)] == [('neutrophil count decreased', 'Neutropenia')]
+
+
+def test_each_clause_of_an_includes_footnote_goes_to_its_own_parent():
+    # Invega footnote e: "Insomnia includes: initial insomnia, middle insomnia; Convulsion includes: ..."
+    text = 'Insomnia includes: initial insomnia, middle insomnia; Convulsion includes: grand mal convulsion.'
+    units = units_frame([
+        Unit('t-11', TECVAYLI, f'{TECVAYLI}#0', 11, b'', f'Psychiatric disorders insomniae e {text}', False)
+    ])
+    contexts = pl.DataFrame([_member_context(11, 'insomnia'), _member_context(11, 'convulsion')], schema=MEMBER_COLUMNS)
+    expanded = footnote_members(contexts, footnotes([_tecvayli_note(11, 'e', text)]), units)
+    assert [r[1:3] for r in _members(expanded)] == [
+        ('initial insomnia', 'insomnia'),
+        ('middle insomnia', 'insomnia'),
+        ('grand mal convulsion', 'convulsion'),
+    ]
+
+
+def test_combined_term_footnote_names_its_parent():
+    # Revlimid p29 footnote a
+    text = "'Pneumonia' combined AE term includes the following PTs: Bronchopneumonia, Lobar pneumonia"
+    units = units_frame([Unit('t-29', TECVAYLI, f'{TECVAYLI}#0', 29, b'', f'Pneumoniaa a {text}', False)])
+    contexts = pl.DataFrame([_member_context(29, 'Pneumonia')], schema=MEMBER_COLUMNS)
+    expanded = footnote_members(contexts, footnotes([_tecvayli_note(29, 'a', text)]), units)
+    assert [r[1:3] for r in _members(expanded)] == [('Bronchopneumonia', 'Pneumonia'), ('Lobar pneumonia', 'Pneumonia')]
+
+
+def test_footnote_members_already_extracted_or_not_printed_are_not_added():
+    note = {'marker': 'e', 'text': TECVAYLI_SEPSIS, 'page': 19}
+    contexts = pl.DataFrame(
+        [
+            _member_context(18, 'Sepsis', notes=[note]),
+            _member_context(19, 'Septic shock', eventRole='manifestation', parentEvent='Sepsis', frequencyWord=None),
+        ],
+        schema=MEMBER_COLUMNS,
+    )
+    notes = footnotes([_tecvayli_note(19, 'e', TECVAYLI_SEPSIS)])
+    assert [r[1] for r in _members(footnote_members(contexts, notes, _tecvayli_units()))] == [
+        'Septic shock',
+        'bacteraemia',
+    ]
+    # a footnote whose text is not on its page adds nothing
+    paraphrase = footnotes([_tecvayli_note(19, 'e', 'Sepsis includes bacteraemia and urosepsis')])
+    contexts = pl.DataFrame([_member_context(18, 'Sepsis')], schema=MEMBER_COLUMNS)
+    assert footnote_members(contexts, paraphrase, _tecvayli_units()).height == 1
+
+
+def test_includes_footnote_without_a_parent_adds_nothing():
+    contexts = pl.DataFrame([_member_context(18, 'Pneumonia')], schema=MEMBER_COLUMNS)
+    notes = footnotes([_tecvayli_note(19, 'e', TECVAYLI_SEPSIS)])
+    assert footnote_members(contexts, notes, _tecvayli_units()).equals(contexts)
+
+
+# a "column N" cell without a band takes the band header's N-th column
+
+INVEGA = 'EMEA/H/C/000746'
+INVEGA_P9_ALT = (
+    'very common (≥ 1/10), common (≥ 1/100 to < 1/10), uncommon (≥ 1/1 000 to < 1/100), rare (≥ 1/10 000 to '
+    '< 1/1 000), very rare (< 1/10 000), and not \nknown (cannot be estimated from the available data). Within each '
+    'frequency grouping, adverse \nreactions are presented in order of decreasing seriousness.\nSystem Organ \nClass\n'
+    'Adverse Drug Reaction\nFrequency\nVery \ncommon\nCommon Uncommon Rare Not known\nInfections and \ninfestations\n'
+    'bronchitis, upper \nrespiratory tract \ninfection'
+)
+INVEGA_P11_ALT = 'Hepatobiliary \ndisorders\ntransaminases \nincreased\ngamma-glutamyltran\nsferase increased'
+
+
+def _invega_units(pages: dict[int, str]) -> pl.DataFrame:
+    return units_frame([
+        Unit(f'i-{p}', INVEGA, f'{INVEGA}#0', p, b'', ' '.join(t.split()), False, page_text_alt=t)
+        for p, t in pages.items()
+    ])
+
+
+def _cell(page: int, event: str, location: str | None, band: str | None = None) -> dict:
+    return {
+        'smpcId': f'{INVEGA}#0',
+        'page': page,
+        'adverseEvent': event,
+        'tableLocation': location,
+        'frequencyWord': band,
+    }
+
+
+def test_column_cell_takes_the_band_of_the_printed_header():
+    # Invega p11 continues p9's table; v8 gives "column 3/4/5" without the band; SOC is column 1
+    rows = pl.DataFrame([
+        _cell(11, 'transaminases increased', 'Hepatobiliary disorders, column 3'),
+        _cell(11, 'gamma-glutamyltransferase increased', 'Hepatobiliary disorders, column 4'),
+        _cell(11, 'jaundice', 'Hepatobiliary disorders, column 5'),
+        _cell(9, 'bronchitis', 'Infections and infestations, column 2'),
+        _cell(11, 'hepatic enzyme increased', 'Hepatobiliary disorders, column 4', 'common'),
+        _cell(11, 'fall', 'Injury, column 9'),
+        _cell(11, 'rash', 'Skin and subcutaneous tissue disorders'),
+    ])
+    banded = column_bands(rows, _invega_units({9: INVEGA_P9_ALT, 11: INVEGA_P11_ALT}))
+    assert banded['frequencyWord'].to_list() == ['common', 'uncommon', 'rare', 'very common', 'common', None, None]
+
+
+def test_column_cell_without_a_printed_header_keeps_no_band():
+    rows = pl.DataFrame([_cell(11, 'jaundice', 'Hepatobiliary disorders, column 5')])
+    # the frequency definitions name the bands, but no system organ class column heads them
+    intro = INVEGA_P9_ALT[: INVEGA_P9_ALT.index('System Organ')]
+    for units in (_invega_units({11: INVEGA_P11_ALT}), _invega_units({9: intro, 11: INVEGA_P11_ALT})):
+        assert column_bands(rows, units)['frequencyWord'].to_list() == [None]
+
+
+def test_unnamed_includes_footnote_goes_to_its_marked_row():
+    # Tecentriq p22-23: "Includes reports of ..." names no subject; the mark links it to its row
+    note = {'marker': 'ac', 'text': TECENTRIQ_AC, 'page': 23}
+    units = units_frame([
+        Unit('t-22', TECVAYLI, f'{TECVAYLI}#0', 22, b'', 'Renal and urinary disorders Proteinuriaac', False),
+        Unit('t-23', TECVAYLI, f'{TECVAYLI}#0', 23, b'', f'ac {TECENTRIQ_AC}', False),
+    ])
+    contexts = pl.DataFrame(
+        [_member_context(22, 'Proteinuria', notes=[note]), _member_context(22, 'Haematuria')], schema=MEMBER_COLUMNS
+    )
+    expanded = footnote_members(contexts, footnotes([_tecvayli_note(23, 'ac', TECENTRIQ_AC)]), units)
+    assert [r[:3] for r in _members(expanded)] == [(23, 'protein urine present', 'Proteinuria')]
+
+
+@pytest.mark.parametrize(
+    ('text', 'clauses'),
+    [
+        (TECENTRIQ_AC, [(None, ['proteinuria', 'protein urine present'])]),
+        (
+            'Sepsis includes bacteraemia, sepsis, and septic shock',
+            [('Sepsis', ['bacteraemia', 'sepsis', 'septic shock'])],
+        ),
+        ('Not observed in INVEGA clinical studies', []),
+        (
+            'Pneumonitis includes pneumonitis (interstitial, organising) and alveolitis',
+            [('Pneumonitis', ['pneumonitis (interstitial, organising)', 'alveolitis'])],
+        ),
+    ],
+)
+def test_includes_clauses(text, clauses):
+    assert includes_clauses(text) == clauses

@@ -16,7 +16,12 @@ from pts.transformers.clinical_mira.side_effects.labels import (
     states_rate,
 )
 from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
-from pts.transformers.clinical_mira.side_effects.structure import footnotes_frame, join_cut_cells, marker_key_expr
+from pts.transformers.clinical_mira.side_effects.structure import (
+    column_bands,
+    footnotes_frame,
+    join_cut_cells,
+    marker_key_expr,
+)
 from pts.transformers.clinical_mira.side_effects.terms import display_term, severity_scope
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
@@ -178,8 +183,9 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
     A context grounded on the unit's context page only takes that page as its ``page``. ``evidenceQuote`` is the page
     quote of a manifestation without a quote (``quoteFromPage``), else the widened quote of one that missed its event
     (``quoteWidened``, see :py:func:`widen_quote`), else the model's. ``eventIndex`` is the event's position in its
-    output. Cells a page break cut are joined (see :py:func:`.structure.join_cut_cells`, ``cutCellJoined``) before the
-    rows split into contexts and drops.
+    output. Cells a page break cut are joined (see :py:func:`.structure.join_cut_cells`, ``cutCellJoined``), and a
+    "column N" cell without a band takes the table's printed band header's (see :py:func:`.structure.column_bands`),
+    before the rows split into contexts and drops.
     """
     parsed = (
         extractions
@@ -215,6 +221,7 @@ def _grounded(extractions: pl.DataFrame, units: pl.DataFrame, manifest: pl.DataF
         .unnest('grounding')
         .with_columns(pl.coalesce('pageQuote', 'widenedQuote', 'evidenceQuote').alias('evidenceQuote'))
         .pipe(join_cut_cells, units)
+        .pipe(column_bands, units)
         .with_columns(
             page=pl.when(pl.col('contextOnly') & pl.col('dropReason').is_null()).then('context_page').otherwise('page')
         )

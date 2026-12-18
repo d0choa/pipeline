@@ -515,3 +515,44 @@ def test_label_defaults():
         (WEGOVY, None, 'monotherapy'),
         ('EMEA/H/C/000000', None, None),
     ]
+
+
+INVEGA = 'EMEA/H/C/000746'
+INVEGA_RISPERIDONE = 'Undesirable effects noted with risperidone formulations'
+INVEGA_P11 = (
+    'Hepatobiliary transaminases gamma-glutamyltran jaundice disorders increased sferase increased, hepatic enzyme '
+    'increased Skin and pruritus, rash urticaria, alopecia, angioedema c Not observed in INVEGA clinical studies. '
+    f'{INVEGA_RISPERIDONE} Paliperidone is the active metabolite of risperidone. Psychiatric disorders: '
+    'sleep-related eating disorder'
+)
+INVEGA_P11_ALT = (
+    'Hepatobiliary \ndisorders\ntransaminases \nincreased\ngamma-glutamyltran\nsferase increased, \nhepatic enzyme '
+    '\nincreased\njaundice\nSkin and \nsubcutaneous\npruritus, rash urticaria, alopecia, \nangioedema\n'
+    f'c Not observed in INVEGA clinical studies.\n{INVEGA_RISPERIDONE}\nPaliperidone is the active metabolite of '
+    'risperidone.\nPsychiatric disorders: sleep-related eating disorder'
+)
+
+
+def test_cell_quote_not_in_the_page_text_is_placed_by_the_pdfium_text():
+    # Invega p11: pdfplumber interleaves the lines of the cells, so their quotes are not found and were placed at the
+    # page end, after the risperidone statement that follows the table
+    unit = Unit(f'{INVEGA}#0-11', INVEGA, f'{INVEGA}#0', 11, b'', INVEGA_P11, False, page_text_alt=INVEGA_P11_ALT)
+    scopes = _scopes(
+        [unit], {unit.unit_key: [_statement(INVEGA_RISPERIDONE, 'risperidone products', 'following text')]}
+    )
+    carried = _carried(
+        [
+            _context(INVEGA, 11, 'GGT increased', 'gamma-glutamyltransferase increased, hepatic enzyme increased'),
+            _context(
+                INVEGA, 11, 'Sleep-related eating disorder', 'Psychiatric disorders: sleep-related eating disorder'
+            ),
+            _context(INVEGA, 11, 'Nowhere', 'a quote on neither text'),
+        ],
+        [unit],
+        scopes,
+    )
+    assert [carried[e]['headingText'] for e in ('GGT increased', 'Sleep-related eating disorder', 'Nowhere')] == [
+        None,
+        'risperidone products',
+        'risperidone products',
+    ]

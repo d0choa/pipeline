@@ -18,11 +18,15 @@ stored context's row number), ``stored_labels.parquet`` (the stored labels by ``
 step does, regrounds them, resolves their footnotes and carries their scopes (:py:func:`structured_contexts`), types
 the regimen texts from the stored typing records and labels them the same way. The Anthropic workspace variable is
 unset and no client is given, so a unit or text without a stored record raises ``ComputeAborted`` before any request.
-It writes ``contexts.parquet``, ``dropped.parquet`` and ``summary.parquet``.
+It writes ``contexts.parquet``, ``dropped.parquet`` and ``summary.parquet``. ``--intake`` names the pis intake the
+PDFs and manifest come from (:py:data:`INTAKES`; the 2026-12-10 one by default, the 2026-12-18 one for the Part C
+sample). ``--snapshot-products`` does the same for every product of the snapshot, with no cap on their number.
 
 Usage (from ``pts``):
     uv run --frozen python -I ../experiments/side_effects/partB/rebuild_local.py SNAP OUT --rules-only [--stored-typing]
     uv run --frozen python -I ../experiments/side_effects/partB/rebuild_local.py SNAP OUT --products NUMBER ...
+    uv run --frozen python -I ../experiments/side_effects/partB/rebuild_local.py SNAP OUT --snapshot-products \
+        --intake 2026-12-18
 """
 
 from __future__ import annotations
@@ -57,7 +61,13 @@ from partA.rebuild_local import SNAPSHOT, STORE_URI
 
 INPUT_URI = 'gs://side_effects_staging/ema/2026-12-10/input/ema'
 INPUT = {'manifest': f'{INPUT_URI}/manifest.jsonl', 'pdf_dir': f'{INPUT_URI}/pdf'}
-"""The step's source that ``--products`` reads."""
+"""The step's source that ``--products`` reads by default."""
+SAMPLE_C_URI = 'gs://side_effects_staging/ema/2026-12-18/input/ema'
+INTAKES = {
+    '2026-12-10': INPUT,
+    '2026-12-18': {'manifest': f'{SAMPLE_C_URI}/sample-c.jsonl', 'pdf_dir': f'{SAMPLE_C_URI}/pdf'},
+}
+"""The step's sources by pis intake; the 2026-12-18 one is the Part C sample's (``side_effects_ema_sample``)."""
 MAX_PRODUCTS = 20
 """The most products ``--products`` reads."""
 PART_B_LABELLED = ['eventKey', 'study', 'variantKey', 'isShadowed']
@@ -68,8 +78,9 @@ INDICATION_READS = {
     'indicationCombinationOnly': pl.Boolean,
     'indicationMonotherapyOnly': pl.Boolean,
     'indicationRegimen': pl.String,
+    'indicationPartners': pl.List(pl.String),
 }
-"""The 4.1 read columns the label defaults use; null in a snapshot from before them."""
+"""The 4.1 read columns the label defaults and the main regimen use; null in a snapshot from before them."""
 TYPED_SCHEMA = {
     'emaProductNumber': pl.String,
     'text': pl.String,
@@ -143,10 +154,15 @@ def relabel(
     products: pl.DataFrame,
     type_texts: Callable[[pl.DataFrame], pl.DataFrame],
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """The contexts labelled as the step labels them, stored labels dropped, their summary and the typing."""
+    """The contexts labelled as the step labels them, stored labels dropped, their summary and the typing.
+
+    The products' ``medicineName``, when the snapshot has it, is the step's too: the brand is one of a product's own
+    names.
+    """
+    names = [c for c in ('medicineName',) if c in products.columns]
     return labelled_summary(
         contexts.drop(*LABELLED, *PART_B_LABELLED, *PART_C_LABELLED, strict=False),
-        products.select('emaProductNumber', 'inn'),
+        products.select('emaProductNumber', 'inn', *names),
         snapshot_regimens(products),
         type_texts,
     )
@@ -222,8 +238,9 @@ def named_products(
     source: dict[str, str] = INPUT,
     store_uri: str = STORE_URI,
     snapshot: str = SNAPSHOT,
+    capped: bool = True,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    if len(numbers) > MAX_PRODUCTS:
+    if capped and len(numbers) > MAX_PRODUCTS:
         msg = f'--products takes at most {MAX_PRODUCTS} products'
         raise SystemExit(msg)
     products = pl.read_parquet(snap / 'products' / 'data.parquet').filter(pl.col('emaProductNumber').is_in(numbers))
@@ -237,6 +254,19 @@ def named_products(
     return labelled, summary
 
 
+def snapshot_products(
+    snap: Path,
+    out: Path,
+    *,
+    source: dict[str, str] = INPUT,
+    store_uri: str = STORE_URI,
+    snapshot: str = SNAPSHOT,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """:py:func:`named_products` for every product of the snapshot, with no cap on their number."""
+    numbers = pl.read_parquet(snap / 'products' / 'data.parquet')['emaProductNumber'].unique().sort().to_list()
+    return named_products(snap, out, numbers, source=source, store_uri=store_uri, snapshot=snapshot, capped=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('snap', type=Path)
@@ -244,14 +274,19 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--rules-only', action='store_true')
     mode.add_argument('--products', nargs='+')
+    mode.add_argument('--snapshot-products', action='store_true', help='every product of the snapshot, no cap')
     parser.add_argument('--stored-typing', action='store_true', help='with --rules-only: type from the stored contexts')
+    parser.add_argument('--intake', choices=sorted(INTAKES), default='2026-12-10', help='the pis intake read')
     args = parser.parse_args()
     if args.stored_typing and not args.rules_only:
         parser.error('--stored-typing goes with --rules-only')
+    source = INTAKES[args.intake]
     if args.rules_only:
         labelled, summary = rules_only(args.snap, args.out, from_stored=args.stored_typing)
+    elif args.snapshot_products:
+        labelled, summary = snapshot_products(args.snap, args.out, source=source)
     else:
-        labelled, summary = named_products(args.snap, args.out, args.products)
+        labelled, summary = named_products(args.snap, args.out, args.products, source=source)
     sys.stdout.write(f'{labelled.height} contexts, {summary.height} summary rows\n')
 
 

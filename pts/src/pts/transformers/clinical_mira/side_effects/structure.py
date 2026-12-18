@@ -3,15 +3,16 @@
 import re
 import unicodedata
 from collections.abc import Sequence
+from typing import Any
 
 import polars as pl
 
 from pts.transformers.clinical_mira.side_effects.grounding import ground, normalise
 from pts.transformers.clinical_mira.side_effects.regimens import component_alone, type_regimen
-from pts.transformers.clinical_mira.side_effects.terms import display_term
+from pts.transformers.clinical_mira.side_effects.terms import display_term, event_key
 
 FOOTNOTE_REACH = 2
-"""How many pages from a marked row its footnote may be, in the same SmPC and table."""
+"""How many pages from a marked row its footnote may be, in the same SmPC."""
 
 POSTMARKETING = re.compile(
     r'post-?marketing|spontaneous(?:ly)? report|since (?:the )?(?:market|authori)', re.IGNORECASE
@@ -141,10 +142,10 @@ def footnotes_frame(extractions: pl.DataFrame, units: pl.DataFrame, runs: int) -
 def resolve_footnotes(contexts: pl.DataFrame, footnotes: pl.DataFrame) -> pl.DataFrame:
     """``contexts`` with ``rowFootnotes`` (marker, text and page of each mark's footnote) and ``unresolvedMarks``.
 
-    Each of a context's ``rowMarks`` takes the first footnote with its marker key in the same SmPC, trying:
-    1. the context's page, where a table key equal on both sides or null on either side matches;
-    2. the pages after, then the pages before, up to :py:data:`FOOTNOTE_REACH` away, nearest first, where both table
-       keys must be equal and not null.
+    Each of a context's ``rowMarks`` takes the first footnote with its marker key in the same SmPC and a table key
+    equal on both sides or null on either side, trying the context's page, then the pages after, then the pages
+    before, up to :py:data:`FOOTNOTE_REACH` away, nearest first. v8 leaves the key null on continuation pages and on
+    footnotes printed after the table.
 
     On one page an equal table key comes before a null one, then the higher agreement, then the sorted first text.
     """
@@ -176,8 +177,8 @@ def resolve_footnotes(contexts: pl.DataFrame, footnotes: pl.DataFrame) -> pl.Dat
             how='inner',
         )
         .filter(
-            ((offset == 0) & (pl.col('tableKey').is_null() | pl.col('footnoteTableKey').is_null() | same_table))
-            | ((offset != 0) & (offset.abs() <= FOOTNOTE_REACH) & same_table)
+            (offset.abs() <= FOOTNOTE_REACH)
+            & (pl.col('tableKey').is_null() | pl.col('footnoteTableKey').is_null() | same_table)
         )
         .with_columns(
             reach=pl.when(offset >= 0).then(offset).otherwise(FOOTNOTE_REACH - offset),
@@ -260,6 +261,100 @@ def _cut_pairs(rows: pl.DataFrame) -> pl.DataFrame:
     return fragments.join(continuations, on=_CUT_GROUP, suffix='Next').sort('page', '_cut')
 
 
+def _only_at_the_cut(term: str, page_text: str) -> bool:
+    """True when the term is printed on the page only in its last :py:data:`CUT_REACH` characters."""
+    squashed, key = _squashed(normalise(page_text)), _squashed(display_term(term))
+    found = squashed.find(key) if key else -1
+    return found >= 0 and found >= len(squashed) - len(_squashed(normalise(page_text)[-CUT_REACH:]))
+
+
+def _joins(term: str, written: str, tail: str, head: str, whole: str) -> bool:
+    """True when ``written`` on the next page is ``term`` cut at the page break and joined.
+
+    See :py:func:`_joined_fragments`; ``tail``, ``head`` and ``whole`` are the squashed page ends and next page.
+    """
+    return (
+        written.lower().startswith(f'{term.lower()} ')
+        and _squashed(written) not in whole
+        and _squashed(term) in tail
+        and _squashed(written[len(term) :]) in head
+    )
+
+
+def _joined_fragments(indexed: pl.DataFrame, texts: dict[tuple[str, int], str]) -> pl.DataFrame:
+    """Per-run rows without a cut cell's fragment the model already joined on the next page.
+
+    A row on page p is such a fragment when a row on page p + 1 of the same SmPC, with a table key equal or null on
+    either side, has a joined term: it starts with the fragment's term and a space, is not printed whole on page
+    p + 1, the fragment's term is in page p's last :py:data:`CUT_REACH` characters and the rest in page p + 1's first
+    ones. The fragment must not ground as a term on page p: it did not ground (``dropReason``), or it is printed there
+    only at the page's end (see :py:func:`_only_at_the_cut`). Every run's row of the fragment is removed. A joined row
+    that did not ground is rescued: its quote becomes its term, ``cutCellJoined`` is set, and it takes a fragment's
+    rate (its own run's first) when it states none. Rybelsus' "Gastro-oesophageal" on page 8, written whole as
+    "Gastro-oesophageal reflux disease" on page 9, quoting "reflux disease".
+    """
+    rows = indexed.select('_cut', 'smpcId', 'run', 'page', 'tableNumber', 'adverseEvent', 'dropReason', *_RATE)
+    keyed: list[dict[str, Any]] = [r | {'_key': table_key(r['tableNumber'])} for r in rows.iter_rows(named=True)]
+    by_page: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for r in keyed:
+        by_page.setdefault((r['smpcId'], r['page']), []).append(r)
+    removed: set[int] = set()
+    rescued: dict[int, dict] = {}
+    for (smpc, page), fragments in by_page.items():
+        page_text, following = texts.get((smpc, page), ''), by_page.get((smpc, page + 1), [])
+        next_text = normalise(texts.get((smpc, page + 1), ''))
+        cut = (_squashed(normalise(page_text)[-CUT_REACH:]), _squashed(next_text[:CUT_REACH]), _squashed(next_text))
+        for fragment in fragments:
+            term = ' '.join(display_term(fragment['adverseEvent']).split())
+            joined = [
+                r
+                for r in following
+                if _joins(term, ' '.join(display_term(r['adverseEvent']).split()), *cut)
+                and (r['_key'] is None or fragment['_key'] is None or r['_key'] == fragment['_key'])
+            ]
+            alone = fragment['dropReason'] is None and not _only_at_the_cut(term, page_text)
+            if not joined or alone:
+                continue
+            removed.add(fragment['_cut'])
+            for r in joined:
+                if r['dropReason'] is None:
+                    continue
+                if r['_cut'] not in rescued or fragment['run'] == r['run']:
+                    stated = any(r[c] is not None for c in ('frequencyWord', 'frequencyPercent'))
+                    rescued[r['_cut']] = {c: r[c] if stated else fragment[c] for c in _RATE} | {
+                        'evidenceQuote': r['adverseEvent'],
+                    }
+    if not removed and not rescued:
+        return indexed
+    updates = pl.DataFrame(
+        [
+            {
+                '_cut': cut,
+                **fields,
+                'dropReason': None,
+                'cutCellJoined': True,
+                **{c: False for c in ('contextOnly', 'quoteFromPage', 'quoteWidened') if c in indexed.columns},
+            }
+            for cut, fields in rescued.items()
+        ],
+        schema={
+            c: indexed.schema[c]
+            for c in (
+                '_cut',
+                *_RATE,
+                'evidenceQuote',
+                'dropReason',
+                'cutCellJoined',
+                'contextOnly',
+                'quoteFromPage',
+                'quoteWidened',
+            )
+            if c in indexed.columns
+        },
+    )
+    return indexed.update(updates, on='_cut', include_nulls=True).filter(~pl.col('_cut').is_in(removed - set(rescued)))
+
+
 def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """Per-run rows with the cells a page break cut joined, and ``cutCellJoined`` true on the joined rows.
 
@@ -278,15 +373,17 @@ def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     The joined row is the fragment's, on page p, with the joined term as its event and quote, no canonical term and the
     rate fields (``frequencyWord``, ``frequencyPercent``, ``frequencyPrefix``, ``frequencyUnit``) of the part that
     states a band or a percentage, the continuation's when both do. The continuation's row is removed.
+
+    Before that, a fragment the model already joined on page p + 1 goes (see :py:func:`_joined_fragments`).
     """
-    indexed = rows.with_row_index('_cut').with_columns(cutCellJoined=pl.lit(value=False))
-    pairs = _cut_pairs(indexed)
-    if pairs.is_empty():
-        return indexed.drop('_cut')
     texts = {
         (smpc, page): text
         for smpc, page, text in units.select('smpc_id', 'page', 'page_text').unique(['smpc_id', 'page']).iter_rows()
     }
+    indexed = _joined_fragments(rows.with_row_index('_cut').with_columns(cutCellJoined=pl.lit(value=False)), texts)
+    pairs = _cut_pairs(indexed)
+    if pairs.is_empty():
+        return indexed.drop('_cut')
     joined, removed = [], set()
     for pair in pairs.iter_rows(named=True):
         if pair['_cut'] in removed or pair['_cutNext'] in removed:
@@ -321,4 +418,275 @@ def join_cut_cells(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
         .update(updates, on='_cut', include_nulls=True)
         .filter(~pl.col('_cut').is_in(set(removed) - set(updates['_cut'])))
         .drop('_cut')
+    )
+
+
+_PRINTED_TABLE = re.compile(r'\btables?\s*(?:\d+[a-z]?|[a-z]\d+)\b')
+"""A table number printed in a page's text."""
+
+
+def _searchable(text: str | None) -> str:
+    """Text in NFKC, lower case, without soft hyphens and with spaces collapsed, to find one text in another."""
+    return ' '.join(unicodedata.normalize('NFKC', text or '').replace('\u00ad', '').lower().split())
+
+
+def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
+    """``contexts`` with the table number of a continuation page's table contexts filled from the page before.
+
+    A table context (``tableLocation`` set) without a ``tableNumber`` on page p takes the table continued from page
+    p - 1 of the same SmPC: the number of p - 1's last numbered table context, by where its ``evidenceQuote`` is in
+    the page text (the end of the page when it is not found), numbers carried onto p - 1 included. Only the top of
+    page p continues it: a context must be found before the first table number p prints, or p print none. Revlimid
+    p30-32 continue Table 2 with no number of their own.
+    """
+    if contexts.is_empty():
+        return contexts
+    texts = {
+        (smpc, page): _searchable(text)
+        for smpc, page, text in units.select('smpc_id', 'page', 'page_text').unique(['smpc_id', 'page']).iter_rows()
+    }
+    numbers = contexts['tableNumber'].to_list()
+    rows = contexts.select('smpcId', 'page', 'evidenceQuote', 'tableNumber', 'tableLocation').with_row_index('_row')
+    for (smpc,), smpc_rows in rows.group_by('smpcId', maintain_order=True):
+        last: dict[int, str] = {}  # page -> the number of its last numbered table context
+        for page in sorted(set(smpc_rows['page'].to_list())):
+            text = texts.get((smpc, page), '')
+            printed = _PRINTED_TABLE.search(text)
+            top = printed.start() if printed else None
+            placed = []
+            for row in smpc_rows.filter(pl.col('page') == page).iter_rows(named=True):
+                quote = _searchable(row['evidenceQuote'])
+                found = text.find(quote) if quote else -1
+                position = found if found >= 0 else len(text)
+                number = numbers[row['_row']]
+                if number is None and row['tableLocation'] is not None and page - 1 in last:
+                    continues = top is None or 0 <= found < top
+                    if continues:
+                        number = numbers[row['_row']] = last[page - 1]
+                if number is not None and table_key(number) is not None:
+                    placed.append((position, row['_row'], number))
+            if placed:
+                last[page] = max(placed)[2]
+    return contexts.with_columns(pl.Series('tableNumber', numbers, dtype=pl.String))
+
+
+_INCLUDES = re.compile(
+    r'(?P<subject>[^;:]*?)\s*\b(?:includes?|including)\b\s*(?:the\s+following\s+(?:preferred\s+terms|pts|terms)\b)?'
+    r'\s*:?\s*(?:reports\s+of\s+)?(?P<members>[^;]+)',
+    re.IGNORECASE,
+)
+"""A footnote clause "X includes a, b and c", clauses split on ``;``."""
+_COMBINED_TERM = re.compile(r'\b(?:combined\s+)?(?:ae\s+)?terms?\b|[\'"\u2018\u2019\u201c\u201d]', re.IGNORECASE)
+_MEMBER_WORDS = 8
+"""The most words a member term may have."""
+_RATE_COLUMNS = ('frequencyWord', 'frequencyPercent', 'frequencyPrefix', 'frequencyUnit', 'severity')
+
+
+def _split_members(text: str) -> list[str]:
+    """The terms of a members list: split on commas, ``and`` and ``or`` outside parentheses."""
+    pieces, depth, current = [], 0, ''
+    for char in text:
+        depth += char == '('
+        depth -= char == ')'
+        if char == ',' and depth == 0:
+            pieces.append(current)
+            current = ''
+        else:
+            current += char
+    pieces.append(current)
+    terms = [t for p in pieces for t in re.split(r'\s+(?:and|or)\s+|^\s*(?:and|or)\s+', p) if t]
+    cleaned = [t.strip(' .') for t in terms]
+    return [t for t in cleaned if re.search(r'[^\W\d_]', t) and len(t.split()) <= _MEMBER_WORDS]
+
+
+def includes_clauses(text: str) -> list[tuple[str | None, list[str]]]:
+    """Each "X includes a, b, c" clause of a footnote: the subject X (None when unnamed) and the member terms.
+
+    Tecvayli "Sepsis includes bacteraemia, sepsis, and septic shock"; Revlimid "'Pneumonia' combined AE term includes
+    the following PTs: Bronchopneumonia, …"; Invega "Insomnia includes: initial insomnia, middle insomnia; Convulsion
+    includes: grand mal convulsion"; Tecentriq "Includes reports of proteinuria, protein urine present" (no subject).
+    """
+    clauses = []
+    for clause in plain_text(text).split(';'):
+        found = _INCLUDES.search(clause)
+        if found is None:
+            continue
+        subject = ' '.join(_COMBINED_TERM.sub(' ', found['subject']).split()) or None
+        members = _split_members(found['members'])
+        if members:
+            clauses.append((subject, members))
+    return clauses
+
+
+def footnote_members(contexts: pl.DataFrame, footnotes: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
+    """``contexts`` with a manifestation context for each member of an "X includes a, b, c" footnote.
+
+    A footnote's clauses are :py:func:`includes_clauses`. A clause's parent is a context of the same SmPC: one whose
+    ``rowFootnotes`` hold the footnote, else one on the footnote's page or up to :py:data:`FOOTNOTE_REACH` pages before
+    it with a table key equal or null on either side; a named subject must be the parent's event (by
+    :py:func:`.terms.event_key`). The nearest page wins, then the higher agreement. Each member that grounds in the
+    footnote's text on its page and is not the parent itself, nor already a manifestation of it in the SmPC, becomes
+    the parent's context with the member as its event, role ``manifestation``, the parent as ``parentEvent``, no rate
+    or severity, the footnote's text as quote, page and unit keys, no marks, and the lower of the two agreements. v8
+    lists such footnotes and leaves their terms out (Tecvayli, Yescarta, Tecentriq).
+    """
+    if contexts.is_empty() or footnotes.is_empty():
+        return contexts
+    pages = {
+        (smpc, page): (text, alt, key)
+        for key, smpc, page, text, alt in units
+        .select('unit_key', 'smpc_id', 'page', 'page_text', 'page_text_alt')
+        .unique(['smpc_id', 'page'], keep='first')
+        .iter_rows()
+    }
+    rows = contexts.with_row_index('_row').to_dicts()
+    by_smpc: dict[str, list[dict]] = {}
+    for row in rows:
+        by_smpc.setdefault(row['smpcId'], []).append(row)
+    existing = {
+        (row['smpcId'], event_key(row['parentEvent']), event_key(row['adverseEvent']))
+        for row in rows
+        if row['eventRole'] == 'manifestation' and row['parentEvent']
+    }
+    added = []
+    for note in footnotes.iter_rows(named=True):
+        page_text, alt_text, unit_key = pages.get((note['smpcId'], note['page']), ('', '', None))
+        if unit_key is None or ground(note['text'], note['text'], page_text, alt_text=alt_text or '')[0] is not None:
+            continue
+        candidates = [r for r in by_smpc.get(note['smpcId'], []) if r['emaProductNumber'] == note['emaProductNumber']]
+        for subject, members in includes_clauses(note['text']):
+            parent = _member_parent(candidates, note, subject)
+            if parent is None:
+                continue
+            parent_key = event_key(parent['adverseEvent'])
+            for member in members:
+                key = (note['smpcId'], parent_key, event_key(member))
+                if key[2] == parent_key or key in existing:
+                    continue
+                if ground(member, note['text'], page_text, alt_text=alt_text or '')[0] is not None:
+                    continue
+                existing.add(key)
+                added.append(_member_row(parent, member, note, unit_key))
+    if not added:
+        return contexts
+    return pl.concat([contexts, pl.DataFrame(added, schema=contexts.schema, orient='row')])
+
+
+def _member_parent(candidates: list[dict], note: dict, subject: str | None) -> dict | None:
+    """The context a footnote clause's members belong to (see :py:func:`footnote_members`), or None."""
+    linked = [
+        r
+        for r in candidates
+        if any(f['text'] == note['text'] and f['page'] == note['page'] for f in r.get('rowFootnotes') or [])
+    ]
+    named = (
+        [r for r in linked if subject is None or event_key(r['adverseEvent']) == event_key(subject)] if linked else []
+    )
+    if not named and subject is not None:
+        named = [
+            r
+            for r in candidates
+            if 0 <= note['page'] - r['page'] <= FOOTNOTE_REACH
+            and event_key(r['adverseEvent']) == event_key(subject)
+            and r['eventRole'] != 'manifestation'
+            and (
+                note['tableKey'] is None
+                or table_key(r.get('tableNumber')) is None
+                or table_key(r.get('tableNumber')) == note['tableKey']
+            )
+        ]
+    if subject is None and len({event_key(r['adverseEvent']) for r in named}) != 1:
+        return None
+    return min(named, key=lambda r: (note['page'] - r['page'], -(r['agreement'] or 0), r['_row']), default=None)
+
+
+def _member_row(parent: dict, member: str, note: dict, unit_key: str) -> dict:
+    """The parent's context as a manifestation of ``member``, quoted from its footnote (:py:func:`footnote_members`)."""
+    agreement = min(parent['agreement'] or 0, note['agreement'] or 0)
+    overrides = {
+        'page': note['page'],
+        'adverseEvent': member,
+        'termCanonical': None,
+        'eventRole': 'manifestation',
+        'parentEvent': parent['adverseEvent'],
+        'evidenceQuote': note['text'],
+        'agreement': agreement,
+        'eventAgreement': agreement,
+        'unitKeys': [unit_key],
+        'rowMarks': [],
+        'rowFootnotes': [],
+        'unresolvedMarks': [],
+        'termAsWritten': None,
+        'cutCellJoined': False,
+        'quoteFromPage': True,
+        'quoteWidened': False,
+        **dict.fromkeys(_RATE_COLUMNS),
+    }
+    row = {k: v for k, v in parent.items() if k != '_row'}
+    return row | {k: v for k, v in overrides.items() if k in row}
+
+
+_BAND_WORD = r'(very common|very rare|uncommon|common|rare|not known)'
+_BAND_GAP = r'(?:\s*\([^()]{0,25}\))?[\s,;|/*†‡]*'
+_BAND_HEADER = re.compile(rf'{_BAND_WORD}(?:{_BAND_GAP}{_BAND_WORD}){{2,}}')
+"""Three or more frequency bands printed one after another: a table's band header."""
+_FIRST_COLUMN = re.compile(r'organ class|\bsoc\b|system organ')
+_FIRST_COLUMN_REACH = 120
+"""How many characters before a band header its first column, the system organ class, may be printed."""
+HEADER_REACH = 3
+"""How many pages before a "column N" cell the band header it continues may be printed, in the same SmPC."""
+_COLUMN = re.compile(r'\bcolumn\s*(\d+)\b', re.IGNORECASE)
+
+
+def band_header(text: str) -> list[str] | None:
+    """The bands of the last band header a page prints after its system organ class column, in column order.
+
+    Invega p9 "System Organ Class Adverse Drug Reaction Frequency Very common Common Uncommon Rare Not known". A run
+    of bands not headed by a system organ class (the frequency definitions) is no header.
+    """
+    plain = _searchable(text)
+    headers = [
+        found
+        for found in _BAND_HEADER.finditer(plain)
+        if _FIRST_COLUMN.search(plain[max(0, found.start() - _FIRST_COLUMN_REACH) : found.start()])
+    ]
+    return re.findall(_BAND_WORD, headers[-1].group(0)) if headers else None
+
+
+def column_bands(rows: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
+    """``rows`` with the band of a "column N" table cell that states none, from the table's printed band header.
+
+    A row with ``tableLocation`` naming "column N" and no ``frequencyWord`` takes the N-th column of the nearest
+    :py:func:`band_header` printed on its page or up to :py:data:`HEADER_REACH` pages before it in the same SmPC
+    (``page_text_alt``, else ``page_text``): the system organ class is column 1, the bands follow. v8 leaves the band
+    out on a continuation page that does not print the header (Invega p10-11).
+    """
+    wanted = rows.filter(
+        pl.col('frequencyWord').is_null() & pl.col('tableLocation').str.contains(f'(?i){_COLUMN.pattern}')
+    )
+    if wanted.is_empty():
+        return rows
+    headers = {
+        (smpc, page): band_header(alt or text or '')
+        for smpc, page, text, alt in units
+        .select('smpc_id', 'page', 'page_text', 'page_text_alt')
+        .unique(['smpc_id', 'page'], keep='first')
+        .iter_rows()
+    }
+
+    def band(row: dict) -> str | None:
+        found = _COLUMN.search(row['tableLocation'] or '')
+        if row['frequencyWord'] is not None or found is None:
+            return row['frequencyWord']
+        for page in range(row['page'], row['page'] - HEADER_REACH - 1, -1):
+            header = headers.get((row['smpcId'], page))
+            if header:
+                index = int(found.group(1)) - 2
+                return header[index] if 0 <= index < len(header) else None
+        return None
+
+    return rows.with_columns(
+        frequencyWord=pl.struct('smpcId', 'page', 'tableLocation', 'frequencyWord').map_elements(
+            band, return_dtype=pl.String, skip_nulls=False
+        )
     )
