@@ -189,7 +189,15 @@ def scope_packet(
         contexts
         .filter(pl.col('emaProductNumber') == number)
         .with_columns(_scope_text(contexts))
-        .sort('page', 'adverseEvent', 'treatmentFrom', 'scopedTreatment', 'sourceFrom', nulls_last=True)
+        .sort(
+            'page',
+            'adverseEvent',
+            'treatmentFrom',
+            'scopedTreatment',
+            'sourceFrom',
+            nulls_last=True,
+            maintain_order=True,
+        )
     )
     reached = own.filter(pl.col('treatmentFrom').is_not_null() & (pl.col('treatmentFrom') != 'row'))
     left = own.filter(pl.col('regimenType') == 'unstated')
@@ -365,7 +373,9 @@ def wait_section(waiting: pl.DataFrame, rows: pl.DataFrame, names: dict[str, str
             for a, n in now.group_by(pl.col('attribution').fill_null('gone')).len().sort('attribution').iter_rows()
         },
     }
-    draw = headlined.sort(KEYS).sample(n=min(LEAK_SIZE, headlined.height), seed=LEAK_SEED, shuffle=True)
+    draw = headlined.sort(KEYS, maintain_order=True).sample(
+        n=min(LEAK_SIZE, headlined.height), seed=LEAK_SEED, shuffle=True
+    )
     draw.write_parquet(out / 'leak_sample.parquet')
     note = (
         f'# Part C leak draw\n\n{draw.height} of the {headlined.height} rows that waited for table structure '

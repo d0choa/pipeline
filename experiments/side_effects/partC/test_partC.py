@@ -328,3 +328,39 @@ def test_combination_scoped_check() -> None:
     assert not scoped(_influenza('product', 'common', None, [('common', 'combination')]), 'common')
     # another band
     assert not scoped(_influenza('combination', 'uncommon', with_elx, [('uncommon', 'combination')]), 'common')
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# leak draw
+
+
+def test_leak_draw_renders_rows(tmp_path: Path) -> None:
+    n = 5
+    waiting = pl.DataFrame({
+        'emaProductNumber': [CAPECITABINE] * n,
+        'eventKey': [f'event{i}' for i in range(n)],
+        'adverseEvent': [f'event {i}' for i in range(n)],
+    })
+    rows = pl.DataFrame({
+        'emaProductNumber': [CAPECITABINE] * n,
+        'eventKey': [f'event{i}' for i in range(n)],
+        'adverseEvent': [f'event {i}' for i in range(n)],
+        'attribution': ['product'] * n,
+        'frequencyCategory': ['common'] * n,
+        'frequencyCategorySource': ['table'] * n,
+        'frequencyCategoryRegimen': ['alone'] * n,
+        'pages': [[i + 1, i + 2] for i in range(n)],
+        'evidenceQuote': [f'quote {i} | with pipe' for i in range(n)],
+        'judgeVerdict': ['accepted'] * n,
+    })
+
+    result = checks.wait_section(waiting, rows, {CAPECITABINE: 'Xeloda'}, tmp_path)
+
+    assert result['leakDraw'] == n
+    assert pl.read_parquet(tmp_path / 'leak_sample.parquet').height == n
+    lines = (tmp_path / 'leak_sample.md').read_text(encoding='utf-8').splitlines()
+    table = [line for line in lines if line.startswith('|')]
+    assert len(table) == n + 2  # header, separator, one line per row
+    for i in range(n):
+        assert any(f'event {i}' in line and f'{i + 1},{i + 2}' in line and 'Xeloda' in line for line in table)
+        assert any(f'quote {i} \\| with pipe' in line for line in table)

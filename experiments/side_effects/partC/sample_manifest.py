@@ -67,7 +67,7 @@ def _number_of(manifest: list[dict[str, Any]], name: str) -> str:
     found = {
         row['emaProductNumber']
         for row in manifest
-        if row['medicineName'] == name or row['medicineName'].startswith(f'{name} ')
+        if (row['medicineName'] or '') == name or (row['medicineName'] or '').startswith(f'{name} ')
     }
     if len(found) != 1:
         msg = f'{name}: {len(found)} manifest numbers ({sorted(found)}), not one'
