@@ -288,3 +288,43 @@ def test_scope_packets_seeded() -> None:
     # another seed draws other contexts; a small label gives what it has
     assert not drawn.equals(checks.scope_packet(contexts, KALYDECO, seed=1).filter(pl.col('drawn') == 'scope'))
     assert checks.scope_packet(_scoped(5, 2), KALYDECO).height == 7
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the Kalydeco dagger rows: no drug-alone headline, a combination-scoped band
+
+_ENTRY = pl.Struct({'frequencyCategory': pl.String, 'regimenType': pl.String})
+
+
+def _influenza(attribution: str, band: str | None, regimen: str | None, entries: list[tuple[str, str]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            'attribution': [attribution],
+            'frequencyCategory': [band],
+            'frequencyCategoryRegimen': [regimen],
+            'frequencyByPopulation': [[{'frequencyCategory': b, 'regimenType': r} for b, r in entries]],
+        },
+        schema={
+            'attribution': pl.String,
+            'frequencyCategory': pl.String,
+            'frequencyCategoryRegimen': pl.String,
+            'frequencyByPopulation': pl.List(_ENTRY),
+        },
+    )
+
+
+def test_combination_scoped_check() -> None:
+    with_elx = 'with elexacaftor and tezacaftor'
+    scoped = checks.combination_scoped
+    # a combination row, common
+    assert scoped(_influenza('combination', 'common', with_elx, [('common', 'combination')]), 'common')
+    # a product row with no headline and a scoped combination entry
+    assert scoped(_influenza('product', None, None, [('common', 'combination')]), 'common')
+    # a product row whose headline is the combination's, scoped
+    assert scoped(_influenza('product', 'common', with_elx, [('common', 'combination')]), 'common')
+    # Part B's state: product, no headline, only an unstated entry
+    assert not scoped(_influenza('product', None, None, [('common', 'unstated')]), 'common')
+    # a drug-alone (unscoped) headline fails even beside a scoped entry
+    assert not scoped(_influenza('product', 'common', None, [('common', 'combination')]), 'common')
+    # another band
+    assert not scoped(_influenza('combination', 'uncommon', with_elx, [('uncommon', 'combination')]), 'common')

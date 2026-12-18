@@ -53,6 +53,8 @@ READERS = {
     'EMEA/H/C/004953': 'Rybelsus',
 }
 KALYDECO, RYBELSUS = 'EMEA/H/C/002494', 'EMEA/H/C/004953'
+SCOPED = 'combination-scoped'
+"""Expected: no drug-alone headline, and the band scoped to a combination (see :py:func:`combination_scoped`)."""
 NAMED = [
     # Rybelsus' six p9 headlines: Table 1's "Common" and "Uncommon" columns (reading-batch-b.md)
     (RYBELSUS, 'Flatulence', 'product', 'common'),
@@ -63,10 +65,10 @@ NAMED = [
     (RYBELSUS, 'Weight decreased', 'product', 'uncommon'),
     # Kalydeco: very common in the table over the prose's 9.2%; the dagger rows are IVA/TEZ/ELX, common
     (KALYDECO, 'Dizziness', 'product', 'very common'),
-    (KALYDECO, 'Influenza', 'combination', 'common'),
-    (KALYDECO, 'Hypoglycaemia', 'combination', 'common'),
+    (KALYDECO, 'Influenza', SCOPED, 'common'),
+    (KALYDECO, 'Hypoglycaemia', SCOPED, 'common'),
 ]
-"""Product, term as the label prints it, expected attribution and headline."""
+"""Product, term as the label prints it, expected attribution (or :py:data:`SCOPED`) and headline."""
 CUT_CELL = (RYBELSUS, 'Gastro-oesophageal reflux disease', 'Gastro-oesophageal')
 """A term cut at a page break: the joined row, and the fragment that must be gone."""
 PACKET_SCOPED, PACKET_UNSTATED, PACKET_SEED = 40, 10, 0
@@ -400,13 +402,39 @@ def _entries(frame: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def combination_scoped(found: pl.DataFrame, band: str) -> bool:
+    """True when no row has a drug-alone headline (``product``, unscoped) and one carries ``band`` for a combination.
+
+    The band is a ``combination`` row's headline, a ``product`` row's headline scoped to a regimen, or a ``product``
+    row's ``combination`` entry.
+    """
+    product = pl.col('attribution') == 'product'
+    headline = pl.col('frequencyCategory')
+    unscoped = product & headline.is_not_null() & pl.col('frequencyCategoryRegimen').is_null()
+    entry = (
+        pl
+        .col('frequencyByPopulation')
+        .list.eval(
+            (pl.element().struct.field('regimenType') == 'combination')
+            & (pl.element().struct.field('frequencyCategory') == band)
+        )
+        .list.any()
+    )
+    carried = (
+        ((pl.col('attribution') == 'combination') & (headline == band))
+        | (product & (headline == band) & pl.col('frequencyCategoryRegimen').is_not_null())
+        | (product & entry)
+    )
+    return not found.select(unscoped.any()).item() and bool(found.select(carried.fill_null(value=False).any()).item())
+
+
 def named_checks(rows: pl.DataFrame, contexts: pl.DataFrame) -> dict[str, Any]:
     show('== named checks')
     checks = []
     for number, term, attribution, band in NAMED:
         found = rows.filter((pl.col('emaProductNumber') == number) & (pl.col('eventKey') == _key(term)))
         got = found.select('attribution', 'frequencyCategory').rows()
-        ok = (attribution, band) in got
+        ok = combination_scoped(found, band) if attribution == SCOPED else (attribution, band) in got
         checks.append({
             'product': READERS[number],
             'term': term,
