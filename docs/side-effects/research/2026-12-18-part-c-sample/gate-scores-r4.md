@@ -43,7 +43,7 @@ tables are attributed as printed; without Revlimid it meets A.
 
 Gold and OnSIDES logs are identical to r4j's, line for line, except the summary-row count (10,497 → 10,501). The checks
 differ in four places, all from the 3 texts that now carry a typing (corifollitropin alfa "with a GnRH antagonist and
-human chorionic gonadotropin", voclosporin and the third text in 12h's concern 4):
+human chorionic gonadotropin", voclosporin and the third text 12h lists in its concern 4):
 - `treatmentFrom` `main_regimen` 165 → 168 and `null` 1,417 → 1,414;
 - 1,700-row product headlines 58 → 59 and rows gone 5 → 4;
 - summary plus rejected 10,517 → 10,532 rows, against A: product gained 593 → 580 and lost 367 → 339 (rows with a
@@ -62,9 +62,9 @@ human chorionic gonadotropin", voclosporin and the third text in 12h's concern 4
 | full union | concept R / P | 0.871 / 0.909 | 0.865 / 0.913 | 0.866 / 0.916 | 0.867 / 0.889 | 0.865 / 0.897 | 0.867 / 0.897 |
 
 Revlimid's default-arm events found: 150 of 301 (A 209, R3 183); the full arm 255 (A 258). The loss is Revlimid's
-combination-table rates, now `combination` as printed (S1/S2/S4d), which the default arm drops. Without Revlimid every
-default arm is at or above A in recall except default majority/union_reactions concept (R3's Akynzeo component loss is
-offset by the R4 gains). The full table is in the scratchpad (`/tmp/claude-1017/s/711353688391/scratchpad/onsrev4i.md`).
+combination-table rates, now `combination` as printed (S1/S2/S4d), which the default arm drops. Without Revlimid the string arms meet A in recall (default union 0.808 = 0.808, default majority 0.804 against 0.800), and the
+concept arms still miss it (default union 0.831 against 0.847, default majority 0.827 against 0.839), which is the Akynzeo
+component loss of R3. The full table is in the scratchpad (`/tmp/claude-1017/s/711353688391/scratchpad/onsrev4i.md`).
 
 ## Requested counts (R4 run; 12h "Requested counts" columns)
 
