@@ -9,7 +9,7 @@ bucket: 'gs://side_effects_staging'
 
 # Pipeline package versions
 pis_version: '27.3.0rc7.dev2.se-plan-c.b05f5f1'
-pts_version: '27.3.0rc10.dev20.se-plan-c.97b808b'
+pts_version: '27.3.0rc10.dev21.se-plan-c.912b921'
 
 machine_type: 'n1-standard-8'
 boot_disk_size: 50
