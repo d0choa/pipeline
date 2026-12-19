@@ -1471,8 +1471,9 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
-        # Part C rescore: every v8 unit-run is stored, so no extraction may run; max_compute counts
-        # extractions only (typing and 4.1 reads are not capped). Stored verdicts only.
+        # Part C R3 rescore: every v8 unit-run is stored, so no extraction may run; max_compute counts
+        # extractions only (typing, uncapped, retypes every text). Stored verdicts only: judging the
+        # ~1,400 unjudged rows would cost over $3.
         max_compute: 0
         max_judge: 0
         confidence_model: *side_effects_confidence_model
