@@ -1,6 +1,6 @@
 [project]
 name = "PTS"
-version = "27.3.0rc10.dev21"
+version = "27.3.0rc10.dev22"
 description = "Open Targets Pipeline Transformation Stage"
 authors = [{ name = "Open Targets Core Team", email = "devs@opentargets.net" }]
 readme = "README.md"
