@@ -1047,8 +1047,12 @@ def summary_frame(
     state no band, takes another regimen's band (see :py:func:`_fallback`), named by ``frequencyCategoryRegimen``; null
     otherwise. No headline when every banded context is at another dose than the label's usual one (see
     :py:func:`_dosed_only`, Onbrez tremor at 600 microgram). A severity-restricted rate, a subset, a comparator arm,
-    another product, a component or a class statement never sets it. ``frequencyCategorySource`` is ``stated`` (a
-    word or post-marketing) or ``derived``.
+    another product, a component or a class statement never sets it. A manifestation copied from its parent's cell
+    states the parent's band (``parentBand``) only on a row where no ``product`` context of its own states a band, in
+    words or as a percentage, of all grades outside a subset or comparator arm (Sprycel's footnote member "decreased
+    appetite" is common, its grade 3/4 anaemia very common; Bonviva's dysphagia keeps its own uncommon), or whose own
+    contexts give it no headline (Tecvayli's "confusional state" under encephalopathy is common, its own 1.2% a pooled
+    rate). ``frequencyCategorySource`` is ``stated`` (a word or post-marketing) or ``derived``.
 
     A ``product`` row whose contexts stating a rate are all ``class``, ``component`` or ``other_product`` takes the
     commonest of those attributions (see :py:func:`_rated_attribution`) and no headline.
@@ -1083,15 +1087,33 @@ def summary_frame(
         contexts = contexts.with_columns(regimenAmbiguous=pl.lit(value=False))
     if 'parentBand' not in contexts.columns:
         contexts = contexts.with_columns(parentBand=pl.lit(None, dtype=pl.String))
-    # a member's parent band counts only for a row stating no band of the product's own
-    own_band = (
-        ((pl.col('attribution') == 'product') & _word_rank().is_not_null()).any().over('emaProductNumber', 'eventKey')
-    )
+    if contexts.get_column('parentBand').is_not_null().any():
+        # a member's parent band counts only for a row stating no band of the product's own that could head it (all
+        # grades, no subset, no comparator), or whose own contexts give it no headline
+        own_rank = _word_rank().is_not_null() | _percent_rank(pl.col('frequencyPercent')).is_not_null()
+        headable = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator')
+        own_band = (
+            ((pl.col('attribution') == 'product') & own_rank & headable)
+            .fill_null(value=False)
+            .any()
+            .over('emaProductNumber', 'eventKey')
+        )
+        own = summary_frame(contexts.with_columns(parentBand=pl.lit(None, dtype=pl.String)), products)
+        bandless = own.filter(pl.col('frequencyCategory').is_null()).select(
+            'emaProductNumber', 'eventKey', _bandless=pl.lit(value=True)
+        )
+        contexts = (
+            contexts
+            .with_columns(_ownBand=own_band)
+            .join(bandless, on=['emaProductNumber', 'eventKey'], how='left', maintain_order='left')
+            .with_columns(parentBand=pl.when(~pl.col('_ownBand') | pl.col('_bandless')).then('parentBand'))
+            .drop('_ownBand', '_bandless')
+        )
     kept = (
         _voted_pages(contexts)
         .join(reads, on='emaProductNumber', how='left')
         .with_columns(
-            rank=pl.coalesce(_word_rank(), pl.when(~own_band).then(_word_rank('parentBand'))),
+            rank=pl.coalesce(_word_rank(), _word_rank('parentBand')),
             belowPercent=pl
             .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))
             .then(pl.col('frequencyPercent') * _BELOW)

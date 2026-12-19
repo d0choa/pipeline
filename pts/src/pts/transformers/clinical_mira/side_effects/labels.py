@@ -95,6 +95,8 @@ _SHADOWING_LEVELS = ('row', 'column')
 """Where a shadowing context's treatment comes from: its own cell (D51), not a scope over many."""
 _SCOPE_LEVELS = ('caption', 'heading', 'section')
 """Levels whose statement describes a table or a passage: typed ``comparator``, it must name one first."""
+_ROW_STRUCTURE = ('footnote', 'column', 'caption')
+"""The table levels nearer than a heading: a row naming only the product yields to one stating a combination."""
 _NAMED_LEVELS = ('row', 'caption', 'heading', 'section')
 """Levels whose text naming only the product states no regimen, but takes the main regimen when nothing else does."""
 _FOOTNOTE_REGIMEN = re.compile(
@@ -397,13 +399,14 @@ def _precedence(
     The product's medicine name (``brands``) is one of its own names. A row, caption, heading or section text naming
     only the product (see :py:func:`names_only_the_product`), or every one of its substances (Kyinsu "insulin
     icodec/semaglutide"), states no regimen of its own (I2): it takes the label's main regimen (``reads``) at its own
-    level (``productOnly``), the drug ``alone`` on a label with drug-alone data (Tecartus "Adverse drug reactions
-    identified with Tecartus", Kalydeco "who received ivacaftor", Revlimid Table 1 "lenalidomide maintenance
-    therapy"), else the main regimen's combination (Myocet "with cyclophosphamide"). When the read returned nothing it
-    states nothing, and a farther level decides; so does a row repeating such a text of a farther level (Myocet
-    liposomal, whose rows copy the heading). A caption, heading or section typed ``comparator`` that does not start
-    with a comparator word (see :py:func:`names_a_comparator`) states no regimen: Ongentys "… in placebo-controlled
-    Phase 3 studies".
+    level (``productOnly``; a row's only when no footnote, column or caption states a combination: Revlimid Table 2 rows
+    "lenalidomide" are the caption's combination), the drug ``alone`` on a label with drug-alone data (Tecartus "Adverse
+    drug reactions identified with Tecartus", Kalydeco "who received ivacaftor", Revlimid Table 1 "lenalidomide
+    maintenance therapy"), else the main regimen's combination (Myocet "with cyclophosphamide"). When the read returned
+    nothing it states nothing, and a farther level decides; so does a row repeating such a text of a farther level
+    (Myocet liposomal, whose rows copy the heading). A caption, heading or section typed ``comparator`` that does not
+    start with a comparator word (see :py:func:`names_a_comparator`) states no regimen: Ongentys "… in
+    placebo-controlled Phase 3 studies".
 
     A footnote states a regimen only when it says ``combination_only`` or ``component_alone``, names a partner or one
     of a fixed combination's substances, or has a regimen word: a band split by prior treatment (Kyinsu footnote 9), a
@@ -491,6 +494,20 @@ def _precedence(
         found, from_name = None, False
         for level in LEVELS:
             if level in _NAMED_LEVELS and texts[level] and product_only(product, texts[level], own):
+                # a row naming only the product yields to a footnote, column or caption stating a combination
+                stated = next(
+                    (
+                        (s, d)
+                        for s in _ROW_STRUCTURE
+                        if level == 'row'
+                        and (d := regimen(product, texts[s], own, s)) is not None
+                        and d[0] == 'combination'
+                    ),
+                    None,
+                )
+                if stated is not None:
+                    found = stated
+                    break
                 if main is not None:  # the product's name: the main regimen, at the name's level
                     found, from_name = (level, main), True
                     break
@@ -1059,8 +1076,9 @@ def _parent_columns(contexts: pl.DataFrame) -> pl.DataFrame:
     but such a manifestation (Sprycel's "cardiac dysfunction" of "Congestive heart failure/cardiac dysfunction"). Each
     distinct :py:data:`_PROFILE` of them gives the manifestation a copy; an ``unstated`` one only when no cell states
     a regimen. A copy keeps its own null band and takes its cell's as ``parentBand``, which the summary uses only for
-    a row stating no band of the product's own: Sprycel Table 5's footnote "^a includes decreased appetite" is common,
-    not Table 7's combination very common.
+    a row stating no band of the product's own, in words or as a percentage, that could head it, or with no headline
+    of its own (see :py:func:`.layers.summary_frame`): Sprycel Table 5's footnote "^a includes decreased appetite" is
+    common, not Table 7's combination very common.
     Tecentriq footnote z's members of "rash", very common in both columns, are the monotherapy column's and the
     combination column's. A manifestation without a table key whose regimen no row, footnote, column or caption
     states takes the table of its parent's nearest cell on its page or up to :py:data:`.structure.FOOTNOTE_REACH`

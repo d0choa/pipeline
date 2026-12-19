@@ -2628,3 +2628,228 @@ def test_a_member_s_own_band_beats_its_parent_s_and_its_context_states_none():
     rows = summary(contexts, inn='eravacycline', read=regimens(alone=True, partners=[]))
     bands = dict(zip(rows['adverseEvent'], rows['frequencyCategory'], strict=True))
     assert bands['Infusion site thrombosis'] == 'uncommon' and bands['Infusion site phlebitis'] == 'common'
+
+
+def test_a_member_s_own_percentage_beats_its_parent_s_band():
+    # Sprycel: Table 5 footnote "a includes decreased appetite" (common) and decreased appetite's own 15%
+    contexts = [
+        ctx(
+            '10',
+            'Appetite disturbances',
+            frequencyWord='common',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '11',
+            'Decreased appetite',
+            eventRole='manifestation',
+            parentEvent='Appetite disturbances',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            evidenceQuote='a Includes decreased appetite',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '12',
+            'Decreased appetite',
+            frequencyPercent=15.0,
+            treatmentDescription='dasatinib monotherapy',
+            evidenceQuote='decreased appetite was reported in 15% of patients',
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(contexts, inn='dasatinib', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Decreased appetite').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_word_naming_no_band_leaves_its_parent_s_band():
+    # Humira: "injection site reactions (erythema, …)" very common; a passage calls erythema "most commonly reported"
+    contexts = [
+        ctx(
+            '18',
+            'Injection site reactions',
+            frequencyWord='very common',
+            tableLocation='Table 7',
+            tableNumber='Table 7',
+            treatmentDescription='adalimumab',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '18',
+            'Erythema',
+            eventRole='manifestation',
+            parentEvent='Injection site reactions',
+            tableLocation='Table 7',
+            tableNumber='Table 7',
+            evidenceQuote='injection site reactions (erythema and/or itching, haemorrhage, pain or swelling)',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '60',
+            'Erythema',
+            frequencyWord='most commonly reported',
+            treatmentDescription='adalimumab',
+            evidenceQuote='injection site reactions (erythema, itching, haemorrhage, pain or swelling) were the most '
+            'commonly reported',
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(contexts, inn='adalimumab', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Erythema').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_graded_percentage_leaves_its_parent_s_band():
+    # Sprycel: anaemia is a member of a very common parent; its own rates are grade 3/4 only, which head no row
+    contexts = [
+        ctx(
+            '10',
+            'Myelosuppression',
+            frequencyWord='very common',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '11',
+            'Anaemia',
+            eventRole='manifestation',
+            parentEvent='Myelosuppression',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            evidenceQuote='a Includes anaemia',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '19',
+            'Anaemia',
+            frequencyPercent=13.0,
+            severity='CTC grade 3/4',
+            tableLocation='Table 8',
+            tableNumber='Table 8',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(contexts, inn='dasatinib', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Anaemia').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_pooled_rate_leaves_its_parent_s_band():
+    # Tecvayli: confusional state is a member of encephalopathy (common); its own 1.2% is a pooled rate
+    pooled = 'monotherapy and combination therapy'
+    contexts = [
+        ctx(
+            '18',
+            'Encephalopathy',
+            frequencyWord='common',
+            tableLocation='Table 3',
+            tableNumber='Table 3',
+            treatmentDescription='teclistamab',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '18',
+            'Confusional state',
+            eventRole='manifestation',
+            parentEvent='Encephalopathy',
+            tableLocation='Table 3',
+            tableNumber='Table 3',
+            evidenceQuote='Encephalopathy includes confusional state',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '19',
+            'Confusional state',
+            frequencyPercent=1.2,
+            eventRole='manifestation',
+            parentEvent='ICANS',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+            evidenceQuote='The most frequent clinical manifestations of ICANS were confusional state (1.2%)',
+        ),
+    ]
+    rows = summary(contexts, inn='teclistamab', read=regimens(alone=True, partners=[]), types={pooled: ('pooled', [])})
+    row = rows.filter(pl.col('adverseEvent') == 'Confusional state').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'common',
+        None,
+    )
+
+
+def test_a_member_with_only_post_marketing_contexts_takes_its_parent_s_band():
+    # Degevma: coma is a member of hypocalcaemia (very common); no context of its own states a band
+    contexts = [
+        ctx(
+            '8',
+            'Hypocalcaemia',
+            frequencyWord='very common',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription='denosumab',
+            smpcId='P1#1',
+            source='postmarketing',
+        ),
+        ctx(
+            '8',
+            'Coma',
+            eventRole='manifestation',
+            parentEvent='Hypocalcaemia',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            evidenceQuote='hypocalcaemia (including coma)',
+            smpcId='P1#1',
+            source='postmarketing',
+        ),
+    ]
+    rows = summary(contexts, inn='denosumab', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Coma').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_band_in_a_pooled_table_beats_its_parent_s_band():
+    # Bonviva: dysphagia is uncommon in its own row and a member of oesophagitis (common), both in a pooled table
+    pooled = 'Bonviva 150 mg once monthly or ibandronic acid 2.5 mg daily'
+    contexts = [
+        ctx(
+            '7',
+            'Oesophagitis',
+            frequencyWord='common',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+        ),
+        ctx(
+            '7',
+            'Dysphagia',
+            eventRole='manifestation',
+            parentEvent='Oesophagitis',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            evidenceQuote='oesophagitis including dysphagia',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+        ),
+        ctx(
+            '7',
+            'Dysphagia',
+            frequencyWord='uncommon',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(
+        contexts, inn='ibandronic acid', read=regimens(alone=True, partners=[]), types={pooled: ('pooled', [])}
+    )
+    row = rows.filter(pl.col('adverseEvent') == 'Dysphagia').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'uncommon')

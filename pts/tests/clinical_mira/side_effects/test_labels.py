@@ -2226,3 +2226,90 @@ def test_a_minority_other_product_reading_leaves_the_observed_one():
     ]
     r = labelled(contexts, inn='rivastigmine', read=ALONE_READ, name='Rivastigmine Actavis')
     assert r['attribution'].to_list() == ['product', 'other_product']
+
+
+REVLIMID_TABLE_2_CAPTION = (
+    'Table 2. ADRs reported in clinical studies in patients with multiple myeloma treated with lenalidomide in '
+    'combination with bortezomib and dexamethasone, dexamethasone, or melphalan and prednisone'
+)
+
+
+@pytest.mark.parametrize('row_text', ['lenalidomide', 'patients treated with lenalidomide'])
+def test_a_row_naming_only_the_product_yields_to_a_caption_stating_a_regimen(row_text):
+    # Revlimid Table 2: v8 writes the drug's name as the row's treatment; the caption states the combination
+    contexts = [
+        ctx(
+            '30',
+            'Arrhythmia',
+            frequencyWord='uncommon',
+            tableLocation='Cardiac disorders',
+            tableNumber='Table 2',
+            captionText=REVLIMID_TABLE_2_CAPTION,
+            treatmentDescription=row_text,
+        )
+    ]
+    types = {REVLIMID_TABLE_2_CAPTION: ('combination', ['bortezomib', 'dexamethasone', 'melphalan', 'prednisone'])}
+    r = labelled(contexts, inn='lenalidomide', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('combination', 'caption', 'combination')
+
+
+def test_a_row_naming_only_the_product_yields_to_a_column_stating_a_regimen():
+    # Opdivo Table 19: the row names nivolumab, the column the combination with ipilimumab
+    column = 'nivolumab in combination with ipilimumab'
+    contexts = [
+        ctx(
+            '30',
+            'Colitis',
+            frequencyWord='common',
+            tableLocation='Table 19',
+            tableNumber='Table 19',
+            columnText=column,
+            treatmentDescription='nivolumab',
+        )
+    ]
+    r = labelled(contexts, inn='nivolumab', read=ALONE_READ, types={column: ('combination', ['ipilimumab'])}).row(
+        0, named=True
+    )
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('combination', 'column', 'combination')
+
+
+def test_a_row_naming_only_the_product_still_takes_the_main_regimen_under_a_product_caption():
+    # Revlimid Table 1 rows "lenalidomide" under "… treated with lenalidomide maintenance therapy"
+    caption = (
+        'Table 1. ADRs reported in clinical trials in patients with MM treated with lenalidomide maintenance therapy'
+    )
+    contexts = [
+        ctx(
+            '28',
+            'Bronchitis',
+            frequencyWord='very common',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            captionText=caption,
+            treatmentDescription='lenalidomide',
+        )
+    ]
+    r = labelled(contexts, inn='lenalidomide', read=ALONE_READ, types={caption: ('alone', [])}).row(0, named=True)
+    # the row repeats the product-only caption, so the caption is its level
+    assert (r['regimenType'], r['treatmentFrom'], r['productOnly']) == ('alone', 'caption', True)
+
+
+def test_a_row_naming_only_the_product_keeps_the_main_regimen_under_a_pooled_caption():
+    # Darzalex Table 9 rows "intravenous daratumumab or subcutaneous daratumumab" under a monotherapy and
+    # combination caption: the caption pools, it states no combination for the row
+    caption = (
+        'Table 9: Adverse reactions in multiple myeloma patients treated with daratumumab monotherapy or combination'
+    )
+    contexts = [
+        ctx(
+            '44',
+            'Anaemia',
+            frequencyWord='very common',
+            tableLocation='Table 9',
+            tableNumber='Table 9',
+            captionText=caption,
+            treatmentDescription='intravenous daratumumab or subcutaneous daratumumab',
+        )
+    ]
+    r = labelled(contexts, inn='daratumumab', read=ALONE_READ, types={caption: ('pooled', [])}).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['productOnly']) == ('alone', 'row', True)
