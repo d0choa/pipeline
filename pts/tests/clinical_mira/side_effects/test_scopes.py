@@ -714,3 +714,77 @@ def test_each_subheading_of_the_selected_reactions_starts_a_scope():
 )
 def test_is_subheading(line, before, after, expected):
     assert is_subheading(line, before, after) is expected
+
+
+RYBELSUS = 'EMEA/H/C/004953'
+RYBELSUS_POOL = (
+    'In 10 phase 3a trials, 5 707 patients were exposed to semaglutide alone or in combination with other '
+    'glucose-lowering medicinal products.'
+)
+RYBELSUS_POOL_TREATMENT = 'semaglutide alone or in combination with other glucose-lowering medicinal products'
+RYBELSUS_PLUS = 'In PIONEER PLUS when treated with semaglutide 25 mg and 50 mg'
+RYBELSUS_SUBCUTANEOUS = (
+    'A 2-year clinical trial with subcutaneous semaglutide investigated 3 297 patients with type 2 diabetes, with high '
+    'cardiovascular risk, long duration of diabetes and poorly controlled blood glucose.'
+)
+RYBELSUS_UNITS = [
+    _unit(
+        RYBELSUS,
+        7,
+        f'4.8 Undesirable effects Summary of the safety profile {RYBELSUS_POOL} The most frequently '
+        'reported adverse reactions in clinical trials were gastrointestinal disorders, including nausea (very '
+        'common), diarrhoea (very common) and vomiting (common).',
+    ),
+    _unit(
+        RYBELSUS,
+        9,
+        f'{RYBELSUS_PLUS} nausea occurred in 27% and 2% and vomiting in 17% and 18% of patients, '
+        'respectively. Acute pancreatitis confirmed by adjudication has been reported in phase 3a trials, '
+        'semaglutide (<0.1%). In phase 3b cardiovascular outcomes trial SOUL, the frequency of acute pancreatitis '
+        'confirmed by adjudication was 0.4%.',
+    ),
+    _unit(
+        RYBELSUS,
+        10,
+        f'{RYBELSUS_SUBCUTANEOUS} Adjudicated events of diabetic retinopathy complications occurred in '
+        'more patients treated with subcutaneous semaglutide (3.0%).',
+    ),
+]
+
+
+def test_a_trial_pool_does_not_reach_another_trial():
+    scopes = _scopes(
+        RYBELSUS_UNITS,
+        {
+            RYBELSUS_UNITS[0].unit_key: [_statement(RYBELSUS_POOL, RYBELSUS_POOL_TREATMENT, 'section')],
+            RYBELSUS_UNITS[1].unit_key: [_statement(RYBELSUS_PLUS, 'semaglutide 25 mg and 50 mg', 'following text')],
+            RYBELSUS_UNITS[2].unit_key: [
+                _statement(RYBELSUS_SUBCUTANEOUS, 'subcutaneous semaglutide', 'following text')
+            ],
+        },
+    )
+    carried = _carried(
+        [
+            _context(RYBELSUS, 7, 'Nausea', 'including nausea (very common)'),
+            _context(RYBELSUS, 9, 'Vomiting', 'vomiting in 17% and 18% of patients'),
+            _context(
+                RYBELSUS,
+                9,
+                'Acute pancreatitis',
+                'Acute pancreatitis confirmed by adjudication has been reported in phase 3a trials',
+            ),
+            _context(RYBELSUS, 9, 'Pancreatitis', 'In phase 3b cardiovascular outcomes trial SOUL'),
+            _context(RYBELSUS, 10, 'Diabetic retinopathy complications', 'diabetic retinopathy complications occurred'),
+        ],
+        RYBELSUS_UNITS,
+        scopes,
+    )
+    sections = {event: c['sectionText'] for event, c in carried.items()}
+    assert sections == {
+        'Nausea': RYBELSUS_POOL_TREATMENT,
+        'Vomiting': None,
+        'Acute pancreatitis': RYBELSUS_POOL_TREATMENT,
+        'Pancreatitis': None,
+        'Diabetic retinopathy complications': None,
+    }
+    assert carried['Vomiting']['headingText'] == 'semaglutide 25 mg and 50 mg'

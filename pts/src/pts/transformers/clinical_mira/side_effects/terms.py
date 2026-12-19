@@ -8,6 +8,10 @@ _MARKERS = re.compile(r'[*†‡§#¶¹²³⁴⁵⁶⁷⁸⁹⁰]+$')
 _GLUED_DIGITS = re.compile(r'(?<=[a-z]{3})\d{1,2}$', re.IGNORECASE)
 _ABBREVIATION_IN_PARENTHESES = re.compile(r'\s*\([A-Z0-9-]{2,8}\)$')
 _PLURAL_SUFFIX = re.compile(r'\(s\)$')
+_INCLUDING = re.compile(r'\s*\((?:including|incl\.?|includes?)\b[^)]*(?:\)|$)', re.IGNORECASE)
+"""A bracketed list of member terms: "Rash (including rash maculopapular)" is rash."""
+_SYNONYMS = ((re.compile(r'\btumour flare reaction\b'), 'tumour flare'),)
+"""Terms one label writes two ways."""
 _SITE = re.compile(r'^(.+?)\s+at\s+(?:the\s+)?(injection|infusion|application)\s+site$')
 _LEADING_SITE = re.compile(r'^at\s+(?:the\s+)?(injection|infusion|application)\s+site:?\s+(.+)$')
 _DIRECTION = {
@@ -23,6 +27,8 @@ _UK_SPELLING = (
     (re.compile(r'(?<!o)esophag'), 'oesophag'),
     (re.compile(r'paresthes'), 'paraesthes'),
     (re.compile(r'leukemia'), 'leukaemia'),
+    (re.compile(r'\bleuco(?=[a-z])'), 'leuko'),
+    (re.compile(r'(?<=[a-z])poenia\b'), 'penia'),
     (re.compile(r'(?<!o)estrogen'), 'oestrogen'),
     (re.compile(r'\bfetal'), 'foetal'),
     (re.compile(r'gastro\s*o?e(?=sophag)'), 'gastrooe'),
@@ -71,6 +77,8 @@ _LAB_VARIANTS = (
     (re.compile(r'\btriglycerides\b'), 'triglyceride'),
 )
 _NOT_PLURAL_ENDINGS = ('ss', 'us', 'is', 'es')
+_PLURAL_ES = ('syndromes',)
+"""Plurals in ``es`` merged with their singular, where ``es`` is not otherwise stripped (herpes, diabetes)."""
 _SEVERITY_NOISE = re.compile(r'\b(?:nci|ctcae|ctc|cairo)\b|[()]|\bversion\b|\bv?\d\.\d\b')
 _SEVERITY_WORDS = {
     **dict.fromkeys(
@@ -117,18 +125,32 @@ def display_term(term: str) -> str:
     return text.strip()
 
 
+def _expanded(token: str) -> str:
+    """An abbreviation spelled out, its plural too: MDSs is myelodysplastic syndrome."""
+    if token in ABBREVIATIONS:
+        return ABBREVIATIONS[token]
+    return ABBREVIATIONS.get(token[:-1], token) if token.endswith('s') and len(token) > 2 else token
+
+
 def event_key(term: str) -> str:
-    """The merge key of a term: its sorted content words, so spelling, order and plural variants share it."""
-    text = _ABBREVIATION_IN_PARENTHESES.sub('', display_term(term))
+    """The merge key of a term: its sorted content words, so spelling, order and plural variants share it.
+
+    A bracketed member list is left out ("Rash (including rash maculopapular)" is rash; ``termAsWritten`` keeps it),
+    leuco/leuko and oe/e spellings merge (leucopenia, leukopenia, leucopoenia), an abbreviation's plural is the
+    abbreviation (MDS, MDSs).
+    """
+    text = _ABBREVIATION_IN_PARENTHESES.sub('', _INCLUDING.sub('', display_term(term)))
     text = _PLURAL_SUFFIX.sub('', text.casefold().translate(_APOSTROPHES).replace('-', ' '))
-    for pattern, replacement in _UK_SPELLING:
+    for pattern, replacement in (*_UK_SPELLING, *_SYNONYMS):
         text = pattern.sub(replacement, text)
-    text = ' '.join(ABBREVIATIONS.get(token, token) for token in text.split())
+    text = ' '.join(_expanded(token) for token in text.split())
     for pattern, replacement in _LAB_VARIANTS:
         text = pattern.sub(replacement, text)
     text = _LEADING_SITE.sub(r'\1 site \2', _SITE.sub(r'\2 site \1', text))
     tokens = [token.rstrip(':') or token for token in text.split()]
     if tokens and len(tokens[-1]) > 4 and tokens[-1].endswith('s') and not tokens[-1].endswith(_NOT_PLURAL_ENDINGS):
+        tokens[-1] = tokens[-1][:-1]
+    elif tokens and tokens[-1].endswith(_PLURAL_ES):
         tokens[-1] = tokens[-1][:-1]
     words = (_DIRECTION.get(token, token) for token in tokens if token not in _FUNCTION_WORDS)
     return ' '.join(sorted(words))

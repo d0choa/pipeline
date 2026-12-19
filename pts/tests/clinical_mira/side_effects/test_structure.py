@@ -544,6 +544,36 @@ def test_the_last_numbered_table_of_the_page_before_is_carried():
     assert carry_table_numbers(pl.DataFrame(rows), units)['tableNumber'].to_list() == ['Table 1', 'Table 2', 'Table 2']
 
 
+REVLIMID_P29_TWO_TABLES = (
+    'Musculoskeletal and connective tissue disorders Very common Muscle spasms Common Myalgia, Musculoskeletal pain '
+    '◊ Adverse reactions reported as serious in clinical trials in patients with NDMM who had undergone ASCT '
+    'a "Pneumonia" combined AE term includes the following PTs: Bronchopneumonia, Lobar pneumonia '
+    'Tabulated summary for combination therapy in MM '
+    'Table 2. ADRs reported in clinical studies in patients with multiple myeloma treated with lenalidomide in '
+    'combination with bortezomib and dexamethasone, dexamethasone, or melphalan and prednisone '
+    'Infections and infestations Very common Pneumonia◊, ◊◊, Upper respiratory tract infection◊'
+)
+REVLIMID_P30_CARDIAC = (
+    'Cardiac disorders Common Atrial fibrillation◊, ◊◊, Bradycardia Uncommon Congestive cardiac failure◊, '
+    'Arrhythmia, QT prolongation, Atrial flutter, Ventricular extrasystoles'
+)
+
+
+def test_a_caption_less_page_continues_the_table_opened_last():
+    # Revlimid: Table 1 ends on p29 with its footnotes, and p29 opens Table 2; p30 continues Table 2. The footnote
+    # member's quote is not found on the page, so it no longer counts as Table 1's last row at the page's end.
+    rows = [
+        _placed(29, 'Muscle spasms', 'Muscle spasms', 'Table 1'),
+        _placed(29, 'Bronchopneumonia', '"Pneumonia" combined AE term includes ... Bronchopneumonia', 'Table 1'),
+        _placed(29, 'Pneumonia', 'Pneumonia◊, ◊◊', 'Table 2'),
+        _placed(30, 'Arrhythmia', 'Arrhythmia, QT prolongation', None),
+        _placed(30, 'Atrial flutter', 'Atrial flutter', None),
+    ]
+    units = _revlimid_units({29: REVLIMID_P29_TWO_TABLES, 30: REVLIMID_P30_CARDIAC})
+    carried = carry_table_numbers(pl.DataFrame(rows), units)
+    assert carried['tableNumber'].to_list() == ['Table 1', 'Table 1', 'Table 2', 'Table 2', 'Table 2']
+
+
 def test_a_second_unnumbered_table_on_the_continuation_page_takes_no_number():
     # Revlimid p30 continues Table 2; a table printed below it with no number of its own (Tadalafil Lilly's post-
     # marketing table wording) is another table
@@ -935,3 +965,29 @@ def test_unnamed_includes_footnote_goes_to_its_marked_row():
 )
 def test_includes_clauses(text, clauses):
     assert includes_clauses(text) == clauses
+
+
+CAPECITABINE_P16 = (
+    'Body system Very Common Uncommon Rare/Very rare common General Fatigue, Asthenia Pyrexia, Oedema Oedema, Chills, '
+    'disorders and peripheral, Influenza-like administration Malaise, Chest pain illness, Rigors '
+    'Capecitabine in combination therapy Table 5 lists ADRs associated with the use of capecitabine in combination '
+    'with different chemotherapy regimens in multiple indications. ADRs are added to the appropriate frequency '
+    'grouping according to the highest incidence seen in any of the major clinical trials and are only added when '
+    'they were seen in addition to those seen with capecitabine monotherapy or seen at a higher frequency grouping '
+    'compared to capecitabine monotherapy (see table 4). Table 5 Summary of related ADRs reported in patients treated '
+    'with capecitabine in combination treatment Infections and infestations Herpes zoster, Urinary tract infection'
+)
+CAPECITABINE_P17 = 'Hypocalcaemia, Hyperglycaemia Psychiatric - Sleep disorder, Anxiety disorders Nervous system'
+
+
+def test_a_table_referred_to_after_the_next_one_opens_does_not_reopen():
+    # Capecitabine Medac p16: Table 4 ends at the top, Table 5 opens, then "(see table 4)"; p17 continues Table 5
+    rows = [
+        _placed(15, 'Haemoptysis', 'Haemoptysis', 'Table 4'),
+        _placed(16, 'Fatigue', 'Fatigue, Asthenia', 'Table 4'),
+        _placed(16, 'Herpes zoster', 'Herpes zoster', 'Table 5'),
+        _placed(17, 'Hypocalcaemia', 'Hypocalcaemia', None),
+    ]
+    units = _revlimid_units({15: 'Haemoptysis', 16: CAPECITABINE_P16, 17: CAPECITABINE_P17})
+    carried = carry_table_numbers(pl.DataFrame(rows), units)
+    assert carried['tableNumber'].to_list() == ['Table 4', 'Table 4', 'Table 5', 'Table 5']

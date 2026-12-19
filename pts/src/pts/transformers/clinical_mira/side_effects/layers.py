@@ -17,10 +17,12 @@ from pts.transformers.clinical_mira.side_effects.labels import (
 )
 from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
 from pts.transformers.clinical_mira.side_effects.structure import (
+    caption_orders,
     column_bands,
     footnotes_frame,
     join_cut_cells,
     marker_key_expr,
+    nearest_caption,
 )
 from pts.transformers.clinical_mira.side_effects.terms import display_term, severity_scope
 from pts.transformers.clinical_mira.side_effects.units import Unit
@@ -263,8 +265,10 @@ def contexts_frame(
     ``evidenceQuote`` is a model quote when any run has one.
 
     ``tableNumber``, ``tableCaption``, ``columnHeader``, ``termAsWritten`` and ``rowMarks`` (the sorted marker keys) are
-    the most frequent value over the merged runs, ties taking the sorted first. They are null, and ``rowMarks`` empty,
-    for a prompt before v8. ``cutCellJoined`` is true when any run's context is a cell joined across a page break.
+    the most frequent value over the merged runs, ties taking the sorted first; runs giving different table numbers
+    take the one whose caption is nearest before the context (see :py:func:`.structure.nearest_caption`), when any
+    is. They are null, and ``rowMarks`` empty, for a prompt before v8. ``cutCellJoined`` is true when any run's
+    context is a cell joined across a page break.
     """
     return _contexts_from(_grounded(extractions, units, manifest), runs)
 
@@ -330,6 +334,7 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             'cutCellJoined',
         }
     ]
+    orders = caption_orders(grounded)
     return (
         grounded
         .group_by(key, maintain_order=True)
@@ -352,8 +357,20 @@ def _contexts_from(grounded_all: pl.DataFrame, runs: int) -> pl.DataFrame:
             (pl.col('run').n_unique() / runs).alias('agreement'),
             *(pl.col(c).drop_nulls().mode().sort().first() for c in _STRUCTURE_COLUMNS),
             pl.col('cutCellJoined').any(),
+            pl.col('tableNumber').drop_nulls().unique().sort().alias('votes'),
+            pl.col('page_text').first(),
         )
         .unnest('role')
+        .with_columns(
+            tableNumber=pl
+            .when(pl.col('votes').list.len() > 1)
+            .then(
+                pl.struct('emaProductNumber', 'smpcId', 'page', 'evidenceQuote', 'page_text', 'votes').map_elements(
+                    lambda row: nearest_caption(row, orders), return_dtype=pl.String, skip_nulls=False
+                )
+            )
+            .fill_null(pl.col('tableNumber'))
+        )
         .select(_CONTEXT_COLUMNS)
         .sort(_CONTEXT_COLUMNS, nulls_last=True)
     )
@@ -374,9 +391,9 @@ def _role_rank() -> pl.Expr:
     )
 
 
-def _word_rank() -> pl.Expr:
+def _word_rank(column: str = 'frequencyWord') -> pl.Expr:
     """Rank of the band a frequency word states; the unknown spellings are ``not known``."""
-    word = pl.col('frequencyWord').str.strip_chars().str.to_lowercase()
+    word = pl.col(column).str.strip_chars().str.to_lowercase()
     return (
         pl
         .when(word.is_in(['unknown', 'not known']) | word.str.contains('cannot be estimated'))
@@ -450,14 +467,23 @@ def _weighted_rank(frame: pl.DataFrame, keys: list[str], name: str) -> pl.DataFr
 def _regimen_key() -> pl.Expr:
     """The structured regimen of a context, so wordings of one regimen share an entry.
 
-    The drug alone is one regimen; a combination is its partners and the doses its wording states; any other regimen
-    is its ``treatmentKey``.
+    The drug alone is one regimen; a combination is its partners and the doses its wording states; a comparator is its
+    ``treatmentKey``; any other regimen is its type and partners, whatever its wording (Ibrance Table 4's cells read
+    with the caption, or with the 4.8 opening the row copies, are one ``pooled`` entry).
     """
     doses = pl.col('treatmentKey').str.extract_all(r'\S*\d\S*').list.join(' ')
-    structured = pl.concat_str(
-        'regimenType', pl.col('regimenPartners').list.join('+'), doses, separator='|', ignore_nulls=True
+    regimen = pl.col('regimenType')
+    partners = pl.col('regimenPartners').list.join('+')
+    structured = pl.concat_str(regimen, partners, doses, separator='|', ignore_nulls=True)
+    typed = pl.concat_str(regimen, partners, separator='|', ignore_nulls=True)
+    return (
+        pl
+        .when(regimen.is_in(['alone', 'combination']))
+        .then(structured)
+        .when((regimen == 'comparator') | regimen.is_null())
+        .then('treatmentKey')
+        .otherwise(typed)
     )
-    return pl.when(pl.col('regimenType').is_in(['alone', 'combination'])).then(structured).otherwise('treatmentKey')
 
 
 def _dose_key() -> pl.Expr:
@@ -471,6 +497,8 @@ def _dose_key() -> pl.Expr:
 def _with_entry_columns(kept: pl.DataFrame) -> pl.DataFrame:
     """``kept`` with ``treatmentDescription`` the ``scopedTreatment``, and the columns an entry takes.
 
+    A caption's regimen is "with" and its partners, null without: a caption's text is never a treatment.
+
     A column the contexts lack (a frame not labelled by :py:func:`.labels.label_contexts`) is empty.
     """
     empty = {
@@ -483,7 +511,12 @@ def _with_entry_columns(kept: pl.DataFrame) -> pl.DataFrame:
     }
     framed = kept.with_columns(**{c: e for c, e in empty.items() if c not in kept.columns})
     if 'scopedTreatment' in kept.columns:
-        framed = framed.with_columns(treatmentDescription='scopedTreatment')
+        # a caption is the table's title, not a treatment: its regimen is named by its partners
+        partners = pl.col('regimenPartners').fill_null([])
+        named = pl.when(partners.list.len() > 0).then(pl.lit('with ') + partners.list.join(' and '))
+        framed = framed.with_columns(
+            treatmentDescription=pl.when(pl.col('treatmentFrom') == 'caption').then(named).otherwise('scopedTreatment')
+        )
     return framed
 
 
@@ -660,7 +693,8 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     and row key (``variantKey`` when present, else ``eventKey``, both set by :py:func:`label_contexts`; it becomes
     ``eventKey``, the context's own key ``termKey``) the vote of :py:func:`page_vote` sets the page's attribution;
     ``won`` marks the contexts of the winning family. Only those count for the row and its headline; the others still
-    give rate entries and another regimen's band. ``termCanonical`` is filled over every context, as for the event
+    give rate entries and another regimen's band. A context stating nothing beside a combination (see
+    :py:func:`_muted`) takes no part in the vote. ``termCanonical`` is filled over every context, as for the event
     key, before any leaves.
 
     The row is ``product`` when any page is; otherwise the attribution of the most pages, ties in the order
@@ -674,7 +708,8 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
         .with_columns(eventKey=row_key)
         .filter(pl.col('attribution').is_not_null() & ~pl.col('isShadowed'))
     )
-    votes = page_vote(keyed, page)
+    keyed = keyed.with_columns((_muted() if 'treatmentFrom' in keyed.columns else pl.lit(value=False)).alias('_muted'))
+    votes = page_vote(keyed.filter(~pl.col('_muted')), page)
     rows = (
         votes
         .group_by('emaProductNumber', 'eventKey', 'pageAttribution')
@@ -690,10 +725,30 @@ def _voted_pages(contexts: pl.DataFrame) -> pl.DataFrame:
     return (
         keyed
         .join(votes, on=page, how='left')
-        .with_columns(won=family() == pl.col('keptFamily'))
+        .with_columns(won=(family() == pl.col('keptFamily')).fill_null(value=False) & ~pl.col('_muted'))
         .join(rows, on=['emaProductNumber', 'eventKey'], how='left')
-        .drop('keptFamily')
+        .drop('keptFamily', '_muted')
     )
+
+
+def _muted() -> pl.Expr:
+    """True for a ``product`` context stating nothing of its regimen that stays out of the vote; it still gives entries.
+
+    It is ``unstated`` and no level gave it its treatment (``treatmentFrom`` null). It is muted when its product,
+    SmPC, page, table key and row key also hold a ``combination`` context typed by the caption (a cell read without its
+    table's caption: Revlimid Table 2 on p30), or when every context of the row stating a rate is ``combination``, at
+    least one (Revlimid's p40 list of haemorrhagic disorders, whose banded rows are all from Table 2).
+    """
+    stated_nothing = (
+        (pl.col('attribution') == 'product') & (pl.col('regimenType') == 'unstated') & pl.col('treatmentFrom').is_null()
+    )
+    combination = pl.col('attribution') == 'combination'
+    cell = ['emaProductNumber', 'smpcId', 'page', context_table_key().fill_null(''), 'eventKey']
+    captioned = (combination & (pl.col('treatmentFrom') == 'caption')).any().over(cell)
+    banded = states_rate() & pl.col('attribution').is_in(['product', 'combination'])
+    row = ['emaProductNumber', 'eventKey']
+    all_combination = banded.any().over(row) & (banded & ~combination).not_().all().over(row)
+    return (stated_nothing & (captioned | all_combination)).fill_null(value=False)
 
 
 def _all_combination_table() -> pl.Expr:
@@ -740,9 +795,11 @@ def _headline_flags() -> list[pl.Expr]:
     The fallback contexts are the ``combination`` ones, all grades, not a subset, whether or not they win their page,
     of a ``combination`` row, or of a ``product`` row whose primary contexts name the event and none of whose own
     contexts states a band (Thalidomide syncope). On a drug-alone label, a ``product`` row with no eligible ``alone``
-    or ``unstated`` own context but an eligible ``pooled`` one takes the ``combination`` contexts, then its own
-    ``pooled`` ones (Talzenna's "patients receiving talazoparib in these clinical studies"). A ``product`` row whose
-    own rates are all severity-restricted has no headline.
+    or ``unstated`` own context but an eligible ``pooled`` one takes its own ``pooled`` ones (Talzenna's "patients
+    receiving talazoparib in these clinical studies"). On a drug-alone label, a ``product`` row with a context of the
+    product or the drug alone never takes a ``combination`` band: no headline rather than another regimen's (Sprycel
+    decreased appetite, Opdivo's rows banded only in its combination tables), as on Capecitabine. A ``product`` row
+    whose own rates are all severity-restricted has no headline.
     """
     ambiguous = pl.col('regimenAmbiguous').fill_null(value=False)
     eligible = (pl.col('severityScope') == 'all') & ~pl.col('isSubset') & ~pl.col('isComparator') & ~ambiguous
@@ -770,11 +827,15 @@ def _headline_flags() -> list[pl.Expr]:
         & ~(own_eligible & regimen.is_in(['alone', 'unstated']).fill_null(value=False)).any().over(event)
         & own_pooled.any().over(event)
     )
+    # a drug-alone label's product row never takes a combination band
+    own_row = alone.fill_null(value=False) & ((pl.col('attribution') == 'product') | (regimen == 'alone')).fill_null(
+        value=False
+    ).any().over(event)
     return [
         primary.alias('primary'),
         (
             (
-                ((pl.col('rowAttribution') == 'combination') | bandless | pooled_only)
+                ((pl.col('rowAttribution') == 'combination') | ((bandless | pooled_only) & ~own_row))
                 & (pl.col('attribution') == 'combination')
                 & eligible
             )
@@ -1020,11 +1081,17 @@ def summary_frame(
     )
     if 'regimenAmbiguous' not in contexts.columns:
         contexts = contexts.with_columns(regimenAmbiguous=pl.lit(value=False))
+    if 'parentBand' not in contexts.columns:
+        contexts = contexts.with_columns(parentBand=pl.lit(None, dtype=pl.String))
+    # a member's parent band counts only for a row stating no band of the product's own
+    own_band = (
+        ((pl.col('attribution') == 'product') & _word_rank().is_not_null()).any().over('emaProductNumber', 'eventKey')
+    )
     kept = (
         _voted_pages(contexts)
         .join(reads, on='emaProductNumber', how='left')
         .with_columns(
-            rank=_word_rank(),
+            rank=pl.coalesce(_word_rank(), pl.when(~own_band).then(_word_rank('parentBand'))),
             belowPercent=pl
             .when(pl.col('frequencyPrefix').is_in(_BELOW_PREFIXES))
             .then(pl.col('frequencyPercent') * _BELOW)

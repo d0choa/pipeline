@@ -296,7 +296,8 @@ def test_myocet_rows_take_the_indication_regimen():
     labelled, summary, _ = labelled_summary(
         contexts, products, _merged(MYOCET, ['cyclophosphamide'], 'with cyclophosphamide'), type_texts
     )
-    assert set(labelled['treatmentFrom']) == {'main_regimen'}
+    # the heading names only the product: it takes the main regimen at its own level (R4)
+    assert set(labelled['treatmentFrom']) == {'heading'}
     assert set(labelled['regimenType']) == {'combination'}
     assert labelled['isMainRegimen'].all()
     assert set(summary['attribution']) == {'product'}

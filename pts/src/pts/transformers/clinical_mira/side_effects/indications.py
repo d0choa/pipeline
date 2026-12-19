@@ -155,15 +155,20 @@ def unbacked_drug_alone(merged: pl.DataFrame, labelled: pl.DataFrame) -> pl.Data
 
     A product whose main-regimen read finds drug-alone data, whose 4.1 read is ``combination_only`` and names
     partners, and none of whose ``labelled`` contexts states the drug alone (``regimenType`` ``alone`` from a 4.8
-    level, not a label default) takes the 4.1 read as :py:func:`merge_indications` does without drug-alone data:
-    Myocet liposomal "in combination with cyclophosphamide", whose 4.8 only names the product. A 4.1 read without
-    partners never does (D54, Thiotepa Riemser "with other chemotherapy medicinal products").
+    level, not a label default, nor a text naming only the product: it takes the main regimen the read gives,
+    ``productOnly``, so it never raises the read itself) takes the 4.1 read as :py:func:`merge_indications` does
+    without drug-alone data: Myocet liposomal "in combination with cyclophosphamide", whose 4.8 only names the
+    product. A 4.1 read without partners never does (D54, Thiotepa Riemser "with other chemotherapy medicinal
+    products").
     """
     if 'indicationCombinationOnly' not in merged.columns:
         return merged
+    named = pl.col('productOnly').fill_null(value=False) if 'productOnly' in labelled.columns else pl.lit(value=False)
     backed = (
         labelled
-        .filter((pl.col('regimenType') == 'alone') & ~pl.col('treatmentFrom').is_in(['main_regimen', 'indication']))
+        .filter(
+            (pl.col('regimenType') == 'alone') & ~pl.col('treatmentFrom').is_in(['main_regimen', 'indication']) & ~named
+        )
         .select('emaProductNumber')
         .unique()
         .with_columns(backed=pl.lit(value=True))

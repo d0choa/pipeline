@@ -1,3 +1,5 @@
+import re
+
 import polars as pl
 import pytest
 
@@ -1375,11 +1377,12 @@ def test_acronym_partners_are_the_main_regimen():
         ('nirmatrelvir;ritonavir', 'Paxlovid', 'Table 4: Adverse reactions with Paxlovid'),
     ],
 )
-def test_brand_caption_states_no_regimen(inn, name, caption):
-    # the addendum's I2 replaces P3's 'alone': the caption names the product, not a regimen; the row stays product
+def test_brand_caption_takes_the_main_regimen(inn, name, caption):
+    # I2 as R4 refines it: the caption names the product, not a regimen of its own; nothing else states one, so it
+    # takes the label's main regimen at its own level, the drug alone on a drug-alone label
     contexts = [ctx('14', 'Encephalopathy', frequencyWord='very common', tableLocation='Table 3', captionText=caption)]
     r = labelled(contexts, inn=inn, read=ALONE_READ, name=name).row(0, named=True)
-    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('alone', 'caption', 'product')
     unnamed = labelled(contexts, inn=inn, read=ALONE_READ).row(0, named=True)
     assert (unnamed['regimenType'], unnamed['attribution']) == ('combination', 'combination')
 
@@ -1392,13 +1395,15 @@ MYOCET_HEADING = (
 
 
 @pytest.mark.parametrize('heading', ['Myocet liposomal', MYOCET_HEADING, 'doxorubicin'])
-def test_scope_naming_only_the_product_states_no_regimen(heading):
-    # Myocet: the heading, typed alone by the typing pass, names the product and no regimen
+def test_scope_naming_only_the_product_takes_the_main_regimen(heading):
+    # Myocet: the heading, typed alone by the typing pass, names the product and no regimen; it takes the read's main
+    # regimen at the heading (R4), never raising a drug-alone read itself (see test_indications)
     contexts = [ctx('6', 'Neutropenia', frequencyWord='very common', headingText=heading)]
     r = labelled(contexts, inn='doxorubicin', read=ALONE_READ, name=MYOCET, types={heading: ('alone', [])}).row(
         0, named=True
     )
-    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('alone', 'heading', 'product')
+    assert r['productOnly']
 
 
 def test_row_copying_a_product_only_heading_states_no_regimen():
@@ -1414,7 +1419,7 @@ def test_row_copying_a_product_only_heading_states_no_regimen():
     ]
     types = {'Myocet liposomal': ('alone', [])}
     r = labelled(contexts, inn='doxorubicin', read=ALONE_READ, name=MYOCET, types=types).row(0, named=True)
-    assert (r['regimenType'], r['treatmentFrom']) == ('unstated', None)
+    assert (r['regimenType'], r['treatmentFrom'], r['productOnly']) == ('alone', 'heading', True)
 
 
 @pytest.mark.parametrize(
@@ -1438,7 +1443,9 @@ def test_the_combination_on_a_fixed_combination_states_no_regimen():
     contexts = [ctx('8', 'Dysphonia', frequencyWord='common', tableLocation='Table 2', headingText='the combination')]
     types = {'the combination': ('combination', [])}
     r = labelled(contexts, inn=TRIXEO, read=TRIXEO_READ, types=types, name='Trixeo Aerosphere').row(0, named=True)
-    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('unstated', None, 'product')
+    # it takes the main regimen at the heading (R4): the fixed combination's own substances
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('combination', 'heading', 'product')
+    assert r['isMainRegimen']
     single = labelled(contexts, inn='budesonide', read=ALONE_READ, types=types).row(0, named=True)
     assert single['regimenType'] == 'combination'
 
@@ -1995,3 +2002,227 @@ def test_a_comparator_typing_naming_the_product_still_votes():
     )
     assert labels.select('isComparator', 'attribution').rows() == [(True, 'product')]
     assert summary(contexts, inn='x', read=ALONE_READ, types=types, name='Twinrix').height == 1
+
+
+# R4 (Task 12h): S4 and S6
+KYINSU_CAPTION = 'Adverse reactions associated with insulin icodec/semaglutide'
+KYINSU_FN9 = (
+    'Frequency was very common in patients previously treated with OADs and common in patients previously treated '
+    'with basal insulin'
+)
+KYINSU_FN2 = 'Grouped term covering adverse events related to hypoglycaemia'
+ONBREZ_FN1 = (
+    'Reports of hypersensitivity have been received from post-approval marketing experience in association with the '
+    'use of Onbrez Breezhaler. These were reported voluntarily from a population of uncertain size'
+)
+
+
+def test_a_caption_naming_every_substance_takes_the_main_regimen():
+    # Kyinsu: the caption names the product by its substances; on a drug-alone label it is the product alone
+    contexts = [
+        ctx('7', 'Hypoglycaemia', frequencyWord='very common', tableLocation='Table 2', captionText=KYINSU_CAPTION)
+    ]
+    types = {KYINSU_CAPTION: ('combination', ['semaglutide'])}
+    r = labelled(contexts, inn=KYINSU, read=ALONE_READ, types=types, name='Kyinsu').row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('alone', 'caption', 'product')
+    assert r['productOnly']
+
+
+def test_a_row_naming_only_the_product_takes_the_drug_alone():
+    # Kalydeco: "who received ivacaftor" on a drug-alone label
+    text = 'patients aged 6 years and older who received ivacaftor'
+    contexts = [ctx('8', 'Headache', frequencyWord='very common', treatmentDescription=text)]
+    r = labelled(contexts, inn='ivacaftor', read=ALONE_READ).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['attribution']) == ('alone', 'row', 'product')
+
+
+def test_a_caption_naming_only_the_product_outranks_the_section():
+    # Revlimid Table 1 "lenalidomide maintenance therapy" under a 4.8 opening on every regimen: the caption is nearer
+    caption = (
+        'Table 1. ADRs reported in clinical trials in patients with multiple myeloma treated with lenalidomide '
+        'maintenance therapy'
+    )
+    section = 'lenalidomide in combination with dexamethasone, bortezomib, melphalan and prednisone or alone'
+    contexts = [
+        ctx(
+            '28',
+            'Bronchitis',
+            frequencyWord='very common',
+            tableLocation='Table 1',
+            captionText=caption,
+            sectionText=section,
+        )
+    ]
+    types = {section: ('pooled', []), caption: ('alone', [])}
+    r = labelled(contexts, inn='lenalidomide', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom'], r['productOnly']) == ('alone', 'caption', True)
+    unread = labelled(contexts, inn='lenalidomide', types=types).row(0, named=True)
+    assert (unread['regimenType'], unread['treatmentFrom']) == ('pooled', 'section')
+
+
+def test_main_regimen_without_drug_alone_data_is_the_combination():
+    # Myocet: the heading names only the product; the read's main regimen is with cyclophosphamide
+    read = regimens(alone=False, studied_with='with cyclophosphamide', partners=['cyclophosphamide'])
+    contexts = [ctx('6', 'Neutropenia', frequencyWord='very common', headingText='Myocet liposomal')]
+    types = {'Myocet liposomal': ('alone', [])}
+    r = labelled(contexts, inn='doxorubicin', read=read, name=MYOCET, types=types).row(0, named=True)
+    assert (r['regimenType'], r['regimenPartners'], r['treatmentFrom']) == (
+        'combination',
+        ['cyclophosphamide'],
+        'heading',
+    )
+    assert r['isMainRegimen']
+
+
+@pytest.mark.parametrize(
+    ('footnote', 'kind'),
+    [(KYINSU_FN9, ('alone', [])), (KYINSU_FN2, ('pooled', [])), (ONBREZ_FN1, ('alone', []))],
+)
+def test_a_footnote_stating_no_regimen_leaves_the_treatment_to_the_caption(footnote, kind):
+    caption = 'Adverse reactions in phase 3a clinical studies with insulin icodec/semaglutide in combination with OADs'
+    contexts = [
+        ctx(
+            '7',
+            'Hypoglycaemia',
+            frequencyWord='very common',
+            tableLocation='Table 2',
+            captionText=caption,
+            footnoteText=footnote,
+        )
+    ]
+    types = {footnote: kind, caption: ('combination', ['oral antidiabetics'])}
+    r = labelled(contexts, inn=KYINSU, read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom']) == ('combination', 'caption')
+
+
+def test_a_footnote_with_a_regimen_word_still_wins():
+    footnote = 'Reported in clinical studies with ivacaftor monotherapy'
+    contexts = [
+        ctx(
+            '9',
+            'Rash',
+            frequencyWord='common',
+            tableLocation='Table 3',
+            captionText=KALYDECO_DAGGER,
+            footnoteText=footnote,
+        )
+    ]
+    types = {footnote: ('alone', []), KALYDECO_DAGGER: ('combination', ['elexacaftor', 'tezacaftor'])}
+    r = labelled(contexts, inn='ivacaftor', read=ALONE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom']) == ('alone', 'footnote')
+
+
+def test_a_pool_naming_partners_is_a_combination():
+    # Revlimid: MM-009 and MM-010 were both lenalidomide with dexamethasone
+    text = 'lenalidomide and dexamethasone (pooled MM-009 and MM-010)'
+    contexts = [ctx('31', 'Neutropenia', frequencyWord='very common', tableLocation='Table 3', captionText=text)]
+    r = labelled(contexts, inn='lenalidomide', read=ALONE_READ, types={text: ('pooled', [])}).row(0, named=True)
+    assert (r['regimenType'], r['regimenPartners'], r['attribution']) == (
+        'combination',
+        ['dexamethasone'],
+        'combination',
+    )
+    alone_or_with = 'semaglutide alone or in combination with other glucose-lowering medicinal products (pooled)'
+    contexts = [ctx('9', 'Nausea', frequencyWord='very common', sectionText=alone_or_with)]
+    r = labelled(contexts, inn='semaglutide', read=ALONE_READ, types={alone_or_with: ('pooled', [])}).row(0, named=True)
+    assert r['regimenType'] == 'pooled'
+
+
+IBRANCE_CAPTION = 'Adverse reactions based on pooled dataset from 3 randomised studies (N=872)'
+IBRANCE_SECTION = 'palbociclib in combination with endocrine therapy'
+
+
+def test_a_caption_outranks_the_opening_a_row_copies():
+    # Ibrance Table 4: v8 copies the 4.8 opening into the row; the caption is nearer
+    contexts = [
+        ctx(
+            '9',
+            'Neutropenia',
+            frequencyWord='very common',
+            tableLocation='Table 4',
+            tableNumber='Table 4',
+            captionText=IBRANCE_CAPTION,
+            sectionText=IBRANCE_SECTION,
+            treatmentDescription=IBRANCE_SECTION,
+        )
+    ]
+    types = {IBRANCE_CAPTION: ('pooled', []), IBRANCE_SECTION: ('combination', ['endocrine therapy'])}
+    r = labelled(contexts, inn='palbociclib', read=IBRANCE_READ, types=types).row(0, named=True)
+    assert (r['regimenType'], r['treatmentFrom']) == ('pooled', 'caption')
+
+
+KIVEXA = 'abacavir;lamivudine'
+KIVEXA_HSR = (
+    'Many of the adverse reactions listed in the table below occur commonly (nausea, vomiting, diarrhoea, fever, '
+    'lethargy, rash) in patients with abacavir hypersensitivity'
+)
+KIVEXA_SJS = (
+    'Very rarely cases of erythema multiforme, Stevens-Johnson syndrome or toxic epidermal necrolysis have been '
+    'reported where abacavir hypersensitivity could not be ruled out'
+)
+
+
+@pytest.mark.parametrize(('event', 'quote'), [('Nausea', KIVEXA_HSR), ('Stevens-Johnson syndrome', KIVEXA_SJS)])
+def test_a_sentence_naming_one_substance_of_a_fixed_combination_is_that_substance(event, quote):
+    contexts = [
+        ctx(
+            '11',
+            event,
+            frequencyWord='common',
+            evidenceQuote=quote,
+            sectionText='Kivexa',
+            treatmentDescription='Kivexa',
+        ),
+        # another run's quote stops before the setting
+        ctx('11', event, frequencyWord='common', evidenceQuote=re.split(r' in patients| where', quote)[0]),
+    ]
+    r = labelled(contexts, inn=KIVEXA, read=ALONE_READ, name='Kivexa', types={'Kivexa': ('alone', [])})
+    assert r['attribution'].to_list() == ['component', 'component']
+    assert set(r['scopedTreatment']) == {'abacavir'}
+
+
+def test_a_sentence_naming_every_substance_stays_the_product():
+    quote = 'Kivexa contains abacavir and lamivudine; nausea was reported'
+    contexts = [ctx('11', 'Nausea', frequencyWord='common', evidenceQuote=quote)]
+    r = labelled(contexts, inn=KIVEXA, read=ALONE_READ, name='Kivexa').row(0, named=True)
+    assert r['attribution'] == 'product'
+
+
+def test_an_observed_twin_of_an_other_product_context_is_the_other_product():
+    # Rybelsus p10: two runs assert other_product, one observed, for "subcutaneous semaglutide"
+    quote = 'diabetic retinopathy complications occurred in more patients treated with subcutaneous semaglutide'
+    contexts = [
+        ctx(
+            '10',
+            'Diabetic retinopathy complications',
+            evidenceQuote=quote,
+            assertion=assertion,
+            treatmentDescription='subcutaneous semaglutide',
+            agreement=0.33,
+        )
+        for assertion in ('observed', 'other_product', 'other_product')
+    ] + [ctx('10', 'Nausea', frequencyWord='very common', treatmentDescription='semaglutide')]
+    r = labelled(contexts, inn='semaglutide', read=ALONE_READ, name='Rybelsus')
+    assert r['attribution'].to_list() == ['other_product', 'other_product', 'other_product', 'product']
+
+
+def test_a_minority_other_product_reading_leaves_the_observed_one():
+    # Rivastigmine Actavis: two runs of three read the transdermal patches' delirium as observed
+    contexts = [
+        ctx(
+            '8',
+            'Delirium',
+            assertion='observed',
+            treatmentDescription='rivastigmine transdermal patches',
+            agreement=0.67,
+        ),
+        ctx(
+            '8',
+            'Delirium',
+            assertion='other_product',
+            treatmentDescription='rivastigmine transdermal patches',
+            agreement=0.33,
+        ),
+    ]
+    r = labelled(contexts, inn='rivastigmine', read=ALONE_READ, name='Rivastigmine Actavis')
+    assert r['attribution'].to_list() == ['product', 'other_product']

@@ -508,6 +508,11 @@ _TABLE_START = re.compile(r'\b(?:tabulated|tables?)\b')
 """A word that starts an unnumbered table: its caption, "Tabulated list of adverse reactions"."""
 
 
+def _printed_at(text: str, key: str) -> int:
+    """Where a page's :py:func:`_searchable` text first prints the number of the table ``key``; -1 when it does not."""
+    return next((found.start() for found in _PRINTED_TABLE.finditer(text) if table_key(found.group()) == key), -1)
+
+
 def _table_starts(text: str) -> list[int]:
     """Where tables start in a page's :py:func:`_searchable` text.
 
@@ -522,16 +527,60 @@ def _table_starts(text: str) -> list[int]:
     return sorted([found.start() for found in _TABLE_START.finditer(text)] + headers)
 
 
+_PAGE_SPAN = 10_000_000
+"""Order key per page: a position on a page is below it."""
+
+
+def caption_orders(grounded: pl.DataFrame) -> dict[tuple[str, str, str], int]:
+    """Per product, SmPC and table key, where the table's caption is in page order: its first captioned page.
+
+    On that page, where the page text first prints the table's number (see :py:func:`_printed_at`), else its top.
+    ``grounded`` holds one row per run's context with ``tableNumber``, ``tableCaption`` and ``page_text``.
+    """
+    orders: dict[tuple[str, str, str], int] = {}
+    captioned = grounded.filter(pl.col('tableCaption').is_not_null() & pl.col('tableNumber').is_not_null())
+    rows = captioned.select('emaProductNumber', 'smpcId', 'page', 'tableNumber', 'page_text').unique()
+    for product, smpc, page, number, text in rows.iter_rows():
+        if (key := table_key(number)) is None:
+            continue
+        order = page * _PAGE_SPAN + max(_printed_at(_searchable(text), key), 0)
+        orders[product, smpc, key] = min(order, orders.get((product, smpc, key), order))
+    return orders
+
+
+def nearest_caption(row: dict, orders: dict[tuple[str, str, str], int]) -> str | None:
+    """Of the table numbers the runs give one context (``votes``), the one whose caption is nearest before it.
+
+    The context is at its ``evidenceQuote`` in its ``page_text`` (the page's end when not found); a caption is placed
+    by :py:func:`caption_orders`. None when no voted table has its caption before the context.
+    """
+    if row['page'] is None or len({table_key(number) for number in row['votes'] or []}) < 2:
+        return None
+    text = _searchable(row['page_text'])
+    found = text.find(quote) if (quote := _searchable(row['evidenceQuote'])) else -1
+    at = row['page'] * _PAGE_SPAN + (found if found >= 0 else len(text))
+    placed = [
+        (order, number)
+        for number in row['votes']
+        if (order := orders.get((row['emaProductNumber'], row['smpcId'], table_key(number) or ''))) is not None
+        and order <= at
+    ]
+    return max(placed)[1] if placed else None
+
+
 def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
     """``contexts`` with the table number of a continuation page's table contexts filled from the page before.
 
     A table context (``tableLocation`` set) without a ``tableNumber`` on page p takes the table continued from page
-    p - 1 of the same SmPC: the number of p - 1's last numbered table context, by where its ``evidenceQuote`` is in
-    the page text (the end of the page when it is not found), numbers carried onto p - 1 included. Only the top of
-    page p continues it: a context's quote must be found before the first table number p prints. When p prints none,
-    every table context continues it unless a table word or band header follows p's first found table context: that
-    starts a second, unnumbered table, and only a quote found before it continues. Revlimid p30-32 continue Table 2
-    with no number of their own.
+    p - 1 of the same SmPC: the table opened last on p - 1, numbers carried onto p - 1 included. A table of an earlier
+    page opens at the top of p - 1; a new one where p - 1 first prints its number, else at its first context's quote (a
+    quote not found is at the top, so a footnote list after a table's end never reopens it). Revlimid Table 1 ends on
+    p29 with its footnotes, and p29 prints Table 2: p30 continues Table 2. Capecitabine Medac p16 opens Table 5 below
+    the end of Table 4 and later refers to Table 4: p17 continues Table 5. Only the top of page p continues it: a
+    context's quote must be found before the first table number p prints. When p prints none, every table context
+    continues it unless a table word or band header follows p's first found table context: that starts a second,
+    unnumbered table, and only a quote found before it continues. Revlimid p30-32 continue Table 2 with no number of
+    their own.
     """
     if contexts.is_empty():
         return contexts
@@ -543,6 +592,7 @@ def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataF
     rows = contexts.select('smpcId', 'page', 'evidenceQuote', 'tableNumber', 'tableLocation').with_row_index('_row')
     for (smpc,), smpc_rows in rows.group_by('smpcId', maintain_order=True):
         last: dict[int, str] = {}  # page -> the number of its last numbered table context
+        seen: set[str] = set()  # the table keys of earlier pages
         for page in sorted(set(smpc_rows['page'].to_list())):
             text = texts.get((smpc, page), '')
             on_page = [
@@ -555,17 +605,21 @@ def carry_table_numbers(contexts: pl.DataFrame, units: pl.DataFrame) -> pl.DataF
             else:
                 first = min((f for row, f in on_page if f >= 0 and row['tableLocation'] is not None), default=-1)
                 top = next((start for start in _table_starts(text) if start > first), None)
-            placed = []
+            opened: dict[str, tuple[int, int, str]] = {}  # table key -> (where it opens, its first row, its number)
             for row, found in on_page:
-                position = found if found >= 0 else len(text)
                 number = numbers[row['_row']]
                 continues = top is None or 0 <= found < top
                 if number is None and row['tableLocation'] is not None and page - 1 in last and continues:
                     number = numbers[row['_row']] = last[page - 1]
-                if number is not None and table_key(number) is not None:
-                    placed.append((position, row['_row'], number))
-            if placed:
-                last[page] = max(placed)[2]
+                if number is not None and (key := table_key(number)) is not None:
+                    printed_at = -1 if key in seen else _printed_at(text, key)
+                    at = printed_at if printed_at >= 0 or key in seen else found
+                    before = opened.get(key)
+                    if before is None or (at, row['_row']) < before[:2]:
+                        opened[key] = (at, row['_row'], number)
+            if opened:
+                last[page] = max(opened.values())[2]
+                seen |= set(opened)
     return contexts.with_columns(pl.Series('tableNumber', numbers, dtype=pl.String))
 
 

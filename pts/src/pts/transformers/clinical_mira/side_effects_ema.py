@@ -629,6 +629,7 @@ def labelled_summary(
         )
         typed = pl.concat([typed, type_texts(texts)], how='diagonal_relaxed')
         labelled = label_contexts(contexts, products, regimens, typed, defaults)
+    labelled = labelled.drop('productOnly')
     return labelled, summary_frame(labelled, regimens, confidence_model), typed
 
 

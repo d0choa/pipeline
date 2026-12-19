@@ -220,3 +220,27 @@ def test_study_of():
     assert study_of('in study 445-102') == '445-102'
     assert study_of('15 (20.0%) subjects had at least 1 rash event, 4 (9.8%) females and 11 (32.4%) males.') is None
     assert study_of(None) is None
+
+
+@pytest.mark.parametrize(
+    ('a', 'b'),
+    [
+        ('Leucopenia', 'Leukopenia'),
+        ('Leucopoenia', 'Leukopenia'),
+        ('MDS', 'MDSs'),
+        ('Myelodysplastic syndromes', 'MDS'),
+        ('Tumour flare', 'Tumour flare reaction'),
+        ('Rash (including rash maculopapular)', 'Rash'),
+        ('Upper respiratory tract infection (including pharyngitis, rhinitis', 'Upper respiratory tract infection'),
+    ],
+)
+def test_event_key_merges_r4_spelling_variants(a, b):
+    # Revlimid writes leucopenia, leukopenia and MDSs; Keytruda and Opdivo bracket a composite's members
+    assert event_key(a) == event_key(b)
+
+
+@pytest.mark.parametrize(
+    ('a', 'b'), [('Herpes', 'Herpe'), ('Leukocytosis', 'Leukopenia'), ('Rash', 'Rash maculopapular')]
+)
+def test_event_key_keeps_r4_distinct_terms(a, b):
+    assert event_key(a) != event_key(b)

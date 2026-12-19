@@ -328,6 +328,22 @@ def _partners(treatment: str, substances: list[str]) -> list[str] | None:
     return partners or None
 
 
+def pooled_partners(text: str, substances: list[str]) -> list[str]:
+    """The partners a pool of studies names beside the product: every name a plain drug name, one the product's own.
+
+    Revlimid "lenalidomide and dexamethasone (pooled MM-009 and MM-010)" is a pool of lenalidomide with
+    dexamethasone; a parenthesis (the studies pooled) and the pool words are left out. Empty when the text names no
+    other drug, or names anything but drugs ("pooled dataset from 3 randomised studies").
+    """
+    own = {canonical_partner(s) for s in substances} - {''}
+    rest = POOLED.sub(' ', re.sub(r'\([^)]*\)', ' ', text.lower()))
+    names = [canonical_partner(piece) for piece in SPLIT.split(PATIENTS.sub('', rest.strip())) if piece.strip()]
+    plain = all(NAME.match(n) and not CLASS_WORDS.search(n) and not NON_DRUG & set(n.split()) for n in names)
+    if not names or not plain or not set(names) & own:
+        return []
+    return sorted({n for n in names if n not in own})
+
+
 def _treated_with_partners(text: str, own: set[str]) -> list[str] | None:
     """The partners of a "<drug>/<drug>-treated patients" text naming the product and other drugs, else None.
 
