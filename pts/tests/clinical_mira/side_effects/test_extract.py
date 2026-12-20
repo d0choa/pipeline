@@ -25,6 +25,7 @@ from pts.transformers.clinical_mira.side_effects.schemas import (
     load_prompt,
 )
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
+from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 
 
 class FakeBatches:
@@ -377,6 +378,13 @@ def test_v7_revision_unchanged() -> None:
     revision = side_effects_revision('claude-haiku-5-5', load_prompt('extract_v7'), 1, 'medium', 32000)
 
     assert revision == 'efc671f659fab89beef1c6b47bbdfc42a27d193a89f25ab298ad9dd2c02ea5dc'
+
+
+def test_v8_revision_unchanged() -> None:
+    # the sample's stored v8 records carry over to the full run only while this holds
+    revision = SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5')['claude-haiku-5-5']
+
+    assert revision == '3c6af1d4089cc07d786fdcf56147423aca87c0246e65dd928920795f2b7c8cd2'
 
 
 def test_v8_revision_differs_and_uses_v8_schema(tmp_path: Path) -> None:

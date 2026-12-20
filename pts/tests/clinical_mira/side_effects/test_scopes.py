@@ -853,6 +853,18 @@ RYBELSUS_NAION = (
         ('Of 14 patients in KEYNOTE-204 who proceeded to allogeneic HSCT', (), {'KEYNOTE-204'}),
         # an abbreviation of four capitals or fewer away from trial, study and phase
         ('aspartate aminotransferase (AST) increased in HR-positive, HER2-negative patients', (), set()),
+        # capitals then a number of one or two digits, spaced or hyphenated
+        (
+            'In STEP 2, retinal disorders were reported by 6.9% of patients treated with semaglutide 2.4 mg',
+            ('Wegovy', 'semaglutide'),
+            {'STEP'},
+        ),
+        ('In ZUMA-5, CRS occurred in 77% of patients.', ('Yescarta', 'axicabtagene ciloleucel'), {'ZUMA-5'}),
+        ('Of 14 patients in KEYNOTE-10', (), {'KEYNOTE-10'}),
+        ('the cardiovascular outcomes trial SUSTAIN-6', (), {'SUSTAIN-6'}),
+        # a number that is a rate or part of a molecule's name
+        ('AST > 5 x ULN 1.1% 0.5% 1.6% 0.5% 1.6%', (), set()),
+        ('Increased heart rate has been observed with GLP-1 receptor agonists.', (), set()),
     ],
 )
 def test_trial_names(text, names, expected):

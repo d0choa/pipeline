@@ -403,10 +403,13 @@ _ONE_TRIAL = re.compile(r'\b(?i:a|another|one)\s+(?:[\w-]+\s+){0,3}(?i:trial|stu
 _NOT_TRIALS = frozenset((
     *('CTCAE', 'COVID', 'NCI', 'SMPC', 'NOTE', 'TABLE', 'MEDDRA', 'HIV', 'AIDS', 'ADRS'),
     *('NSCLC', 'SCLC', 'NAION', 'COPD', 'GERD', 'DRESS', 'PRES', 'TEAE', 'SCAR'),
+    *('VEGFR', 'PDGFR', 'CTLA', 'SGLT', 'BRCA'),
 ))
 """Disease and term abbreviations, never a trial's name."""
 _WORD = re.compile(r'([A-Za-z]+)[A-Za-z0-9]*(?:-[A-Za-z0-9]+)*')
 _NUMBERED = re.compile(r'[A-Za-z]+-?\d{3,}')
+_SHORT_NUMBER = re.compile(r'[\s-]\d{1,2}(?=\s*(?:[,;:)]|\.(?!\d)|$)|\s+(?i:and|or|trials?|stud(?:y|ies))\b)')
+_HYPHEN_NUMBER = re.compile(r'(?:-\d+)+')
 _NEXT_BEFORE = re.compile(r'(?:\b(?i:trials?|stud(?:y|ies))|\b(?i:phase)\s*\d+\w?)\s+$')
 _NEXT_AFTER = re.compile(r'^(?:\s+\d+\w?)?\s*(?:\(NCT\d{8}\)|\s(?i:trials?|stud(?:y|ies)|phase)\b)')
 
@@ -419,9 +422,10 @@ def trial_names(text: str, names: Collection[str] = ()) -> set[str]:
     """The trial names in ``text``: capitalised tokens that are neither ``names`` (brand, INN) nor in a stop list.
 
     A token is a trial name when it is a trial-number form (KEYNOTE-087, MM-009, IMpower010: two capitals or more,
-    then three digits or more), a word of five capitals or more (PIONEER), or a word of capitals next to "trial",
-    "study", "phase N" or an NCT number ("trial SOUL"). Disease and term abbreviations (NSCLC, NAION) and the brand
-    in capitals (IBRANCE) are never trials.
+    then three digits or more), four capitals or more then a number of one or two digits ending a phrase ("In STEP 1,",
+    "In ZUMA-7,"; not "x ULN 1.1%" or GLP-1), a word of five capitals or more (PIONEER, and SUSTAIN-6 by its stem),
+    or a word of capitals next to "trial", "study", "phase N" or an NCT number ("trial SOUL").
+    Disease and term abbreviations (NSCLC, NAION) and the brand in capitals (IBRANCE) are never trials.
     """
     own = _own_words(names)
     found = set()
@@ -430,13 +434,15 @@ def trial_names(text: str, names: Collection[str] = ()) -> set[str]:
         stem = match.group(1)
         if stem.upper() in _NOT_TRIALS or stem.lower() in own or sum(c.isupper() for c in stem) < 2:
             continue
-        capitals = token.isalpha() and token.isupper()
+        # a hyphenated number's stem counts as a bare word (KEYNOTE-10, SUSTAIN-6)
+        capitals = stem.isupper() and (token == stem or _HYPHEN_NUMBER.fullmatch(token[len(stem) :]) is not None)
         numbered = stem[0].isupper() and _NUMBERED.fullmatch(token) is not None
+        short_number = capitals and len(stem) >= 4 and _SHORT_NUMBER.match(text, match.start() + len(stem)) is not None
         next_to_trial = capitals and (
             _NEXT_BEFORE.search(text, 0, match.start()) is not None
             or _NEXT_AFTER.match(text[match.end() :]) is not None
         )
-        if numbered or (capitals and len(token) >= 5) or next_to_trial:
+        if numbered or short_number or (capitals and len(stem) >= 5) or next_to_trial:
             found.add(token)
     return found
 

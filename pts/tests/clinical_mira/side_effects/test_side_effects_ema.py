@@ -17,8 +17,9 @@ from pts.transformers.clinical_mira import side_effects_ema as module
 from pts.transformers.clinical_mira.moa.claude import custom_id
 from pts.transformers.clinical_mira.record_store import ComputeAborted
 from pts.transformers.clinical_mira.side_effects import extract
+from pts.transformers.clinical_mira.side_effects.layers import units_frame
 from pts.transformers.clinical_mira.side_effects.scopes import LEVELS
-from pts.transformers.clinical_mira.side_effects.units import build_units, half_units
+from pts.transformers.clinical_mira.side_effects.units import Unit, build_units, half_units
 from pts.transformers.clinical_mira.side_effects_ema import SideEffectsEmaSettings, stage_side_effects
 from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA, SIDE_EFFECTS_EMA_ATTRIBUTION
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
@@ -1086,8 +1087,8 @@ def test_downloaded_at_null_without_mtime(tmp_path: Path, monkeypatch: pytest.Mo
         assert frame['pdfSha256'].null_count() == 0
 
 
-def test_logic_version_is_15() -> None:
-    assert SIDE_EFFECTS_EMA.logic_version == 15
+def test_logic_version_is_16() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 16
 
 
 def test_regimen_and_judge_prompts_are_pinned() -> None:
@@ -1326,3 +1327,55 @@ def test_structure_counts_in_metadata(tmp_path: Path) -> None:
 def test_default_prompt_is_v8() -> None:
     assert extract.EXTRACT_PROMPT == 'extract_v8'
     assert SideEffectsEmaSettings(store_uri='gs://b/store', snapshot='s').extract_prompt == 'extract_v8'
+
+
+IBRANCE_POOL = (
+    'The overall safety profile of IBRANCE is based on pooled data from 872 patients who received palbociclib in '
+    'combination with endocrine therapy (N=527 in combination with letrozole and N=345 in combination with '
+    'fulvestrant) in randomised clinical studies in HR-positive, HER2-negative advanced or metastatic breast cancer.'
+)
+IBRANCE_FEBRILE = (
+    'Febrile neutropenia has been reported in 0.9% of patients receiving IBRANCE in combination with fulvestrant'
+)
+
+
+def test_structured_contexts_pass_the_manifest_names_to_the_scopes():
+    # Ibrance: the brand in capitals is the product, so the pool reaches the sentence only when the manifest's
+    # medicineName reaches carry_scopes
+    product = 'EMEA/H/C/003853'
+    unit = Unit(
+        f'{product}#0-6',
+        product,
+        f'{product}#0',
+        6,
+        b'',
+        f'4.8 Undesirable effects Summary of the safety profile {IBRANCE_POOL} {IBRANCE_FEBRILE}.',
+        False,
+    )
+    context = {'frequency_percent': 0.9, 'evidence_quote': IBRANCE_FEBRILE, 'source': 'clinical_trial'}
+    event = {'adverse_event': 'Febrile neutropenia', 'term_canonical': None, 'assertion': 'observed'}
+    statement = {
+        'text': IBRANCE_POOL,
+        'treatment': 'palbociclib in combination with endocrine therapy',
+        'source': None,
+        'applies_to': 'section',
+    }
+    output = json.dumps({
+        'adverse_events': [event | {'contexts': [context]}],
+        'footnotes': [],
+        'scope_statements': [statement],
+    })
+    extractions = pl.DataFrame(
+        [{'unit_key': unit.unit_key, 'run': run, 'output': output, 'error': None} for run in (1, 2, 3)],
+        schema={'unit_key': pl.String, 'run': pl.Int64, 'output': pl.String, 'error': pl.String},
+    )
+    manifest = pl.DataFrame({
+        'emaProductNumber': [product],
+        'medicineName': ['Ibrance'],
+        'inn': ['palbociclib'],
+        'documentUrl': ['https://ema.example/ibrance.pdf'],
+        'documentDate': ['2026-01-02'],
+    })
+    contexts, *_ = module.structured_contexts(extractions, units_frame([unit]), manifest, runs=3)
+
+    assert contexts['sectionText'].to_list() == ['palbociclib in combination with endocrine therapy']

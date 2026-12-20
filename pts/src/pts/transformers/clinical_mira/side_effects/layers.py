@@ -846,43 +846,19 @@ def _headline_flags() -> list[pl.Expr]:
     ]
 
 
-def _severe_band() -> pl.Expr:
-    """True for the product's own context stating a band other than ``not known`` for some grades only.
-
-    It is the product's, wins its page on a ``product`` row, and is no subset, comparator or one of several listed
-    regimens; its ``severityScope`` is not ``all``. Revlimid Table 1's "Grade 3-4 ADRs" herpes zoster, common.
-    """
-    return (
-        (pl.col('rowAttribution') == 'product')
-        & (pl.col('attribution') == 'product')
-        & pl.col('won')
-        & (pl.col('severityScope') != 'all')
-        & ~pl.col('isSubset')
-        & ~pl.col('isComparator')
-        & ~pl.col('regimenAmbiguous')
-        & pl.col('rank').is_not_null()
-        & (pl.col('rank') != _NOT_KNOWN)
-    ).fill_null(value=False)
-
-
 def _not_known_outranked() -> list[pl.Expr]:
-    """A ``not known`` headline (stated, or post-marketing) gives way to any band a source states for the product.
+    """A ``not known`` headline (stated, or post-marketing) gives way to a band derived from the product's percentage.
 
-    A band derived from the product's percentage comes first (the stated and post-marketing ranks are dropped), then
-    the most frequent band of a :py:func:`_severe_band` context, which is a floor for all grades (it becomes the stated
-    rank, quote and provenance). Revlimid's herpes zoster is "not known" in the post-marketing Table 6 and common in
-    Table 1's grade 3-4 column: common.
+    The stated and post-marketing ranks are dropped. A severity-restricted band never does (D41): Revlimid's herpes
+    zoster, "not known" in the post-marketing Table 6 and common only in Table 1's grade 3-4 column, stays not known.
     """
     not_known = (pl.col('statedRank') == _NOT_KNOWN) | (
         pl.col('statedRank').is_null() & pl.col('postmarketingRank').is_not_null()
     )
     derived = not_known & pl.col('derivedRank').is_not_null()
-    severe = not_known & ~derived & pl.col('severeRank').is_not_null()
     return [
-        pl.when(derived).then(None).when(severe).then('severeRank').otherwise('statedRank').alias('statedRank'),
-        pl.when(derived | severe).then(None).otherwise('postmarketingRank').alias('postmarketingRank'),
-        pl.when(severe).then('severeQuote').otherwise('statedQuote').alias('statedQuote'),
-        pl.when(severe).then('severeFrom').otherwise('statedFrom').alias('statedFrom'),
+        pl.when(derived).then(None).otherwise('statedRank').alias('statedRank'),
+        pl.when(derived).then(None).otherwise('postmarketingRank').alias('postmarketingRank'),
     ]
 
 
@@ -1121,7 +1097,6 @@ def summary_frame(
             inRow=pl.col('won') & (pl.col('pageAttribution') == pl.col('rowAttribution')),
         )
         .with_columns(*_headline_flags())
-        .with_columns(severe=_severe_band())
         .with_columns(
             main=pl.col('primary') & pl.col('patientPopulation').is_null(),
             derivable=pl.when('primary').then('belowPercent'),
@@ -1154,7 +1129,6 @@ def summary_frame(
     own_term = (pl.col('termKey') == pl.col('eventKey')) | (pl.col('termKey') != pl.col('eventKey')).all()
     stated_context = primary & (pl.col('rank') == stated) & (pl.col('main') | main_rank.is_null())
     derived_context = primary & (pl.col('derivable') == top_percent)
-    severe = pl.col('severe')
     in_table = pl.col('tableLocation').is_not_null()
     summary = (
         observed
@@ -1205,9 +1179,6 @@ def summary_frame(
             _provenance().filter(primary).first().alias('postmarketingFrom'),
             pl.col('evidenceQuote').filter(derived_context).first().alias('derivedQuote'),
             _provenance().filter(derived_context).first().alias('derivedFrom'),
-            pl.col('rank').filter(severe).min().alias('severeRank'),
-            pl.col('evidenceQuote').filter(severe).sort_by(pl.col('rank').filter(severe)).first().alias('severeQuote'),
-            _provenance().filter(severe).sort_by(pl.col('rank').filter(severe)).first().alias('severeFrom'),
             pl.col('evidenceQuote').first().alias('firstQuote'),
             pl.col('documentUrl').first(),
             pl.col('documentDate').first(),

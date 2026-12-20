@@ -2853,3 +2853,39 @@ def test_a_member_s_own_band_in_a_pooled_table_beats_its_parent_s_band():
     )
     row = rows.filter(pl.col('adverseEvent') == 'Dysphagia').row(0, named=True)
     assert (row['attribution'], row['frequencyCategory']) == ('product', 'uncommon')
+
+
+def test_a_grade_3_4_band_never_sets_the_headline():
+    # Revlimid: herpes zoster is common only in Table 1's grade 3-4 column; Table 6 lists it, not known, in a member
+    # of "Viral infections, including …"; a severity-restricted band never heads the row (D41)
+    viral = 'Viral infections, including herpes zoster and hepatitis B virus reactivation'
+    contexts = [
+        ctx(
+            '28',
+            'Herpes zoster',
+            frequencyWord='common',
+            severity='Grade 3-4',
+            source='clinical_trial',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription='lenalidomide maintenance therapy',
+            evidenceQuote='Herpes zoster◊',
+        ),
+        ctx(
+            '37',
+            'Herpes zoster',
+            frequencyWord='not known',
+            eventRole='manifestation',
+            parentEvent='Viral infections',
+            source='postmarketing',
+            tableLocation='Table 6',
+            tableNumber='Table 6',
+            treatmentDescription='patients treated with lenalidomide',
+            evidenceQuote=viral,
+        ),
+    ]
+    rows = summary(contexts, inn='lenalidomide', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Herpes zoster').row(0, named=True)
+    assert row['attribution'] == 'product'
+    assert row['frequencyCategory'] != 'common'
+    assert row['frequencyCategory'] == 'not known'
