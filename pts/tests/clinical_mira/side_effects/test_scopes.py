@@ -10,7 +10,9 @@ from pts.transformers.clinical_mira.side_effects.scopes import (
     carry_scopes,
     is_subheading,
     label_defaults,
+    names_another_trial,
     scopes_frame,
+    trial_names,
 )
 from pts.transformers.clinical_mira.side_effects.units import Unit
 
@@ -788,3 +790,99 @@ def test_a_trial_pool_does_not_reach_another_trial():
         'Diabetic retinopathy complications': None,
     }
     assert carried['Vomiting']['headingText'] == 'semaglutide 25 mg and 50 mg'
+
+
+TECENTRIQ_POOL = (
+    'The safety of atezolizumab as monotherapy is based on pooled data in 5 039 patients across multiple tumour types.'
+)
+IBRANCE = 'EMEA/H/C/003853'
+IBRANCE_POOL = (
+    'The overall safety profile of IBRANCE is based on pooled data from 872 patients who received palbociclib in '
+    'combination with endocrine therapy (N=527 in combination with letrozole and N=345 in combination with '
+    'fulvestrant) in randomised clinical studies in HR-positive, HER2-negative advanced or metastatic breast cancer.'
+)
+IBRANCE_FEBRILE = (
+    'Febrile neutropenia has been reported in 0.9% of patients receiving IBRANCE in combination with fulvestrant'
+)
+RYBELSUS_NAION = (
+    'exposure to semaglutide in adults with type 2 diabetes is associated with an approximately two-fold increase in '
+    'the relative risk of developing NAION, corresponding to approximately one additional case per 10 000 '
+    'person-years of treatment'
+)
+
+
+@pytest.mark.parametrize(
+    ('text', 'names', 'expected'),
+    [
+        # disease and term abbreviations are never trials
+        (
+            (
+                'Hypothyroidism occurred in 17.4% (86/495) of patients who received atezolizumab monotherapy in the '
+                'adjuvant NSCLC setting.'
+            ),
+            (),
+            set(),
+        ),
+        ('Use of atezolizumab in the adjuvant NSCLC setting', (), set()),
+        (RYBELSUS_NAION, (), set()),
+        ('Non-arteritic anterior ischaemic optic neuropathy (NAION)', (), set()),
+        # the brand in capitals is the product, not another trial
+        (IBRANCE_FEBRILE, ('Ibrance', 'palbociclib'), set()),
+        (IBRANCE_FEBRILE, (), {'IBRANCE'}),
+        # letters with digits
+        (
+            'Of 32 patients in KEYNOTE-087 who proceeded to allogeneic HSCT after treatment with pembrolizumab',
+            (),
+            {'KEYNOTE-087'},
+        ),
+        ('in pooled multiple myeloma clinical trials (MM-009 and MM-010)', (), {'MM-009', 'MM-010'}),
+        (
+            (
+                'The safety profile of atezolizumab in the adjuvant setting in the non-small cell lung cancer (NSCLC) '
+                'patient population (IMpower010) was generally consistent with the overall pooled monotherapy safety '
+                'profile in the advanced setting.'
+            ),
+            (),
+            {'IMpower010'},
+        ),
+        # five or more capitals, or next to trial, study or phase
+        ('In PIONEER PLUS when treated with semaglutide 25 mg and 50 mg', ('Rybelsus', 'semaglutide'), {'PIONEER'}),
+        ('In the cardiovascular outcomes trial PIONEER 6', (), {'PIONEER'}),
+        ('In phase 3b cardiovascular outcomes trial SOUL', (), {'SOUL'}),
+        ('the cardiovascular outcomes SOUL study', (), {'SOUL'}),
+        ('Of 14 patients in KEYNOTE-204 who proceeded to allogeneic HSCT', (), {'KEYNOTE-204'}),
+        # an abbreviation of four capitals or fewer away from trial, study and phase
+        ('aspartate aminotransferase (AST) increased in HR-positive, HER2-negative patients', (), set()),
+    ],
+)
+def test_trial_names(text, names, expected):
+    assert trial_names(text, names) == expected
+
+
+def test_a_trial_pool_reaches_sentences_naming_a_disease_term_or_the_brand():
+    assert not names_another_trial(
+        TECENTRIQ_POOL,
+        'Use of atezolizumab in the adjuvant NSCLC setting',
+        'Hyperthyroidism occurred in 6.5% (32/495) of patients who received atezolizumab monotherapy in the '
+        'adjuvant NSCLC setting.',
+    )
+    assert not names_another_trial(RYBELSUS_POOL, None, RYBELSUS_NAION, ('Rybelsus', 'semaglutide'))
+    assert not names_another_trial(IBRANCE_POOL, None, IBRANCE_FEBRILE, ('Ibrance', 'palbociclib'))
+    assert names_another_trial(RYBELSUS_POOL, None, RYBELSUS_PLUS, ('Rybelsus', 'semaglutide'))
+    assert names_another_trial(RYBELSUS_POOL, None, RYBELSUS_SUBCUTANEOUS, ('Rybelsus', 'semaglutide'))
+
+
+def test_the_brand_in_capitals_keeps_the_pool():
+    units = [
+        _unit(IBRANCE, 6, f'4.8 Undesirable effects Summary of the safety profile {IBRANCE_POOL} {IBRANCE_FEBRILE}.')
+    ]
+    scopes = _scopes(
+        units,
+        {units[0].unit_key: [_statement(IBRANCE_POOL, 'palbociclib in combination with endocrine therapy', 'section')]},
+    )
+    contexts = pl.DataFrame([_context(IBRANCE, 6, 'Febrile neutropenia', IBRANCE_FEBRILE)], schema=CONTEXTS)
+    products = pl.DataFrame({'emaProductNumber': [IBRANCE], 'medicineName': ['Ibrance'], 'inn': ['palbociclib']})
+    with_names = carry_scopes(contexts, scopes, units_frame(units), products)
+    without = carry_scopes(contexts, scopes, units_frame(units))
+    assert with_names['sectionText'].to_list() == ['palbociclib in combination with endocrine therapy']
+    assert without['sectionText'].to_list() == [None]

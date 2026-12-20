@@ -1086,8 +1086,8 @@ def test_downloaded_at_null_without_mtime(tmp_path: Path, monkeypatch: pytest.Mo
         assert frame['pdfSha256'].null_count() == 0
 
 
-def test_logic_version_is_14() -> None:
-    assert SIDE_EFFECTS_EMA.logic_version == 14
+def test_logic_version_is_15() -> None:
+    assert SIDE_EFFECTS_EMA.logic_version == 15
 
 
 def test_regimen_and_judge_prompts_are_pinned() -> None:

@@ -599,7 +599,7 @@ def structured_contexts(
     scopes = scopes_frame(extractions, unit_rows, runs=runs)
     numbered = carry_table_numbers(contexts, unit_rows)
     expanded = footnote_members(resolve_footnotes(numbered, footnotes), footnotes, unit_rows)
-    return carry_scopes(expanded, scopes, unit_rows), dropped, footnotes, scopes
+    return carry_scopes(expanded, scopes, unit_rows, manifest), dropped, footnotes, scopes
 
 
 def labelled_summary(

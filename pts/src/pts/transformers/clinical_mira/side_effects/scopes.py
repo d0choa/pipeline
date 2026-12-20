@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Collection
 
 import polars as pl
 
@@ -399,39 +400,91 @@ _SAID = ('_sectionTextSaid', '__headingTextSaid')
 _POOL = re.compile(r'\bphase\s*(\d+\w?)\b[^.]*\b(?:trials|studies)\b|\bpool(?:ed)?\b', re.IGNORECASE)
 _PHASE = re.compile(r'\bphase\s*(\d+\w?)\b', re.IGNORECASE)
 _ONE_TRIAL = re.compile(r'\b(?i:a|another|one)\s+(?:[\w-]+\s+){0,3}(?i:trial|study)\s+(?i:with|of|in)\b')
-_ACRONYM = re.compile(r'\b[A-Z][A-Z]{3,}\b')
-_NOT_TRIALS = frozenset(('CTCAE', 'COVID', 'NCI', 'SMPC', 'NOTE', 'TABLE', 'MEDDRA', 'HIV', 'AIDS', 'ADRS'))
+_NOT_TRIALS = frozenset((
+    *('CTCAE', 'COVID', 'NCI', 'SMPC', 'NOTE', 'TABLE', 'MEDDRA', 'HIV', 'AIDS', 'ADRS'),
+    *('NSCLC', 'SCLC', 'NAION', 'COPD', 'GERD', 'DRESS', 'PRES', 'TEAE', 'SCAR'),
+))
+"""Disease and term abbreviations, never a trial's name."""
+_WORD = re.compile(r'([A-Za-z]+)[A-Za-z0-9]*(?:-[A-Za-z0-9]+)*')
+_NUMBERED = re.compile(r'[A-Za-z]+-?\d{3,}')
+_NEXT_BEFORE = re.compile(r'(?:\b(?i:trials?|stud(?:y|ies))|\b(?i:phase)\s*\d+\w?)\s+$')
+_NEXT_AFTER = re.compile(r'^(?:\s+\d+\w?)?\s*(?:\(NCT\d{8}\)|\s(?i:trials?|stud(?:y|ies)|phase)\b)')
 
 
-def _another_trial(text: str | None, phases: set[str]) -> bool | None:
+def _own_words(names: Collection[str]) -> set[str]:
+    return {w.lower() for name in names for w in re.findall(r'[A-Za-z]+', name or '')}
+
+
+def trial_names(text: str, names: Collection[str] = ()) -> set[str]:
+    """The trial names in ``text``: capitalised tokens that are neither ``names`` (brand, INN) nor in a stop list.
+
+    A token is a trial name when it is a trial-number form (KEYNOTE-087, MM-009, IMpower010: two capitals or more,
+    then three digits or more), a word of five capitals or more (PIONEER), or a word of capitals next to "trial",
+    "study", "phase N" or an NCT number ("trial SOUL"). Disease and term abbreviations (NSCLC, NAION) and the brand
+    in capitals (IBRANCE) are never trials.
+    """
+    own = _own_words(names)
+    found = set()
+    for match in _WORD.finditer(text):
+        token = match.group()
+        stem = match.group(1)
+        if stem.upper() in _NOT_TRIALS or stem.lower() in own or sum(c.isupper() for c in stem) < 2:
+            continue
+        capitals = token.isalpha() and token.isupper()
+        numbered = stem[0].isupper() and _NUMBERED.fullmatch(token) is not None
+        next_to_trial = capitals and (
+            _NEXT_BEFORE.search(text, 0, match.start()) is not None
+            or _NEXT_AFTER.match(text[match.end() :]) is not None
+        )
+        if numbered or (capitals and len(token) >= 5) or next_to_trial:
+            found.add(token)
+    return found
+
+
+def _another_trial(text: str | None, phases: set[str], names: Collection[str]) -> bool | None:
     """True when ``text`` names a trial outside the pool's ``phases``, False when it names the pool, else None."""
     if not text:
         return None
     named = {p.lower() for p in _PHASE.findall(text)}
     if named and named <= phases:
         return False
-    acronyms = {a for a in _ACRONYM.findall(text) if a not in _NOT_TRIALS}
-    return bool(named - phases or acronyms or _ONE_TRIAL.search(text)) or None
+    return bool(named - phases or trial_names(text, names) or _ONE_TRIAL.search(text)) or None
 
 
-def names_another_trial(section: str | None, heading: str | None, quote: str | None) -> bool:
+def names_another_trial(
+    section: str | None, heading: str | None, quote: str | None, names: Collection[str] = ()
+) -> bool:
     """True when a section statement about a pool of trials does not reach a context.
 
-    Its sentence, else the heading statement above it, names another trial (an acronym, another phase, "a 2-year
-    clinical trial with …").
+    Its sentence, else the heading statement above it, names another trial (see :py:func:`trial_names`, another
+    phase, "a 2-year clinical trial with …"). ``names`` are the product's brand and INN.
 
     Rybelsus "In 10 phase 3a trials, 5 707 patients were exposed to semaglutide …" does not reach "In PIONEER PLUS
     when treated with semaglutide 25 mg and 50 mg", "In phase 3b cardiovascular outcomes trial SOUL" or "A 2-year
-    clinical trial with subcutaneous semaglutide"; it reaches "reported in phase 3a trials".
+    clinical trial with subcutaneous semaglutide"; it reaches "reported in phase 3a trials" and "the relative risk of
+    developing NAION".
     """
     if not section or not _POOL.search(section):
         return False
     phases = {p.lower() for p in _PHASE.findall(section)}
-    own = _another_trial(quote, phases)
-    return own if own is not None else bool(_another_trial(heading, phases))
+    own = _another_trial(quote, phases, names)
+    return own if own is not None else bool(_another_trial(heading, phases, names))
 
 
-def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFrame) -> pl.DataFrame:
+def _product_names(products: pl.DataFrame | None) -> dict[str, list[str]]:
+    """Each product's ``medicineName`` and ``inn``, the columns of the two that ``products`` has."""
+    if products is None:
+        return {}
+    columns = [c for c in ('medicineName', 'inn') if c in products.columns]
+    return {
+        row['emaProductNumber']: [row[c] for c in columns if row[c]]
+        for row in products.select('emaProductNumber', *columns).iter_rows(named=True)
+    }
+
+
+def carry_scopes(
+    contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFrame, products: pl.DataFrame | None = None
+) -> pl.DataFrame:
     """``contexts`` with the treatment and source each level states for them.
 
     Each SmPC is read in ``(page, position)`` order. A context's position is where its ``evidenceQuote`` is in its
@@ -456,7 +509,8 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
 
     A caption or statement naming both clinical trials and post-marketing data states no source, and an own caption
     naming both takes no statement's source either. A section statement about a pool of trials does not reach a
-    context on another trial (see :py:func:`names_another_trial`).
+    context on another trial (see :py:func:`names_another_trial`); ``products``' ``medicineName`` and ``inn``, when
+    given, are each product's own names there.
 
     Adds ``footnoteText`` (the first row footnote's text), ``columnText`` (the column header), ``captionText``,
     ``headingText`` and ``sectionText`` (the statements' treatments, or the model's own caption), and
@@ -538,12 +592,20 @@ def carry_scopes(contexts: pl.DataFrame, scopes: pl.DataFrame, units: pl.DataFra
             .then('_leadText')
         )
     )
+    own_names = _product_names(products)
     said = {name: (pl.col(name) if name in carried.columns else pl.lit(None, pl.String)).alias(name) for name in _SAID}
     elsewhere = pl.struct(
         said['_sectionTextSaid'],
         pl.when(pl.col('headingText').is_not_null() & ~keyed).then(said['__headingTextSaid']).alias('heading'),
         'evidenceQuote',
-    ).map_elements(lambda r: names_another_trial(*r.values()), return_dtype=pl.Boolean, skip_nulls=False)
+        'emaProductNumber',
+    ).map_elements(
+        lambda r: names_another_trial(
+            r['_sectionTextSaid'], r['heading'], r['evidenceQuote'], own_names.get(r['emaProductNumber'], ())
+        ),
+        return_dtype=pl.Boolean,
+        skip_nulls=False,
+    )
     return (
         carried
         .with_columns(
