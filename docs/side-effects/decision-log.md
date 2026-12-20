@@ -663,8 +663,14 @@ combination-scoped band.
 keeps it, else the authorised one. The other row gets no document.
 
 The 2026-12-18 intake has 1,958 labels: 1,574 authorised and 384 formerly authorised. 1,474 were copied and 484
-fetched, in 71 minutes. Docetaxel Mylan 002317 is not in it: its label is filed under a never-authorised sibling. The
-rule for that case is a prerequisite of the full run (backlog).
+fetched, in 71 minutes. Docetaxel Mylan 002317 is not in it: its label is filed under a never-authorised sibling.
+
+**A never-authorised row's label goes to its slug-plus-N medicine** (Task 12j, `f8c9e49d`, a full-run prerequisite
+David asked for). An eligible row with no document, whose slug is a base slug plus `-N`, takes the label of the one
+ineligible row with that base slug, only when exactly one target and one donor share the base and no other row holds
+the document. Each move is logged. On the 2026-12-18 manifest it recovers 2 rows, Docetaxel Mylan 002317 (from 001193)
+and Vibativ 001240 (from 000864), so the Task 13 intake will have **1,960 labels**. It needs a new pis image and
+intake, which copies from 2026-12-18 (`previous`, set in the final-review fix wave).
 
 ## D65 — A capped half is split into quarters; a capped quarter is terminal
 
@@ -769,3 +775,13 @@ Still failing:
 
 All these go to David with the full-run request. Plan C spent $9.89 of $15. **Cost if wrong:** a full run whose
 concept-arm or gold-precision shortfall David would not accept. `research/2026-12-18-part-c-sample.md`.
+
+## D75 — D41 stands: a severity-restricted band never sets the headline; the R3 4c severity floor is withdrawn
+
+2026-12-20 · controller, on the final whole-branch review (I1) · R3's Q8 4c (12f) let a grade 3–4 or other
+severity-restricted band replace a "not known" headline, as a floor for all grades. That contradicted D41, which no
+later decision amended, and the 12f ruling "the severity-column exclusion holds". Reader E marked its Revlimid herpes
+zoster `common` wrong at R4. The floor is withdrawn. A "not known" headline gives way only to a band derived from the
+product's own all-grade percentage, which D41 allows. Severity-restricted rates stay rate entries with their
+`severityScope`. Rules only, logic_version 15 → 16. **Cost if wrong:** a few "not known" or bandless rows where only a
+severity column states a band.

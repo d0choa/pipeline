@@ -52,10 +52,12 @@ Done in Part C's sample (2026-12-18 to 2026-12-20) and taken out (D59–D74, `re
   - **Recovers 2 rows on the 2026-12-18 intake:** Docetaxel Mylan 002317 (from 001193) and Vibativ 001240 (from the
     application-withdrawn 000864). No row moves wrongly. The other eligible `-N` rows without a label (Fluenz,
     Clopidogrel ratiopharm, Ionsys, Valdyn, Liprolog) keep none, because their base-slug row is itself eligible.
-- **`scopes.names_another_trial` false triggers. Done (Task 12j, `be07946e`, logic_version 15).**
+- **`scopes.names_another_trial` false triggers. Done (Task 12j, `be07946e`, logic_version 15; widened in the
+  final-review fix wave, logic_version 16).**
   - A capitalised token is a trial name only in these cases:
     - a trial-number form (KEYNOTE-087, MM-009, IMpower010);
-    - a word of five or more capitals;
+    - a word of five or more capitals, or the stem of a hyphenated number (KEYNOTE-10, SUSTAIN-6);
+    - four or more capitals then a 1–2 digit number ending a phrase ("In STEP 2,", "In ZUMA-5,"; final review M1);
     - capitals next to "trial", "study", "phase N" or an NCT number.
   - Disease and term abbreviations, and the product's brand and INN, never count.
   - On the sample rebuild, 14 contexts regain their section scope (Ibrance 6, Tecentriq 6, Rybelsus 2 NAION). Only 2
@@ -79,9 +81,13 @@ From the ledger entry "Readers on R4" (rules only, rescorable on stored records)
 - **Cells with no `tableNumber` escape the table carry.** Revlimid p32's influenza-like-illness members and p37
   "Peripheral oedema" give 1 wrong row and 2 combination bands that vote. A context with no number takes the
   numbered table whose `columnText` or caption it shares on the page (examples pattern 3).
-- **Two grade 3–4 headlines** (Revlimid Herpes zoster `common`, GI perforation `not known`). R3's Q8 4c floor lets a
-  severity-column band head the row. Assert that a context whose `severityScope` is not `all` never votes (examples
-  pattern 4).
+- **Two grade 3–4 headlines** (Revlimid Herpes zoster `common`, GI perforation `not known`). **Herpes zoster done
+  (final-review fix wave, D75, logic_version 16):** the R3 Q8 4c floor is withdrawn, so a severity-restricted band
+  never heads a row. **GI perforation stays open:** the rebuild leaves it `not known`, which comes from the
+  all-grade post-marketing sentence on p41 ("Gastrointestinal perforations have been reported during treatment with
+  lenalidomide"), not from the floor (its grade 3–4 contexts are themselves "not known"). The same rebuild moved 9
+  other floor rows to "not known" (Irbesartan Teva hyperkalaemia, Trecondi fatigue, Febuxostat Krka 2, Degevma 5);
+  a reader should check them in the Task 14 spot reads (examples pattern 4).
 - **The Sprycel p19 caption carry.** Table 7's "in combination with chemotherapy" reaches newly diagnosed CML
   monotherapy rates (3 entries). Carry a caption to the next page only for contexts with the same `table_number` or
   matching column headers, never to prose after the table (examples pattern 5).
@@ -216,10 +222,37 @@ From the readers' "Patterns" sections (rules only, rescorable on stored records)
   - the second commit's prefix is `chore:`;
   - `_subheadings` never closes after 4.8.
 - **Task 12h:**
-  - `summary_frame` runs twice when parent bands exist;
+  - `summary_frame` runs twice when parent bands exist (see the final review's M3 below);
   - the docstring of `_with_sentences` should say "the longest quote containing it" (Minor 4);
   - `caption_orders` opens a table at the first place the page prints its number, even at a "see Table 5" reference
     (Minor 5).
+- **Task 12j:**
+  - the next-to-trial path accepts any capital word ("AML studies"); it errs toward dropping a pool scope;
+  - the stop list misses ICANS and ASCVD, and drug codes (MK-3475) count as trials; same direction;
+  - the pis guards (two donors, a donor without a document) are untested; both are explicit `continue`s, and the Task
+    13 move log checks them;
+  - recovered rows are appended out of order (`read_manifest` sorts them);
+  - `SLUG_PLUS_N` matches names ending in digits (indimacis-125); inert today, logged.
+
+**From the final whole-branch review** (2026-12-20, `final-review.md` in the plan C ledger folder):
+- **M2: the `_parent_columns` fallback reaches unscoped prose manifestations, not only footnote members**
+  (`labels.py`, 12f deferred). A prose manifestation within 2 pages after its parent's table cell takes that cell's
+  regimen copy and `parentBand`; D67 describes this only for table members. Unmeasured: no local snapshot copy survived
+  the reboot. **Task 14 check:** count the copied members whose `_table` is null and whose quote is not a footnote
+  text, with a 10-row spot read.
+- **M3: summary compute time.** The precedence walk (`labels.py`, `map_elements(walk)`) re-types each level's text
+  several times per context with no memo, and `summary_frame` runs twice when any `parentBand` exists. The 12h rebuild
+  took 4m17s for 123 labels, so the full run's summary should take about 70 minutes, up to 2 hours: inside the 30 h
+  timeout, noted in the Task 13 expectations. Cheap later fix: `functools.cache` on `(product, text, level)` inside
+  `_precedence`.
+- **M4: a null-key footnote resolves off the page** (D61, R1/R2, a deliberate relaxation of Review Focus 3). It errs
+  toward a lost headline, not a leak (Revlimid p32 above). **Task 14 check:** the share of marks resolved off-page with
+  a null key on either side.
+- **M5: `_main_is_own` and `mainIsOwn` are dead code** (`labels.py`): computed, then dropped. `_main_regimen`'s
+  docstring still describes the rule (12c Minor 1).
+
+**Task 14 checks from the final review** (reported, not gated): the M2 copied-member count with its spot read, and the
+M4 off-page null-key share.
 
 ## v9 extraction (deferred by David, 2026-12-18)
 

@@ -206,7 +206,8 @@ P9 (dropping a "≥ N%" threshold) was excluded because it also removes real rat
 - Q5: a `combination_only` footnote replaces an `alone` reading.
 - Q6: a text naming some substances is that component.
 - Q7: typing prompt `regimen_type_v2` and rule guards.
-- Q8: Ines 1a, 4a and 4c.
+- Q8: Ines 1a, 4a and 4c. 4c's severity part (a grade 3–4 band as a floor for a "not known" headline) contradicted
+  this round's own ruling below and D41; the final review withdrew it (D75, logic_version 16).
 
 Rulings:
 - the severity-column exclusion holds;
@@ -263,38 +264,63 @@ $0.0023. Readers ran as Claude Code agents and are outside the budget.
 
 Also written to `~/vault-outbox/2026-12-18-side-effects-part-c-full-run-request.md`.
 
-**David: I ask for about $110 of Claude for the Part C full run (D21), after the two prerequisites below.**
+**Task 13 checklist.** The run config at `6b39da4e` is not the full run's: `side_effects_staging.yaml` still names the
+sample's images (pts `27.3.0rc10.dev19.se-plan-c.b05f5f1`, logic 11; pis `dev2.b05f5f1`, before the intake rule). Each
+step below fails quietly if missed. Do them in order:
+1. **pis `previous` → 2026-12-18.** Done (`edf668d5`). `previous` is baked into the pis image, so it is set before the
+   image is built. The intake copies from the 2026-12-18 input, which holds the 484 PDFs fetched since 2026-12-10.
+2. **A pis `dev3` image**, with the intake rule (`f8c9e49d`) and step 1.
+3. **A pts `dev23` image at logic_version 16**: 12j (`be07946e`, logic 15) and the final-review fixes (I1, I2, M1;
+   logic 16).
+4. **A new `staging_version`** in `side_effects_staging.yaml`, with both new versions. Snapshots and intakes are
+   write-once, so 2026-12-10 and 2026-12-18 cannot be reused.
+5. **`max_compute` from the measured pending count, plus 25%.**
+6. **After the intake, read the pis move log.** It must show exactly 2 moves, Docetaxel Mylan 002317 (from 001193)
+   and Vibativ 001240 (from 000864), and the manifest must have 1,960 rows.
 
-**Labels.** The 2026-12-18 intake has **1,958 labels**:
+**David: I ask for about $110 of Claude for the Part C full run (D21).** The two prerequisites are done (below). The
+run needs the new images and intake of the Task 13 checklist first.
+
+**Labels.** The Task 13 intake will have **1,960 labels**. The 2026-12-18 intake had 1,958:
 - 1,574 authorised;
 - 384 formerly authorised: Withdrawn 330, Lapsed 26, Expired 17, Revoked 10, Suspended 1.
 
-These include the 31 products the old join dropped. All 1,958 are downloaded.
+The intake rule (`f8c9e49d`) adds 2 formerly authorised labels: Docetaxel Mylan 002317 (Lapsed) and Vibativ 001240
+(Withdrawn). Run against the 2026-12-18 manifest, it gives 1,958 → 1,960 rows, with no row removed and no document URL
+changed. The 1,960 include the 31 products the old join dropped.
 
-**Cost**, projected from the sample's measured rate:
-- **Units:** Part A had 7,407 units for 1,536 labels, 4.82 per label. That gives about 9,400 for 1,958 labels. The
-  sample's units grew 2.4% against v10 on the same labels (727 against an estimated 710), so about 9,400–9,700.
-- **Pending unit-runs:** units × 3, less the sample's 2,181 stored v8 records. That is about **26,000–26,900**.
+**Cost**, projected from the sample's measured rate. The 2 added labels move it by about $0.05.
+- **Units:** Part A had 7,407 units for 1,536 labels, 4.82 per label. That gives about 9,450 for 1,960 labels. The
+  sample's units grew 2.4% against v10 on the same labels (727 against an estimated 710), so about 9,450–9,700.
+- **Pending unit-runs:** units × 3, less the sample's 2,181 stored v8 records. That is about **26,200–26,900**. They
+  carry over only while the v8 extraction revision is `3c6af1d4089c…`, which `test_v8_revision_unchanged` now pins
+  (final review I2).
 - **Extraction:** at $0.00352 per unit-run with splits, **$92–95**.
 - **Typing, the 4.1 read and the indication read:** under $1. The sample's were $0.03 for 123 labels, and the R3
   retype was $0.026.
 - **Judge:** at most 2,000 requests at the sample's $0.0069 each, **at most $14**. Measuring the gate needs about 600
   rows (about $4.2).
 - **Total: about $107–110.** The design's $70–80 was scaled from v7's $55 for 1,543 labels. It left out v8's longer
-  output (1.42×) and the 415 new labels.
+  output (1.42×) and the 417 new labels.
 - **Tecentriq recall check:** about $0.1.
 
 **Guards:**
 - `side_effects_ema` `max_compute` is set from the pending count measured before the run, plus 25%. At the projection
-  that is about 32,500–33,600. The standing 38,000 is above it, and it is lowered to the measured figure.
+  that is about 32,700–33,600. The standing 38,000 is above it, and it is lowered to the measured figure.
 - `max_judge` 2000.
 - Stop and ask if the spend passes the approved amount (Task 13).
+
+**Expect the summary to take a while.** The 12h rebuild took 4m17s for 123 labels, so the full run's summary should
+take about 70 minutes, possibly up to 2 hours (final review M3). That is well inside the 30 h timeout; it is not a hang.
 
 **Gates the full run faces** (plan Task 14). Part A's full-table gates, against `efc671f659fa-p922902c3`, on the
 products both runs share, with Part B beside them:
 - OnSIDES two-of-three and union, string and concept: recall ≥ A and precision ≥ A − 0.005. The sample's full
   union already meets A, at 0.845 / 0.896 against 0.839 / 0.882. The default view is reported, and Revlimid-like
   labels are explained per label, as on the sample.
+- **Expect the concept arms to fail as written.** The 12i ruling made the string default union the sample's gate arm,
+  but Task 14 gates the concept arms too, and the sample projects them at −0.016 / −0.012 (Akynzeo's components,
+  which reader E confirmed right). Unless David rules on them, with D58, the full run fails that gate.
 - Gold (8 authorised labels): events, category and percent. Events and percent precision are expected to miss, as on
   the sample, for the deferred v9 items.
 - Judge weighted precision ≥ 0.979, measured on a fresh sample.
@@ -305,24 +331,39 @@ products both runs share, with Part B beside them:
   - captions ≥ 0.90;
   - unstated < 0.83 and unspecified < 0.53;
   - footnote marks ≥ 0.90.
+- Two measures of rule reach the sample could not size (final review M2, M4), reported, not gated:
+  - copied members whose `_table` is null and whose quote is not a footnote text, with a 10-row spot read;
+  - the share of footnote marks resolved off-page with a null key on either side.
 - Any gate that fails goes to David with the numbers.
 
 **D58 needs David's confirmation.** Part B was accepted with gold percent-union precision 0.007 below Part A, by the
 controller's ruling under "don't stop unless widely off". David has not confirmed it. The full run's gold gates are
 scored both as scored and with comparators dropped (preflight F27), so the reading should be settled first.
 
-**Prerequisites before the full run:**
-1. **The Docetaxel Mylan 002317 intake rule is not built.** David asked for it before any full run.
-   - 002317 (Lapsed, EPAR slug `docetaxel-mylan-0`) has no document under its number.
-   - Its label is filed under 001193, a never-authorised "Application withdrawn" row with slug `docetaxel-mylan`, and
-     D45 leaves that row out.
-   - The rule: a document filed under a never-authorised row goes to the eligible row whose slug is that slug plus
-     `-N`.
-   - It needs a pis change, a new pis image and a second intake (about an hour), and a count of how many labels it
-     recovers.
-   - It is in the backlog.
-2. **The `names_another_trial` false triggers** (NSCLC, NAION, an upper-case brand). They changed no output on the
-   sample, and the 12h ruling was to fix them before the full run. A rules-only change.
+**Prerequisites, done:**
+1. **The Docetaxel Mylan 002317 intake rule** (`f8c9e49d`, Task 12j). An eligible row with no document, whose slug
+   is a base slug plus `-N`, takes the label of the one ineligible row with that base slug. It recovers 002317 and
+   Vibativ 001240. It needs the pis image and intake of the Task 13 checklist.
+2. **The `names_another_trial` false triggers** (`be07946e`, logic 15). NSCLC, NAION and an upper-case brand no longer
+   cut a pool's scope. On the sample, 14 contexts regain their section scope, and 2 Tecentriq rows change only in
+   provenance.
+
+**The final review's fixes** (this wave, logic_version 16):
+- **I1: D41 stands.** R3's Q8 4c let a grade 3–4 band head a row whose own headline was "not known". That floor is
+  withdrawn: a severity-restricted band never sets the headline. Only a band derived from the product's own all-grade
+  percentage replaces "not known". On the sample rebuild (rules only, no requests) 10 of
+  10,532 summary rows change, each from a severity-restricted band to "not known": Revlimid herpes zoster (was common,
+  grade 3–4 column), Irbesartan Teva hyperkalaemia (very common, "≥ 5.5 mEq/L" rates), Trecondi fatigue (common, grade
+  3–4), Febuxostat Krka anaphylactic reaction/shock and hypersensitivity reaction (rare, "serious"), and five Degevma
+  members of severe symptomatic hypocalcaemia (very common, copied to severe-scoped members). Revlimid GI perforation
+  does not change: its "not known" comes from the all-grade post-marketing sentence on p41, not from the floor, so
+  reader E's objection to it stays open in the backlog.
+- **I2:** `test_v8_revision_unchanged` pins the v8 extraction revision, so a schema description edit cannot silently
+  re-extract the sample's 2,181 records.
+- **M1:** `trial_names` catches "In STEP 2,", "In ZUMA-5," and hyphenated names with 1–2 digits (KEYNOTE-10,
+  SUSTAIN-6), without NSCLC, NAION, GLP-1 or the brand. A test pins the manifest reaching `carry_scopes` (Ibrance).
+- **Commits:** `edf668d5` (pis `previous`), `a6598013` (pts: I1, I2, M1, logic_version 16) and the docs commit that
+  updates this request.
 
 **After the run.** The R4 leftovers in the backlog are summary rules. A rescore from the stored records (`max_compute`
 0, cents of typing) applies them after the full run, so none of them blocks it.
