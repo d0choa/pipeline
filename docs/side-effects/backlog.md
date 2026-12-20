@@ -42,16 +42,24 @@ Done in Part C's sample (2026-12-18 to 2026-12-20) and taken out (D59–D74, `re
 
 ## Before the Part C full run (prerequisites)
 
-- **Docetaxel Mylan 002317: intake rule. Not built; David asked for it before any full run.**
-  - 002317 (Lapsed, EPAR slug `docetaxel-mylan-0`) has no document under its number.
-  - Its only label, `docetaxel-mylan-epar-product-information_en.pdf`, is filed under 001193. That row is a
-    never-authorised "Application withdrawn" with slug `docetaxel-mylan`, which D45 leaves out.
-  - **Rule:** a document filed under a never-authorised row goes to the eligible row whose slug is that slug plus
-    `-N`.
-  - Count how many labels it recovers. It needs a pis change, an image and a second intake.
-- **`scopes.names_another_trial` false triggers** (12h review Minor 2). Any acronym of 4 or more capitals not on the
-  stop list counts as "another trial": NSCLC, NAION and an upper-case brand. It changed no output on the sample. The
-  12h ruling: fix it before the full run.
+- **Docetaxel Mylan 002317: intake rule. Done (Task 12j, `f8c9e49d`); needs a pis image and a new intake (Task 13).**
+  - 002317 (Lapsed, EPAR slug `docetaxel-mylan-0`) has no document under its number. Its only label,
+    `docetaxel-mylan-epar-product-information_en.pdf`, is filed under 001193, a never-authorised "Application
+    withdrawn" row with slug `docetaxel-mylan`.
+  - **Rule:** an eligible row with no document, whose slug is a base slug plus `-N`, takes the label of the one
+    ineligible row with that base slug. It applies only when exactly one target and one donor share the base and no
+    other row holds the document. Each move is logged.
+  - **Recovers 2 rows on the 2026-12-18 intake:** Docetaxel Mylan 002317 (from 001193) and Vibativ 001240 (from the
+    application-withdrawn 000864). No row moves wrongly. The other eligible `-N` rows without a label (Fluenz,
+    Clopidogrel ratiopharm, Ionsys, Valdyn, Liprolog) keep none, because their base-slug row is itself eligible.
+- **`scopes.names_another_trial` false triggers. Done (Task 12j, `be07946e`, logic_version 15).**
+  - A capitalised token is a trial name only in these cases:
+    - a trial-number form (KEYNOTE-087, MM-009, IMpower010);
+    - a word of five or more capitals;
+    - capitals next to "trial", "study", "phase N" or an NCT number.
+  - Disease and term abbreviations, and the product's brand and INN, never count.
+  - On the sample rebuild, 14 contexts regain their section scope (Ibrance 6, Tecentriq 6, Rybelsus 2 NAION). Only 2
+    Tecentriq rows change, and only in their adjuvant-NSCLC entry's `treatmentFrom` (row → section).
 
 ## Part C sample leaves to the full run (2026-12-20)
 
