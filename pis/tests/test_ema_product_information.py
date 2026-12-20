@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import requests
 import yaml
+from loguru import logger
 from otter.config.model import Config
 from otter.manifest.model import Result
 from otter.scratchpad.model import Scratchpad
@@ -250,6 +251,93 @@ def test_a_shared_document_goes_to_the_authorised_row_without_a_slug_match() -> 
         _document('EMEA/H/C/000002', PI_URL.format('other')),
     ]
     assert [r['emaProductNumber'] for r in select_products(medicines, documents)] == ['EMEA/H/C/000002']
+
+
+EPAR = 'https://www.ema.europa.eu/en/medicines/human/EPAR/'
+DOCETAXEL_MYLAN_PI = (
+    'https://www.ema.europa.eu/en/documents/product-information/docetaxel-mylan-epar-product-information_en.pdf'
+)
+
+
+def _docetaxel_mylan(number: str, slug: str, status: str, **extra: str) -> dict[str, Any]:
+    return _medicine(
+        number,
+        status=status,
+        name_of_medicine='Docetaxel Mylan',
+        medicine_url=f'{EPAR}{slug}',
+        international_non_proprietary_name_common_name='docetaxel',
+        active_substance='docetaxel',
+        generic='Yes',
+        biosimilar='No',
+        **extra,
+    )
+
+
+def test_a_never_authorised_rows_document_goes_to_its_slug_plus_n_row() -> None:
+    """002317 (Lapsed, `docetaxel-mylan-0`) has no document; its label is filed under 001193 (`docetaxel-mylan`)."""
+    medicines = [
+        _docetaxel_mylan(
+            'EMEA/H/C/002317',
+            'docetaxel-mylan-0',
+            'Lapsed',
+            atc_code_human='L01CD02',
+            revision_number='6',
+            marketing_authorisation_date='31/01/2012',
+            withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date='31/01/2015',
+        ),
+        _docetaxel_mylan(
+            'EMEA/H/C/001193',
+            'docetaxel-mylan',
+            'Application withdrawn',
+            atc_code_human='',
+            revision_number='',
+            marketing_authorisation_date='',
+        ),
+    ]
+    documents = [_document('EMEA/H/C/001193', DOCETAXEL_MYLAN_PI, updated='2015-03-12T01:00:00Z')]
+    messages: list[str] = []
+    sink = logger.add(messages.append, format='{message}')
+    try:
+        (row,) = select_products(medicines, documents)
+    finally:
+        logger.remove(sink)
+    assert row['emaProductNumber'] == 'EMEA/H/C/002317'
+    assert row['medicineStatus'] == 'Lapsed'
+    assert row['documentUrl'] == DOCETAXEL_MYLAN_PI
+    assert row['pdfPath'] == 'EMEA_H_C_002317.pdf'
+    assert row['endDate'] == date(2015, 1, 31)
+    assert any('EMEA/H/C/001193' in m and 'EMEA/H/C/002317' in m for m in messages)
+
+
+def test_an_ambiguous_slug_plus_n_match_moves_nothing() -> None:
+    medicines = [
+        _docetaxel_mylan('EMEA/H/C/002317', 'docetaxel-mylan-0', 'Lapsed'),
+        _docetaxel_mylan('EMEA/H/C/002318', 'docetaxel-mylan-1', 'Withdrawn'),
+        _docetaxel_mylan('EMEA/H/C/001193', 'docetaxel-mylan', 'Application withdrawn'),
+    ]
+    assert select_products(medicines, [_document('EMEA/H/C/001193', DOCETAXEL_MYLAN_PI)]) == []
+
+
+def test_a_slug_plus_n_row_never_takes_an_eligible_rows_document() -> None:
+    medicines = [
+        _docetaxel_mylan('EMEA/H/C/002317', 'docetaxel-mylan-0', 'Lapsed'),
+        _docetaxel_mylan('EMEA/H/C/001193', 'docetaxel-mylan', 'Authorised'),
+    ]
+    (row,) = select_products(medicines, [_document('EMEA/H/C/001193', DOCETAXEL_MYLAN_PI)])
+    assert row['emaProductNumber'] == 'EMEA/H/C/001193'
+
+
+def test_a_slug_plus_n_row_with_its_own_document_keeps_it() -> None:
+    medicines = [
+        _docetaxel_mylan('EMEA/H/C/002317', 'docetaxel-mylan-0', 'Lapsed'),
+        _docetaxel_mylan('EMEA/H/C/001193', 'docetaxel-mylan', 'Application withdrawn'),
+    ]
+    documents = [
+        _document('EMEA/H/C/002317', PI_URL.format('docetaxel-mylan-0')),
+        _document('EMEA/H/C/001193', DOCETAXEL_MYLAN_PI),
+    ]
+    (row,) = select_products(medicines, documents)
+    assert (row['emaProductNumber'], row['documentUrl']) == ('EMEA/H/C/002317', PI_URL.format('docetaxel-mylan-0'))
 
 
 def test_en_pdf_numbered_suffix_accepted() -> None:

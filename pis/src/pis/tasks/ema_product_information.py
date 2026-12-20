@@ -111,14 +111,95 @@ def _one_row_per_document(rows: list[dict[str, Any]], slugs: list[str | None]) -
     return [row for i, row in enumerate(rows) if i in kept]
 
 
+SLUG_PLUS_N = re.compile(r'^(.+)-\d+$')
+"""An EPAR slug EMA numbered because an earlier page took the bare name (`docetaxel-mylan-0`)."""
+
+
+def _best_document(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """An English PDF first, then the most recently updated."""
+    return max(
+        candidates,
+        key=lambda d: (bool(ENGLISH_PDF.search(d['document_url'])), d.get('last_updated_date') or ''),
+    )
+
+
+def _manifest_row(m: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    number = m['ema_product_number']
+    status = m['medicine_status']
+    end_field = (
+        'suspension_of_marketing_authorisation_date'
+        if status == 'Suspended'
+        else 'withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date'
+    )
+    valid = bool(ENGLISH_PDF.search(doc['document_url']))
+    return {
+        'emaProductNumber': number,
+        'medicineName': m.get('name_of_medicine', ''),
+        'activeSubstance': m.get('active_substance', ''),
+        'inn': m.get('international_non_proprietary_name_common_name', ''),
+        'atc': m.get('atc_code_human', ''),
+        'generic': m.get('generic') == 'Yes',
+        'biosimilar': m.get('biosimilar') == 'Yes',
+        'documentUrl': doc['document_url'],
+        'documentDate': _document_date(doc.get('last_updated_date', '')),
+        'documentUpdated': doc.get('last_updated_date') or None,
+        'revisionNumber': _revision(m.get('revision_number', '')),
+        'medicineStatus': status,
+        'authorisationDate': _ema_date(m.get('marketing_authorisation_date', '')),
+        'endDate': _ema_date(m.get(end_field, '')),
+        'pdfPath': _pdf_name(number),
+        'status': 'pending' if valid else 'skipped_url',
+    }
+
+
+def _documents_from_ineligible_rows(
+    medicines: list[dict[str, Any]],
+    unmatched: list[tuple[dict[str, Any], str]],
+    by_product: dict[str, list[dict[str, Any]]],
+    used_urls: set[str],
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Pair eligible rows that have no document with the document of an ineligible row whose slug is theirs minus `-N`.
+
+    A pair is made only when exactly one unmatched row and exactly one ineligible human row
+    share the base slug, and the document is no other row's.
+    """
+    targets: dict[str, list[dict[str, Any]]] = {}
+    for m, slug in unmatched:
+        if found := SLUG_PLUS_N.match(slug):
+            targets.setdefault(found.group(1), []).append(m)
+    donors: dict[str, list[dict[str, Any]]] = {}
+    for m in medicines:
+        slug = _epar_slug(m.get('medicine_url', ''))
+        if m.get('category') == 'Human' and m.get('medicine_status') not in STATUSES and slug in targets:
+            donors.setdefault(slug, []).append(m)
+    pairs = []
+    for base, (donor, *more_donors) in donors.items():
+        documents = by_product.get(donor['ema_product_number'])
+        if more_donors or len(targets[base]) != 1 or not documents:
+            continue
+        doc = _best_document(documents)
+        if doc['document_url'] in used_urls:
+            continue
+        target = targets[base][0]
+        logger.info(
+            f'{doc["document_url"]} filed under {donor["ema_product_number"]} ({donor["medicine_status"]}, '
+            f'slug {base}) goes to {target["ema_product_number"]} ({target["medicine_status"]})'
+        )
+        pairs.append((target, doc))
+    return pairs
+
+
 def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build the manifest rows, before download, for human medicines in `STATUSES` with a product information document.
 
     Documents join medicines by product number, stripped of spaces. A medicine with no
     product information document under its number takes those whose URL file name starts
-    with `{slug}-epar-product-information`, the slug being its EPAR page name. A document
-    belongs to one medicine: when several rows resolve to it, the row whose slug the file
-    name carries keeps it, else the authorised row, and the others are left out.
+    with `{slug}-epar-product-information`, the slug being its EPAR page name. A medicine
+    still without one, whose slug is a base slug plus `-N`, takes the document of the one
+    ineligible row whose slug is that base, when it is the only such medicine and no other
+    row has the document. A document belongs to one medicine: when several rows resolve
+    to it, the row whose slug the file name carries keeps it, else the authorised row,
+    and the others are left out.
 
     Rows whose document URL is not an English PDF get `status='skipped_url'`; the rest
     get `status='pending'`. When a product has several documents, an English PDF wins,
@@ -133,47 +214,26 @@ def select_products(medicines: list[dict[str, Any]], documents: list[dict[str, A
 
     rows = []
     slugs: list[str | None] = []
+    unmatched: list[tuple[dict[str, Any], str]] = []
+    used_urls: set[str] = set()
     for m in medicines:
-        number = m['ema_product_number']
         if m.get('category') != 'Human' or m.get('medicine_status') not in STATUSES:
             continue
         slug = _epar_slug(m.get('medicine_url', ''))
-        candidates = by_product.get(number)
+        candidates = by_product.get(m['ema_product_number'])
         if not candidates and slug:
             prefix = f'{slug}-epar-product-information'
             candidates = [d for d in product_information if _file_name(d['document_url']).startswith(prefix)]
         if not candidates:
+            if slug:
+                unmatched.append((m, slug))
             continue
-        doc = max(
-            candidates,
-            key=lambda d: (bool(ENGLISH_PDF.search(d['document_url'])), d.get('last_updated_date') or ''),
-        )
-        status = m['medicine_status']
-        end_field = (
-            'suspension_of_marketing_authorisation_date'
-            if status == 'Suspended'
-            else 'withdrawal_expiry_revocation_lapse_of_marketing_authorisation_date'
-        )
-        valid = bool(ENGLISH_PDF.search(doc['document_url']))
-        rows.append({
-            'emaProductNumber': number,
-            'medicineName': m.get('name_of_medicine', ''),
-            'activeSubstance': m.get('active_substance', ''),
-            'inn': m.get('international_non_proprietary_name_common_name', ''),
-            'atc': m.get('atc_code_human', ''),
-            'generic': m.get('generic') == 'Yes',
-            'biosimilar': m.get('biosimilar') == 'Yes',
-            'documentUrl': doc['document_url'],
-            'documentDate': _document_date(doc.get('last_updated_date', '')),
-            'documentUpdated': doc.get('last_updated_date') or None,
-            'revisionNumber': _revision(m.get('revision_number', '')),
-            'medicineStatus': status,
-            'authorisationDate': _ema_date(m.get('marketing_authorisation_date', '')),
-            'endDate': _ema_date(m.get(end_field, '')),
-            'pdfPath': _pdf_name(number),
-            'status': 'pending' if valid else 'skipped_url',
-        })
+        used_urls.update(d['document_url'] for d in candidates)
+        rows.append(_manifest_row(m, _best_document(candidates)))
         slugs.append(slug)
+    for m, doc in _documents_from_ineligible_rows(medicines, unmatched, by_product, used_urls):
+        rows.append(_manifest_row(m, doc))
+        slugs.append(_epar_slug(m.get('medicine_url', '')))
     return _one_row_per_document(rows, slugs)
 
 
