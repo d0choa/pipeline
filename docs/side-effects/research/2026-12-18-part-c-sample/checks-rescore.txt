@@ -1,0 +1,347 @@
+/home/dev/pipeline-side-effects/.worktrees/se-plan-1/pts/.venv/lib/python3.12/site-packages/platformdirs/api.py:459: RuntimeDirWarning: XDG_RUNTIME_DIR is not set, falling back to /run/user/1017
+  return Path(self.user_runtime_dir)
+== 123 sample products; A has 121, B 121 of them
+== fill rates (table contexts): {
+ "C": {
+  "tableContexts": 25127,
+  "tableNumber": {
+   "count": 18995,
+   "of": 25127,
+   "share": 0.756
+  },
+  "captionedTables": {
+   "count": 158,
+   "of": 158,
+   "share": 1.0
+  },
+  "nullTreatment": {
+   "count": 0,
+   "of": 25127,
+   "share": 0.0
+  },
+  "unspecifiedSource": {
+   "count": 4779,
+   "of": 25127,
+   "share": 0.1902
+  }
+ },
+ "A": {
+  "tableContexts": 21356,
+  "nullTreatment": {
+   "count": 15626,
+   "of": 21356,
+   "share": 0.7317
+  },
+  "unspecifiedSource": {
+   "count": 11573,
+   "of": 21356,
+   "share": 0.5419
+  }
+ },
+ "B": {
+  "tableContexts": 21526,
+  "nullTreatment": {
+   "count": 15687,
+   "of": 21526,
+   "share": 0.7287
+  },
+  "unspecifiedSource": {
+   "count": 11573,
+   "of": 21526,
+   "share": 0.5376
+  }
+ }
+}
+== contexts by treatmentFrom, per product
+shape: (123, 11)
+┌──────────────────┬──────────────────────────────────────────────────┬─────┬──────────┬────────┬─────────┬─────────┬─────────┬──────────────┬────────────┬──────┐
+│ emaProductNumber ┆ medicineName                                     ┆ row ┆ footnote ┆ column ┆ caption ┆ heading ┆ section ┆ main_regimen ┆ indication ┆ null │
+│ ---              ┆ ---                                              ┆ --- ┆ ---      ┆ ---    ┆ ---     ┆ ---     ┆ ---     ┆ ---          ┆ ---        ┆ ---  │
+│ str              ┆ str                                              ┆ u32 ┆ u32      ┆ u32    ┆ u32     ┆ u32     ┆ u32     ┆ u32          ┆ u32        ┆ u32  │
+╞══════════════════╪══════════════════════════════════════════════════╪═════╪══════════╪════════╪═════════╪═════════╪═════════╪══════════════╪════════════╪══════╡
+│ EMEA/H/C/000112  ┆ Twinrix Adult                                    ┆ 26  ┆ 0        ┆ 0      ┆ 0       ┆ 44      ┆ 0       ┆ 0            ┆ 33         ┆ 0    │
+│ EMEA/H/C/000132  ┆ Tasmar                                           ┆ 17  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 68           ┆ 0          ┆ 0    │
+│ EMEA/H/C/000169  ┆ Exelon                                           ┆ 282 ┆ 0        ┆ 8      ┆ 47      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 84   │
+│ EMEA/H/C/000233  ┆ Cetrotide                                        ┆ 1   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 25   │
+│ EMEA/H/C/000249  ┆ Sustiva                                          ┆ 98  ┆ 0        ┆ 0      ┆ 0       ┆ 81      ┆ 0       ┆ 27           ┆ 0          ┆ 0    │
+│ EMEA/H/C/000254  ┆ Renagel                                          ┆ 0   ┆ 0        ┆ 0      ┆ 17      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 53   │
+│ EMEA/H/C/000297  ┆ Myocet liposomal (previously Myocet)             ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 196          ┆ 0          ┆ 0    │
+│ EMEA/H/C/000379  ┆ Cancidas (previously Caspofungin MSD)            ┆ 6   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 265  │
+│ EMEA/H/C/000408  ┆ Inductos                                         ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 51   │
+│ EMEA/H/C/000481  ┆ Humira                                           ┆ 66  ┆ 2        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 676  │
+│ EMEA/H/C/000501  ┆ Bonviva                                          ┆ 96  ┆ 0        ┆ 0      ┆ 38      ┆ 17      ┆ 0       ┆ 0            ┆ 32         ┆ 0    │
+│ EMEA/H/C/000514  ┆ Fuzeon                                           ┆ 44  ┆ 0        ┆ 28     ┆ 33      ┆ 0       ┆ 0       ┆ 25           ┆ 0          ┆ 0    │
+│ EMEA/H/C/000581  ┆ Kivexa                                           ┆ 3   ┆ 0        ┆ 46     ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 88   │
+│ EMEA/H/C/000619  ┆ Fosavance                                        ┆ 77  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 8    │
+│ EMEA/H/C/000626  ┆ Neupro                                           ┆ 41  ┆ 39       ┆ 0      ┆ 55      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 862  │
+│ EMEA/H/C/000668  ┆ Ganfort                                          ┆ 139 ┆ 0        ┆ 0      ┆ 48      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 187  │
+│ EMEA/H/C/000709  ┆ Sprycel                                          ┆ 186 ┆ 0        ┆ 0      ┆ 208     ┆ 61      ┆ 194     ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/000717  ┆ Revlimid                                         ┆ 627 ┆ 44       ┆ 0      ┆ 383     ┆ 278     ┆ 0       ┆ 0            ┆ 0          ┆ 60   │
+│ EMEA/H/C/000746  ┆ Invega                                           ┆ 11  ┆ 2        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 638  │
+│ EMEA/H/C/000771  ┆ Galvus                                           ┆ 41  ┆ 0        ┆ 0      ┆ 61      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 6    │
+│ EMEA/H/C/000802  ┆ Mepact                                           ┆ 195 ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 148     ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/000823  ┆ Thalidomide BMS (previously Thalidomide Celgene) ┆ 32  ┆ 0        ┆ 0      ┆ 91      ┆ 13      ┆ 0       ┆ 32           ┆ 0          ┆ 0    │
+│ EMEA/H/C/000918  ┆ Filgrastim Hexal                                 ┆ 7   ┆ 11       ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 217  │
+│ EMEA/H/C/001036  ┆ Biopoin                                          ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 70   │
+│ EMEA/H/C/001086  ┆ Olanzapine Glenmark Europe                       ┆ 125 ┆ 55       ┆ 0      ┆ 0       ┆ 36      ┆ 0       ┆ 0            ┆ 240        ┆ 0    │
+│ EMEA/H/C/001093  ┆ Irbesartan Teva                                  ┆ 7   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 107  │
+│ EMEA/H/C/001097  ┆ Controloc Control                                ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 67         ┆ 0    │
+│ EMEA/H/C/001106  ┆ Elonva                                           ┆ 0   ┆ 0        ┆ 0      ┆ 29      ┆ 0       ┆ 0       ┆ 51           ┆ 0          ┆ 0    │
+│ EMEA/H/C/001114  ┆ Onbrez Breezhaler                                ┆ 7   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 73         ┆ 0    │
+│ EMEA/H/C/001178  ┆ Olanzapine Apotex                                ┆ 120 ┆ 90       ┆ 0      ┆ 5       ┆ 63      ┆ 0       ┆ 0            ┆ 617        ┆ 0    │
+│ …                ┆ …                                                ┆ …   ┆ …        ┆ …      ┆ …       ┆ …       ┆ …       ┆ …            ┆ …          ┆ …    │
+│ EMEA/H/C/005287  ┆ Vyepti                                           ┆ 16  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 50         ┆ 0    │
+│ EMEA/H/C/005422  ┆ Wegovy                                           ┆ 230 ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 149        ┆ 0    │
+│ EMEA/H/C/005493  ┆ Qalsody                                          ┆ 27  ┆ 0        ┆ 0      ┆ 46      ┆ 0       ┆ 0       ┆ 0            ┆ 23         ┆ 0    │
+│ EMEA/H/C/005524  ┆ Tepmetko                                         ┆ 19  ┆ 0        ┆ 0      ┆ 0       ┆ 141     ┆ 0       ┆ 0            ┆ 19         ┆ 0    │
+│ EMEA/H/C/005556  ┆ Oyavas                                           ┆ 248 ┆ 0        ┆ 0      ┆ 0       ┆ 44      ┆ 348     ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/005637  ┆ Amversio                                         ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 24           ┆ 0          ┆ 0    │
+│ EMEA/H/C/005652  ┆ Bekemv                                           ┆ 0   ┆ 0        ┆ 0      ┆ 103     ┆ 0       ┆ 0       ┆ 0            ┆ 73         ┆ 0    │
+│ EMEA/H/C/005863  ┆ Jaypirca                                         ┆ 87  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 9          ┆ 0    │
+│ EMEA/H/C/005865  ┆ Tecvayli                                         ┆ 21  ┆ 0        ┆ 0      ┆ 146     ┆ 398     ┆ 0       ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/005900  ┆ Rezzayo                                          ┆ 35  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 10   │
+│ EMEA/H/C/005961  ┆ Tolvaptan Accord                                 ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 96         ┆ 0    │
+│ EMEA/H/C/005973  ┆ Paxlovid                                         ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 19         ┆ 0    │
+│ EMEA/H/C/005975  ┆ Tuzulby                                          ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 180        ┆ 0    │
+│ EMEA/H/C/005985  ┆ Tepkinly                                         ┆ 217 ┆ 0        ┆ 0      ┆ 97      ┆ 218     ┆ 0       ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/006123  ┆ Gohibic                                          ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 26   │
+│ EMEA/H/C/006179  ┆ Nintedanib Accord                                ┆ 35  ┆ 0        ┆ 6      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 94   │
+│ EMEA/H/C/006192  ┆ Vgenfli                                          ┆ 25  ┆ 0        ┆ 0      ┆ 55      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 19   │
+│ EMEA/H/C/006219  ┆ Dazublys                                         ┆ 96  ┆ 0        ┆ 0      ┆ 57      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 56   │
+│ EMEA/H/C/006239  ┆ Degevma                                          ┆ 25  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 89   │
+│ EMEA/H/C/006267  ┆ Capvaxive                                        ┆ 8   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 45         ┆ 0    │
+│ EMEA/H/C/006268  ┆ Conexxence                                       ┆ 6   ┆ 0        ┆ 0      ┆ 42      ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 57   │
+│ EMEA/H/C/006279  ┆ Kyinsu                                           ┆ 25  ┆ 3        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 75   │
+│ EMEA/H/C/006302  ┆ Pomalidomide Teva                                ┆ 207 ┆ 0        ┆ 0      ┆ 0       ┆ 246     ┆ 0       ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/006339  ┆ Pavblu                                           ┆ 23  ┆ 0        ┆ 0      ┆ 135     ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 19   │
+│ EMEA/H/C/006382  ┆ Alyftrek                                         ┆ 55  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 30   │
+│ EMEA/H/C/006426  ┆ Kayshild                                         ┆ 64  ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 96   │
+│ EMEA/H/C/006451  ┆ Imdylltra                                        ┆ 8   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 174     ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/006622  ┆ Anktiva                                          ┆ 18  ┆ 0        ┆ 0      ┆ 76      ┆ 0       ┆ 0       ┆ 18           ┆ 0          ┆ 0    │
+│ EMEA/H/C/006624  ┆ Palbociclib Viatris                              ┆ 64  ┆ 0        ┆ 5      ┆ 32      ┆ 0       ┆ 105     ┆ 0            ┆ 0          ┆ 0    │
+│ EMEA/H/C/006711  ┆ Tafamidis Accord                                 ┆ 2   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 0            ┆ 0          ┆ 8    │
+└──────────────────┴──────────────────────────────────────────────────┴─────┴──────────┴────────┴─────────┴─────────┴─────────┴──────────────┴────────────┴──────┘
+== contexts by sourceFrom, per product
+shape: (123, 9)
+┌──────────────────┬──────────────────────────────────────────────────┬─────┬──────────┬────────┬─────────┬─────────┬─────────┬──────┐
+│ emaProductNumber ┆ medicineName                                     ┆ row ┆ footnote ┆ column ┆ caption ┆ heading ┆ section ┆ null │
+│ ---              ┆ ---                                              ┆ --- ┆ ---      ┆ ---    ┆ ---     ┆ ---     ┆ ---     ┆ ---  │
+│ str              ┆ str                                              ┆ u32 ┆ u32      ┆ u32    ┆ u32     ┆ u32     ┆ u32     ┆ u32  │
+╞══════════════════╪══════════════════════════════════════════════════╪═════╪══════════╪════════╪═════════╪═════════╪═════════╪══════╡
+│ EMEA/H/C/000112  ┆ Twinrix Adult                                    ┆ 30  ┆ 0        ┆ 0      ┆ 28      ┆ 41      ┆ 0       ┆ 4    │
+│ EMEA/H/C/000132  ┆ Tasmar                                           ┆ 5   ┆ 1        ┆ 0      ┆ 0       ┆ 59      ┆ 0       ┆ 20   │
+│ EMEA/H/C/000169  ┆ Exelon                                           ┆ 9   ┆ 0        ┆ 0      ┆ 64      ┆ 2       ┆ 0       ┆ 346  │
+│ EMEA/H/C/000233  ┆ Cetrotide                                        ┆ 4   ┆ 0        ┆ 0      ┆ 0       ┆ 22      ┆ 0       ┆ 0    │
+│ EMEA/H/C/000249  ┆ Sustiva                                          ┆ 47  ┆ 10       ┆ 0      ┆ 0       ┆ 149     ┆ 0       ┆ 0    │
+│ EMEA/H/C/000254  ┆ Renagel                                          ┆ 17  ┆ 18       ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 35   │
+│ EMEA/H/C/000297  ┆ Myocet liposomal (previously Myocet)             ┆ 0   ┆ 0        ┆ 0      ┆ 141     ┆ 55      ┆ 0       ┆ 0    │
+│ EMEA/H/C/000379  ┆ Cancidas (previously Caspofungin MSD)            ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 259     ┆ 0       ┆ 12   │
+│ EMEA/H/C/000408  ┆ Inductos                                         ┆ 1   ┆ 0        ┆ 0      ┆ 0       ┆ 43      ┆ 0       ┆ 7    │
+│ EMEA/H/C/000481  ┆ Humira                                           ┆ 12  ┆ 26       ┆ 0      ┆ 0       ┆ 139     ┆ 567     ┆ 0    │
+│ EMEA/H/C/000501  ┆ Bonviva                                          ┆ 3   ┆ 21       ┆ 0      ┆ 32      ┆ 112     ┆ 0       ┆ 15   │
+│ EMEA/H/C/000514  ┆ Fuzeon                                           ┆ 0   ┆ 0        ┆ 0      ┆ 62      ┆ 0       ┆ 68      ┆ 0    │
+│ EMEA/H/C/000581  ┆ Kivexa                                           ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 68      ┆ 0       ┆ 69   │
+│ EMEA/H/C/000619  ┆ Fosavance                                        ┆ 0   ┆ 8        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 77   │
+│ EMEA/H/C/000626  ┆ Neupro                                           ┆ 0   ┆ 35       ┆ 0      ┆ 53      ┆ 909     ┆ 0       ┆ 0    │
+│ EMEA/H/C/000668  ┆ Ganfort                                          ┆ 1   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 216     ┆ 157  │
+│ EMEA/H/C/000709  ┆ Sprycel                                          ┆ 0   ┆ 1        ┆ 0      ┆ 221     ┆ 142     ┆ 285     ┆ 0    │
+│ EMEA/H/C/000717  ┆ Revlimid                                         ┆ 81  ┆ 0        ┆ 0      ┆ 958     ┆ 353     ┆ 0       ┆ 0    │
+│ EMEA/H/C/000746  ┆ Invega                                           ┆ 184 ┆ 46       ┆ 0      ┆ 0       ┆ 133     ┆ 0       ┆ 288  │
+│ EMEA/H/C/000771  ┆ Galvus                                           ┆ 0   ┆ 3        ┆ 0      ┆ 0       ┆ 101     ┆ 4       ┆ 0    │
+│ EMEA/H/C/000802  ┆ Mepact                                           ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 343     ┆ 0    │
+│ EMEA/H/C/000823  ┆ Thalidomide BMS (previously Thalidomide Celgene) ┆ 51  ┆ 0        ┆ 0      ┆ 61      ┆ 32      ┆ 0       ┆ 24   │
+│ EMEA/H/C/000918  ┆ Filgrastim Hexal                                 ┆ 0   ┆ 2        ┆ 0      ┆ 0       ┆ 203     ┆ 0       ┆ 30   │
+│ EMEA/H/C/001036  ┆ Biopoin                                          ┆ 2   ┆ 0        ┆ 0      ┆ 0       ┆ 40      ┆ 26      ┆ 2    │
+│ EMEA/H/C/001086  ┆ Olanzapine Glenmark Europe                       ┆ 111 ┆ 47       ┆ 0      ┆ 81      ┆ 59      ┆ 0       ┆ 158  │
+│ EMEA/H/C/001093  ┆ Irbesartan Teva                                  ┆ 24  ┆ 0        ┆ 0      ┆ 0       ┆ 90      ┆ 0       ┆ 0    │
+│ EMEA/H/C/001097  ┆ Controloc Control                                ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 67   │
+│ EMEA/H/C/001106  ┆ Elonva                                           ┆ 0   ┆ 4        ┆ 0      ┆ 6       ┆ 70      ┆ 0       ┆ 0    │
+│ EMEA/H/C/001114  ┆ Onbrez Breezhaler                                ┆ 25  ┆ 0        ┆ 0      ┆ 0       ┆ 55      ┆ 0       ┆ 0    │
+│ EMEA/H/C/001178  ┆ Olanzapine Apotex                                ┆ 65  ┆ 90       ┆ 0      ┆ 123     ┆ 537     ┆ 0       ┆ 80   │
+│ …                ┆ …                                                ┆ …   ┆ …        ┆ …      ┆ …       ┆ …       ┆ …       ┆ …    │
+│ EMEA/H/C/005287  ┆ Vyepti                                           ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 3       ┆ 63      ┆ 0    │
+│ EMEA/H/C/005422  ┆ Wegovy                                           ┆ 14  ┆ 5        ┆ 0      ┆ 104     ┆ 250     ┆ 0       ┆ 6    │
+│ EMEA/H/C/005493  ┆ Qalsody                                          ┆ 15  ┆ 0        ┆ 0      ┆ 46      ┆ 10      ┆ 0       ┆ 25   │
+│ EMEA/H/C/005524  ┆ Tepmetko                                         ┆ 38  ┆ 0        ┆ 0      ┆ 0       ┆ 141     ┆ 0       ┆ 0    │
+│ EMEA/H/C/005556  ┆ Oyavas                                           ┆ 3   ┆ 57       ┆ 0      ┆ 118     ┆ 246     ┆ 216     ┆ 0    │
+│ EMEA/H/C/005637  ┆ Amversio                                         ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 24   │
+│ EMEA/H/C/005652  ┆ Bekemv                                           ┆ 1   ┆ 0        ┆ 0      ┆ 103     ┆ 1       ┆ 71      ┆ 0    │
+│ EMEA/H/C/005863  ┆ Jaypirca                                         ┆ 0   ┆ 0        ┆ 0      ┆ 87      ┆ 0       ┆ 0       ┆ 9    │
+│ EMEA/H/C/005865  ┆ Tecvayli                                         ┆ 0   ┆ 1        ┆ 0      ┆ 0       ┆ 564     ┆ 0       ┆ 0    │
+│ EMEA/H/C/005900  ┆ Rezzayo                                          ┆ 3   ┆ 0        ┆ 0      ┆ 32      ┆ 10      ┆ 0       ┆ 0    │
+│ EMEA/H/C/005961  ┆ Tolvaptan Accord                                 ┆ 0   ┆ 2        ┆ 0      ┆ 0       ┆ 16      ┆ 78      ┆ 0    │
+│ EMEA/H/C/005973  ┆ Paxlovid                                         ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 19   │
+│ EMEA/H/C/005975  ┆ Tuzulby                                          ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 0       ┆ 0       ┆ 180  │
+│ EMEA/H/C/005985  ┆ Tepkinly                                         ┆ 21  ┆ 0        ┆ 0      ┆ 0       ┆ 511     ┆ 0       ┆ 0    │
+│ EMEA/H/C/006123  ┆ Gohibic                                          ┆ 8   ┆ 0        ┆ 0      ┆ 0       ┆ 14      ┆ 0       ┆ 4    │
+│ EMEA/H/C/006179  ┆ Nintedanib Accord                                ┆ 34  ┆ 0        ┆ 0      ┆ 12      ┆ 22      ┆ 0       ┆ 67   │
+│ EMEA/H/C/006192  ┆ Vgenfli                                          ┆ 0   ┆ 6        ┆ 0      ┆ 49      ┆ 44      ┆ 0       ┆ 0    │
+│ EMEA/H/C/006219  ┆ Dazublys                                         ┆ 15  ┆ 0        ┆ 0      ┆ 57      ┆ 0       ┆ 0       ┆ 137  │
+│ EMEA/H/C/006239  ┆ Degevma                                          ┆ 19  ┆ 0        ┆ 0      ┆ 0       ┆ 62      ┆ 0       ┆ 33   │
+│ EMEA/H/C/006267  ┆ Capvaxive                                        ┆ 8   ┆ 0        ┆ 0      ┆ 0       ┆ 33      ┆ 0       ┆ 12   │
+│ EMEA/H/C/006268  ┆ Conexxence                                       ┆ 25  ┆ 0        ┆ 0      ┆ 0       ┆ 32      ┆ 0       ┆ 48   │
+│ EMEA/H/C/006279  ┆ Kyinsu                                           ┆ 8   ┆ 2        ┆ 0      ┆ 38      ┆ 55      ┆ 0       ┆ 0    │
+│ EMEA/H/C/006302  ┆ Pomalidomide Teva                                ┆ 60  ┆ 28       ┆ 0      ┆ 146     ┆ 60      ┆ 0       ┆ 159  │
+│ EMEA/H/C/006339  ┆ Pavblu                                           ┆ 17  ┆ 4        ┆ 0      ┆ 93      ┆ 63      ┆ 0       ┆ 0    │
+│ EMEA/H/C/006382  ┆ Alyftrek                                         ┆ 40  ┆ 0        ┆ 0      ┆ 0       ┆ 16      ┆ 0       ┆ 29   │
+│ EMEA/H/C/006426  ┆ Kayshild                                         ┆ 2   ┆ 5        ┆ 0      ┆ 0       ┆ 153     ┆ 0       ┆ 0    │
+│ EMEA/H/C/006451  ┆ Imdylltra                                        ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 137     ┆ 45      ┆ 0    │
+│ EMEA/H/C/006622  ┆ Anktiva                                          ┆ 36  ┆ 0        ┆ 0      ┆ 76      ┆ 0       ┆ 0       ┆ 0    │
+│ EMEA/H/C/006624  ┆ Palbociclib Viatris                              ┆ 0   ┆ 0        ┆ 0      ┆ 71      ┆ 0       ┆ 135     ┆ 0    │
+│ EMEA/H/C/006711  ┆ Tafamidis Accord                                 ┆ 0   ┆ 0        ┆ 0      ┆ 0       ┆ 10      ┆ 0       ┆ 0    │
+└──────────────────┴──────────────────────────────────────────────────┴─────┴──────────┴────────┴─────────┴─────────┴─────────┴──────┘
+== contexts by level, overall: {'treatmentFrom': {'caption': 4425, 'column': 3699, 'footnote': 345, 'heading': 4948, 'indication': 6429, 'main_regimen': 1185, 'null': 6353, 'row': 7706, 'section': 1289}, 'sourceFrom': {'caption': 7875, 'column': 41, 'footnote': 682, 'heading': 16195, 'null': 6013, 'row': 2258, 'section': 3315}}
+== scope packets
+Keytruda: {'scope': 40, 'unstated': 10}
+Ibrance: {'scope': 40}
+Thalidomide BMS: {'scope': 40}
+Kyinsu: {'scope': 3, 'unstated': 10}
+Onbrez: {'scope': 40}
+Ultibro: {'unstated': 10}
+Afstyla: {'scope': 40}
+Kaftrio: {'scope': 40}
+Kalydeco: {'scope': 40, 'unstated': 10}
+Rybelsus: {'scope': 40}
+== footnotes: marks_resolved / marks, by product
+shape: (101, 5)
+┌──────────────────┬───────┬──────────┬───────┬──────────────────────────────────────────────────┐
+│ emaProductNumber ┆ marks ┆ resolved ┆ share ┆ medicineName                                     │
+│ ---              ┆ ---   ┆ ---      ┆ ---   ┆ ---                                              │
+│ str              ┆ u32   ┆ u32      ┆ f64   ┆ str                                              │
+╞══════════════════╪═══════╪══════════╪═══════╪══════════════════════════════════════════════════╡
+│ EMEA/H/C/001093  ┆ 17    ┆ 0        ┆ 0.0   ┆ Irbesartan Teva                                  │
+│ EMEA/H/C/002511  ┆ 11    ┆ 0        ┆ 0.0   ┆ Telmisartan Teva Pharma                          │
+│ EMEA/H/C/005178  ┆ 28    ┆ 6        ┆ 0.214 ┆ Cabazitaxel Accord                               │
+│ EMEA/H/C/000249  ┆ 24    ┆ 10       ┆ 0.417 ┆ Sustiva                                          │
+│ EMEA/H/C/000481  ┆ 60    ┆ 28       ┆ 0.467 ┆ Humira                                           │
+│ EMEA/H/C/004320  ┆ 35    ┆ 20       ┆ 0.571 ┆ Hyrimoz                                          │
+│ EMEA/H/C/004751  ┆ 33    ┆ 19       ┆ 0.576 ┆ Trecondi                                         │
+│ EMEA/H/C/006302  ┆ 44    ┆ 28       ┆ 0.636 ┆ Pomalidomide Teva                                │
+│ EMEA/H/C/003985  ┆ 404   ┆ 291      ┆ 0.72  ┆ Opdivo                                           │
+│ EMEA/H/C/004143  ┆ 205   ┆ 162      ┆ 0.79  ┆ Tecentriq                                        │
+│ EMEA/H/C/003820  ┆ 246   ┆ 212      ┆ 0.862 ┆ Keytruda                                         │
+│ EMEA/H/C/001178  ┆ 315   ┆ 278      ┆ 0.883 ┆ Olanzapine Apotex                                │
+│ EMEA/H/C/006219  ┆ 31    ┆ 28       ┆ 0.903 ┆ Dazublys                                         │
+│ EMEA/H/C/000717  ┆ 530   ┆ 497      ┆ 0.938 ┆ Revlimid                                         │
+│ EMEA/H/C/004978  ┆ 371   ┆ 362      ┆ 0.976 ┆ Brukinsa                                         │
+│ EMEA/H/C/000668  ┆ 273   ┆ 271      ┆ 0.993 ┆ Ganfort                                          │
+│ EMEA/H/C/000112  ┆ 2     ┆ 2        ┆ 1.0   ┆ Twinrix Adult                                    │
+│ EMEA/H/C/000132  ┆ 4     ┆ 4        ┆ 1.0   ┆ Tasmar                                           │
+│ EMEA/H/C/000169  ┆ 15    ┆ 15       ┆ 1.0   ┆ Exelon                                           │
+│ EMEA/H/C/000254  ┆ 36    ┆ 36       ┆ 1.0   ┆ Renagel                                          │
+│ EMEA/H/C/000408  ┆ 26    ┆ 26       ┆ 1.0   ┆ Inductos                                         │
+│ EMEA/H/C/000501  ┆ 50    ┆ 50       ┆ 1.0   ┆ Bonviva                                          │
+│ EMEA/H/C/000514  ┆ 4     ┆ 4        ┆ 1.0   ┆ Fuzeon                                           │
+│ EMEA/H/C/000619  ┆ 40    ┆ 40       ┆ 1.0   ┆ Fosavance                                        │
+│ EMEA/H/C/000626  ┆ 322   ┆ 322      ┆ 1.0   ┆ Neupro                                           │
+│ EMEA/H/C/000709  ┆ 43    ┆ 43       ┆ 1.0   ┆ Sprycel                                          │
+│ EMEA/H/C/000746  ┆ 70    ┆ 70       ┆ 1.0   ┆ Invega                                           │
+│ EMEA/H/C/000771  ┆ 3     ┆ 3        ┆ 1.0   ┆ Galvus                                           │
+│ EMEA/H/C/000823  ┆ 48    ┆ 48       ┆ 1.0   ┆ Thalidomide BMS (previously Thalidomide Celgene) │
+│ EMEA/H/C/000918  ┆ 76    ┆ 76       ┆ 1.0   ┆ Filgrastim Hexal                                 │
+│ …                ┆ …     ┆ …        ┆ …     ┆ …                                                │
+│ EMEA/H/C/004976  ┆ 17    ┆ 17       ┆ 1.0   ┆ Vocabria                                         │
+│ EMEA/H/C/005102  ┆ 38    ┆ 38       ┆ 1.0   ┆ Tecartus                                         │
+│ EMEA/H/C/005156  ┆ 44    ┆ 44       ┆ 1.0   ┆ Deferasirox Accord                               │
+│ EMEA/H/C/005182  ┆ 32    ┆ 32       ┆ 1.0   ┆ Trodelvy                                         │
+│ EMEA/H/C/005256  ┆ 33    ┆ 33       ┆ 1.0   ┆ Lupkynis                                         │
+│ EMEA/H/C/005269  ┆ 44    ┆ 44       ┆ 1.0   ┆ Kaftrio                                          │
+│ EMEA/H/C/005422  ┆ 166   ┆ 166      ┆ 1.0   ┆ Wegovy                                           │
+│ EMEA/H/C/005493  ┆ 12    ┆ 12       ┆ 1.0   ┆ Qalsody                                          │
+│ EMEA/H/C/005524  ┆ 111   ┆ 111      ┆ 1.0   ┆ Tepmetko                                         │
+│ EMEA/H/C/005556  ┆ 186   ┆ 186      ┆ 1.0   ┆ Oyavas                                           │
+│ EMEA/H/C/005637  ┆ 4     ┆ 4        ┆ 1.0   ┆ Amversio                                         │
+│ EMEA/H/C/005652  ┆ 7     ┆ 7        ┆ 1.0   ┆ Bekemv                                           │
+│ EMEA/H/C/005863  ┆ 26    ┆ 26       ┆ 1.0   ┆ Jaypirca                                         │
+│ EMEA/H/C/005865  ┆ 122   ┆ 122      ┆ 1.0   ┆ Tecvayli                                         │
+│ EMEA/H/C/005900  ┆ 2     ┆ 2        ┆ 1.0   ┆ Rezzayo                                          │
+│ EMEA/H/C/005961  ┆ 37    ┆ 37       ┆ 1.0   ┆ Tolvaptan Accord                                 │
+│ EMEA/H/C/005973  ┆ 2     ┆ 2        ┆ 1.0   ┆ Paxlovid                                         │
+│ EMEA/H/C/005975  ┆ 46    ┆ 46       ┆ 1.0   ┆ Tuzulby                                          │
+│ EMEA/H/C/005985  ┆ 157   ┆ 157      ┆ 1.0   ┆ Tepkinly                                         │
+│ EMEA/H/C/006192  ┆ 8     ┆ 8        ┆ 1.0   ┆ Vgenfli                                          │
+│ EMEA/H/C/006239  ┆ 27    ┆ 27       ┆ 1.0   ┆ Degevma                                          │
+│ EMEA/H/C/006267  ┆ 22    ┆ 22       ┆ 1.0   ┆ Capvaxive                                        │
+│ EMEA/H/C/006268  ┆ 16    ┆ 16       ┆ 1.0   ┆ Conexxence                                       │
+│ EMEA/H/C/006279  ┆ 26    ┆ 26       ┆ 1.0   ┆ Kyinsu                                           │
+│ EMEA/H/C/006339  ┆ 11    ┆ 11       ┆ 1.0   ┆ Pavblu                                           │
+│ EMEA/H/C/006382  ┆ 9     ┆ 9        ┆ 1.0   ┆ Alyftrek                                         │
+│ EMEA/H/C/006426  ┆ 48    ┆ 48       ┆ 1.0   ┆ Kayshild                                         │
+│ EMEA/H/C/006451  ┆ 19    ┆ 19       ┆ 1.0   ┆ Imdylltra                                        │
+│ EMEA/H/C/006622  ┆ 10    ┆ 10       ┆ 1.0   ┆ Anktiva                                          │
+│ EMEA/H/C/006624  ┆ 32    ┆ 32       ┆ 1.0   ┆ Palbociclib Viatris                              │
+└──────────────────┴───────┴──────────┴───────┴──────────────────────────────────────────────────┘
+overall: {'count': 6093, 'of': 6508, 'share': 0.9362}
+== rows that waited for table structure: {'waitingAll': 1963, 'waitingOnSample': 131, 'rowGone': 4, 'headlined': {'count': 58, 'of': 131, 'share': 0.4427}, 'combinationBand': {'count': 54, 'of': 131, 'share': 0.4122}, 'byAttribution': {'combination': 55, 'gone': 4, 'product': 72}, 'leakDraw': 40}
+== capped units: {'capped_unit_runs': 58, 'halved': 58, 'quartered': 1} failed: 0
+== named checks
+ok   Rybelsus Flatulence: expected product common, found [('product', 'common')]
+ok   Rybelsus Fatigue: expected product common, found [('product', 'common')]
+ok   Rybelsus Increased lipase: expected product common, found [('product', 'common')]
+ok   Rybelsus Increased amylase: expected product common, found [('product', 'common')]
+ok   Rybelsus Cholelithiasis: expected product uncommon, found [('product', 'uncommon')]
+ok   Rybelsus Weight decreased: expected product uncommon, found [('product', 'uncommon')]
+ok   Kalydeco Dizziness: expected product very common, found [('product', 'very common')]
+ok   Kalydeco Influenza: expected combination-scoped common, found [('combination', 'common')]
+ok   Kalydeco Hypoglycaemia: expected combination-scoped common, found [('combination', 'common')]
+Rybelsus 'Gastro-oesophageal reflux disease': {'joined': True, 'fragmentGone': True}
+== Rybelsus hypoglycaemia: rows and entries
+shape: (1, 4)
+┌───────────────┬─────────────┬───────────────────┬──────────────────────────────┐
+│ adverseEvent  ┆ attribution ┆ frequencyCategory ┆ frequencyCategoryRegimen     │
+│ ---           ┆ ---         ┆ ---               ┆ ---                          │
+│ str           ┆ str         ┆ str               ┆ str                          │
+╞═══════════════╪═════════════╪═══════════════════╪══════════════════════════════╡
+│ Hypoglycaemia ┆ combination ┆ very common       ┆ with insulin or sulfonylurea │
+└───────────────┴─────────────┴───────────────────┴──────────────────────────────┘
+shape: (7, 9)
+┌───────────────┬─────────────────────────┬─────────────────────────┬─────────────────────────┬────────────────────────┬────────────────────────┬────────────────────────┬────────────────────────┬────────────────────────┐
+│ adverseEvent  ┆ frequencyByPopulation.t ┆ frequencyByPopulation.f ┆ frequencyByPopulation.f ┆ frequencyByPopulation. ┆ frequencyByPopulation. ┆ frequencyByPopulation. ┆ frequencyByPopulation. ┆ frequencyByPopulation. │
+│ ---           ┆ reatmentDescription     ┆ requencyCategory        ┆ requencyPercent         ┆ regimenType            ┆ regimenPartners        ┆ severityScope          ┆ attribution            ┆ treatmentFrom          │
+│ str           ┆ ---                     ┆ ---                     ┆ ---                     ┆ ---                    ┆ ---                    ┆ ---                    ┆ ---                    ┆ ---                    │
+│               ┆ str                     ┆ str                     ┆ f64                     ┆ str                    ┆ list[str]              ┆ str                    ┆ str                    ┆ str                    │
+╞═══════════════╪═════════════════════════╪═════════════════════════╪═════════════════════════╪════════════════════════╪════════════════════════╪════════════════════════╪════════════════════════╪════════════════════════╡
+│ Hypoglycaemia ┆ semaglutide used with   ┆ common                  ┆ 1.1                     ┆ combination            ┆ ["insulin"]            ┆ severe                 ┆ combination            ┆ row                    │
+│               ┆ insulin                 ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+│ Hypoglycaemia ┆ semaglutide used with a ┆ rare                    ┆ 0.1                     ┆ combination            ┆ ["sulfonylurea"]       ┆ severe                 ┆ combination            ┆ row                    │
+│               ┆ sulfonylurea            ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+│ Hypoglycaemia ┆ oral semaglutide, when  ┆ very common             ┆ null                    ┆ combination            ┆ ["insulin",            ┆ all                    ┆ combination            ┆ row                    │
+│               ┆ used with insulin or    ┆                         ┆                         ┆                        ┆ "sulfonylurea"]        ┆                        ┆                        ┆                        │
+│               ┆ sulfonylurea            ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+│ Hypoglycaemia ┆ oral semaglutide when   ┆ very common             ┆ null                    ┆ combination            ┆ ["insulin",            ┆ all                    ┆ combination            ┆ row                    │
+│               ┆ used with insulin or    ┆                         ┆                         ┆                        ┆ "sulfonylurea"]        ┆                        ┆                        ┆                        │
+│               ┆ sulfonylurea            ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+│ Hypoglycaemia ┆ oral semaglutide, when  ┆ common                  ┆ null                    ┆ combination            ┆ ["metformin"]          ┆ all                    ┆ combination            ┆ row                    │
+│               ┆ used with other oral    ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+│               ┆ antidiabetic pro…       ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+│ Hypoglycaemia ┆ oral semaglutide when   ┆ common                  ┆ null                    ┆ combination            ┆ ["metformin",          ┆ all                    ┆ combination            ┆ row                    │
+│               ┆ used with other oral    ┆                         ┆                         ┆                        ┆ "pioglitazone", …      ┆                        ┆                        ┆                        │
+│               ┆ antidiabetic prod…      ┆                         ┆                         ┆                        ┆ "sulfonylurea"]        ┆                        ┆                        ┆                        │
+│ Hypoglycaemia ┆ when used with other    ┆ common                  ┆ null                    ┆ combination            ┆ ["oral antidiabetic    ┆ all                    ┆ combination            ┆ row                    │
+│               ┆ oral antidiabetic       ┆                         ┆                         ┆                        ┆ products"]             ┆                        ┆                        ┆                        │
+│               ┆ products                ┆                         ┆                         ┆                        ┆                        ┆                        ┆                        ┆                        │
+└───────────────┴─────────────────────────┴─────────────────────────┴─────────────────────────┴────────────────────────┴────────────────────────┴────────────────────────┴────────────────────────┴────────────────────────┘
+== cut-cell joins: 6 contexts on 4 products
+shape: (4, 3)
+┌──────────────────┬──────────┬───────────────────────────────────────────────────────────────┐
+│ emaProductNumber ┆ contexts ┆ terms                                                         │
+│ ---              ┆ ---      ┆ ---                                                           │
+│ str              ┆ u32      ┆ list[str]                                                     │
+╞══════════════════╪══════════╪═══════════════════════════════════════════════════════════════╡
+│ EMEA/H/C/002386  ┆ 1        ┆ ["International Normalised Ratio (INR) increased"]            │
+│ EMEA/H/C/003728  ┆ 3        ┆ ["Blood creatine phosphokinase MB increased", "Blood creatin… │
+│ EMEA/H/C/004143  ┆ 1        ┆ ["blood creatine phosphokinase increased"]                    │
+│ EMEA/H/C/004953  ┆ 1        ┆ ["Gastro-oesophageal reflux disease"]                         │
+└──────────────────┴──────────┴───────────────────────────────────────────────────────────────┘
+== held-back tables with a component column: 0
+shape: (0, 7)
+┌──────────────────┬──────────────┬────────┬──────────┬──────────┬───────────┬─────────────────┐
+│ emaProductNumber ┆ medicineName ┆ smpcId ┆ tableKey ┆ contexts ┆ component ┆ unstatedProduct │
+│ ---              ┆ ---          ┆ ---    ┆ ---      ┆ ---      ┆ ---       ┆ ---             │
+│ str              ┆ str          ┆ str    ┆ str      ┆ u32      ┆ u32       ┆ u32             │
+╞══════════════════╪══════════════╪════════╪══════════╪══════════╪═══════════╪═════════════════╡
+└──────────────────┴──────────────┴────────┴──────────┴──────────┴───────────┴─────────────────┘
+== rows against A: {'rows': 10548, 'A': 10265, 'gained': {'class': 3, 'combination': 134, 'other_product': 2, 'product': 524}, 'lost': {'class': 3, 'combination': 28, 'component': 1, 'other_product': 5, 'product': 343}}
+== rows against B: {'rows': 10548, 'B': 10245, 'gained': {'class': 3, 'combination': 133, 'other_product': 2, 'product': 522}, 'lost': {'class': 3, 'combination': 22, 'component': 1, 'other_product': 5, 'product': 326}}
+== all-scope entries with a stated band and 0%: {'C': 1, 'A': 6, 'B': 0}
+-> /tmp/claude-1017/s/750408635673/scratchpad/score/rescore/checks/gates.json

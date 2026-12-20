@@ -1,0 +1,6 @@
+full arm, union                                 {'events': [0.884, 0.736], 'category': [0.69, 0.669], 'percent': [0.725, 0.885]}
+full arm, reactions only                        {'events': [0.844, 0.857], 'category': [0.69, 0.685], 'percent': [0.714, 0.91]}
+default arm, union                              {'events': [0.826, 0.727], 'category': [0.661, 0.671], 'percent': [0.725, 0.885]}
+default arm, reactions only                     {'events': [0.791, 0.857], 'category': [0.661, 0.685], 'percent': [0.714, 0.91]}
+gold run on original PDFs (2e), union           {'events': [0.839, 0.747], 'category': [0.924, 0.862], 'percent': [0.867, 0.917]}
+gold run on original PDFs (2e), reactions only  {'events': [0.808, 0.887], 'category': [0.924, 0.881], 'percent': [0.855, 0.94]}

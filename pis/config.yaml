@@ -1568,4 +1568,7 @@ steps:
       medicines_url: https://www.ema.europa.eu/en/documents/report/medicines-output-medicines_json-report_en.json
       documents_url: https://www.ema.europa.eu/en/documents/report/documents-output-epar_documents_json-report_en.json
       destination: input/ema
+      # The previous staging version's input/ema, whose unchanged PDFs are copied. Each new staging
+      # version moves it to the last one.
+      previous: gs://side_effects_staging/ema/2026-12-18/input/ema
   ##################################################################################################

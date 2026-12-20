@@ -23,10 +23,11 @@ if TYPE_CHECKING:
 INDICATION_MODEL = 'side_effects_indication'
 # name of the model in the record store
 INDICATION_EFFORT = 'low'
-INDICATION_MAX_TOKENS = 500
+INDICATION_MAX_TOKENS = 1000
 INDICATION_SCHEMA = {
     'emaProductNumber': pl.String,
     'indicationCombinationOnly': pl.Boolean,
+    'indicationMonotherapyOnly': pl.Boolean,
     'indicationRegimen': pl.String,
     'indicationPartners': pl.List(pl.String),
     'indicationReadError': pl.String,
@@ -60,15 +61,15 @@ def read_indications(
     config: Config,
     client: Any = None,
 ) -> pl.DataFrame:
-    """Read, per product with a section 4.1 text, whether every indication is in combination with named drugs.
+    """Read, per product with a section 4.1 text, whether every indication is in combination with named drugs or alone.
 
     ``texts`` holds per product the text of its section 4.1 (:py:func:`.units.pdf_indication`); a None text sends
     nothing. ``products`` gives each product's ``inn``.
 
     Returns:
         pl.DataFrame: One row per product with a text, with ``emaProductNumber``, ``indicationCombinationOnly``,
-        ``indicationRegimen``, ``indicationPartners`` (canonical, without the product's substances) and
-        ``indicationReadError`` (null on success; the fields are null on error).
+        ``indicationMonotherapyOnly``, ``indicationRegimen``, ``indicationPartners`` (canonical, without the
+        product's substances) and ``indicationReadError`` (null on success; the fields are null on error).
 
     Raises:
         ComputeAborted: If there is something to read, no client is given and the workspace id variable is unset.
@@ -111,6 +112,7 @@ def read_indications(
         rows.append({
             'emaProductNumber': product,
             'indicationCombinationOnly': read.combination_only if read else None,
+            'indicationMonotherapyOnly': read.monotherapy_only if read else None,
             'indicationRegimen': read.regimen if read else None,
             'indicationPartners': _partners(read.partners, _substances(inn.get(product))) if read else None,
             'indicationReadError': None if read else errors.get(record, 'failed'),
@@ -136,13 +138,64 @@ def merge_indications(regimens: pl.DataFrame, indications: pl.DataFrame) -> pl.D
         .list.sort()
     )
     return regimens.join(indications, on='emaProductNumber', how='full', coalesce=True).with_columns(
-        studiedWith=pl
-        .when(combination)
-        .then(pl.coalesce('studiedWith', 'indicationRegimen'))
-        .otherwise(pl.col('studiedWith')),
-        studiedWithPartners=pl.when(combination).then(union).otherwise(pl.col('studiedWithPartners')),
-        hasDrugAloneData=pl
-        .when(combination)
-        .then(pl.col('hasDrugAloneData').fill_null(value=False))
-        .otherwise(pl.col('hasDrugAloneData')),
+        _combination_reads(combination, union)
+    )
+
+
+def _combination_reads(combination: pl.Expr, union: pl.Expr) -> list[pl.Expr]:
+    return [
+        pl.when(combination).then(pl.coalesce('studiedWith', 'indicationRegimen')).otherwise(pl.col('studiedWith')),
+        pl.when(combination).then(union).otherwise(pl.col('studiedWithPartners')).alias('studiedWithPartners'),
+        pl.when(combination).then(pl.lit(value=False)).otherwise(pl.col('hasDrugAloneData')).alias('hasDrugAloneData'),
+    ]
+
+
+def unbacked_drug_alone(merged: pl.DataFrame, labelled: pl.DataFrame) -> pl.DataFrame:
+    """The merged reads, with a drug-alone read no context backs dropped for a 4.1 combination-only read with partners.
+
+    A product whose main-regimen read finds drug-alone data, whose 4.1 read is ``combination_only`` and names
+    partners, and none of whose ``labelled`` contexts states the drug alone (``regimenType`` ``alone`` from a 4.8
+    level, not a label default, nor a text naming only the product: it takes the main regimen the read gives,
+    ``productOnly``, so it never raises the read itself) takes the 4.1 read as :py:func:`merge_indications` does
+    without drug-alone data: Myocet liposomal "in combination with cyclophosphamide", whose 4.8 only names the
+    product. A 4.1 read without partners never does (D54, Thiotepa Riemser "with other chemotherapy medicinal
+    products").
+    """
+    if 'indicationCombinationOnly' not in merged.columns:
+        return merged
+    named = pl.col('productOnly').fill_null(value=False) if 'productOnly' in labelled.columns else pl.lit(value=False)
+    backed = (
+        labelled
+        .filter(
+            (pl.col('regimenType') == 'alone') & ~pl.col('treatmentFrom').is_in(['main_regimen', 'indication']) & ~named
+        )
+        .select('emaProductNumber')
+        .unique()
+        .with_columns(backed=pl.lit(value=True))
+    )
+    unbacked = (
+        pl.col('hasDrugAloneData').fill_null(value=False)
+        & pl.col('indicationCombinationOnly').fill_null(value=False)
+        & (pl.col('indicationPartners').fill_null([]).list.len() > 0)
+        & ~pl.col('backed').fill_null(value=False)
+    )
+    union = (
+        pl
+        .concat_list(pl.col('studiedWithPartners').fill_null([]), pl.col('indicationPartners').fill_null([]))
+        .list.unique()
+        .list.sort()
+    )
+    return (
+        merged
+        .join(backed, on='emaProductNumber', how='left', maintain_order='left')
+        .with_columns(unbacked.alias('unbacked'))
+        .with_columns(
+            pl
+            .when('unbacked')
+            .then(pl.lit(None, dtype=pl.String))
+            .otherwise(pl.col('studiedWith'))
+            .alias('studiedWith')
+        )
+        .with_columns(_combination_reads(pl.col('unbacked'), union))
+        .drop('backed', 'unbacked')
     )

@@ -14,13 +14,18 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_EFFORT,
     EXTRACT_MAX_TOKENS,
     extract_units,
-    merge_halves,
+    merge_parts,
     needs_retry,
     record_text,
     side_effects_revision,
 )
-from pts.transformers.clinical_mira.side_effects.schemas import SideEffectExtraction, load_prompt
+from pts.transformers.clinical_mira.side_effects.schemas import (
+    SideEffectExtraction,
+    SideEffectExtractionV8,
+    load_prompt,
+)
 from pts.transformers.clinical_mira.side_effects.units import UNIT_RENDER_VERSION, Unit
+from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 
 
 class FakeBatches:
@@ -124,7 +129,14 @@ def test_effort_changes_revision(tmp_path: Path) -> None:
 
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
     low, medium = (
-        side_effects_revision('claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, e, EXTRACT_MAX_TOKENS)
+        side_effects_revision(
+            'claude-haiku-5-5',
+            load_prompt('extract_v8'),
+            UNIT_RENDER_VERSION,
+            e,
+            EXTRACT_MAX_TOKENS,
+            schema=SideEffectExtractionV8,
+        )
         for e in ('low', 'medium')
     )
     assert low != medium
@@ -151,11 +163,16 @@ def test_prompt_changes_revision(tmp_path: Path) -> None:
     assert set(records['model_revision'].unique().to_list()) == {v3, v4, v5, v6, v7}
 
 
-def test_extract_units_uses_v7_by_default(tmp_path: Path) -> None:
+def test_extract_units_uses_v8_by_default(tmp_path: Path) -> None:
     _extract(tmp_path, FakeBatches(), 0)
 
     expected = side_effects_revision(
-        'claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
+        'claude-haiku-5-5',
+        load_prompt('extract_v8'),
+        UNIT_RENDER_VERSION,
+        EXTRACT_EFFORT,
+        EXTRACT_MAX_TOKENS,
+        schema=SideEffectExtractionV8,
     )
     records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
     revisions = records['model_revision'].unique().to_list()
@@ -268,12 +285,176 @@ def _event_output(term: str) -> str:
     return json.dumps({'adverse_events': [event]})
 
 
-def test_merge_halves_concatenates_events() -> None:
+def test_merge_parts_concatenates_events() -> None:
     merged = SideEffectExtraction.model_validate_json(
-        merge_halves(_event_output('Contusion'), _event_output('Angioedema'))
+        merge_parts([_event_output('Contusion'), _event_output('Angioedema')], SideEffectExtraction)
     )
 
     assert [event.adverse_event for event in merged.adverse_events] == ['Contusion', 'Angioedema']
+
+
+# Kalydeco (EMEA/H/C/002494) section 4.8, Table 4 and its footnotes
+KALYDECO_DAGGER = (
+    'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+    'ivacaftor/tezacaftor/elexacaftor.'
+)
+KALYDECO_STAR = (
+    'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+    'tezacaftor/ivacaftor.'
+)
+KALYDECO_TABLE_4 = (
+    'Table 4 reflects the adverse reactions observed with ivacaftor monotherapy in clinical trials (placebo-'
+    'controlled and uncontrolled studies)'
+)
+KALYDECO_ADDITIONAL = (
+    'Additional adverse reactions observed with ivacaftor in a combination regimen with tezacaftor/ivacaftor '
+    'and/or in a combination regimen with ivacaftor/tezacaftor/elexacaftor are also provided in Table 4.'
+)
+KALYDECO_TRANSAMINASES = (
+    'During the 48-week placebo-controlled studies 770-102 and 770-103 of ivacaftor as monotherapy in patients aged '
+    '6 years and older'
+)
+
+
+def _v8_output(term: str, footnotes: list[tuple[str, str]], scopes: list[tuple[str, str, str | None]]) -> str:
+    context = {
+        'frequency_word': 'common',
+        'evidence_quote': f'{term}† common',
+        'source': 'clinical_trial',
+        'table_number': 'Table 4',
+        'table_caption': 'Table 4: Adverse reactions',
+        'column_header': 'Frequency',
+        'row_marks': ['†'],
+    }
+    event = {'adverse_event': term, 'assertion': 'observed', 'contexts': [context]}
+    return json.dumps({
+        'adverse_events': [event],
+        'footnotes': [{'marker': m, 'text': t, 'table_number': 'Table 4'} for m, t in footnotes],
+        'scope_statements': [
+            {'text': t, 'treatment': treatment, 'source': 'clinical_trial', 'applies_to': a}
+            for t, a, treatment in scopes
+        ],
+    })
+
+
+def test_merge_parts_keeps_footnotes_once() -> None:
+    first = _v8_output('Influenza', [('*', KALYDECO_STAR), ('†', KALYDECO_DAGGER)], [])
+    second = _v8_output('Hypoglycaemia', [('†', KALYDECO_DAGGER)], [])
+
+    merged = SideEffectExtractionV8.model_validate_json(merge_parts([first, second], SideEffectExtractionV8))
+
+    assert [event.adverse_event for event in merged.adverse_events] == ['Influenza', 'Hypoglycaemia']
+    assert [(f.marker, f.text) for f in merged.footnotes] == [('*', KALYDECO_STAR), ('†', KALYDECO_DAGGER)]
+    assert merged.adverse_events[1].contexts[0].row_marks == ['†']
+
+
+def test_merge_parts_keeps_a_footnote_of_another_table() -> None:
+    first = _v8_output('Influenza', [('†', KALYDECO_DAGGER)], [])
+    other = json.loads(_v8_output('Hypoglycaemia', [('†', KALYDECO_DAGGER)], []))
+    other['footnotes'][0]['table_number'] = None
+
+    merged = SideEffectExtractionV8.model_validate_json(merge_parts([first, json.dumps(other)], SideEffectExtractionV8))
+
+    assert [f.table_number for f in merged.footnotes] == ['Table 4', None]
+
+
+def test_merge_parts_keeps_scope_order() -> None:
+    table = (KALYDECO_TABLE_4, 'Table 4', 'ivacaftor monotherapy')
+    additional = (KALYDECO_ADDITIONAL, 'Table 4', 'ivacaftor in a combination regimen with tezacaftor/ivacaftor')
+    following = (KALYDECO_TRANSAMINASES, 'following text', 'ivacaftor as monotherapy')
+    first = _v8_output('Influenza', [], [table, additional])
+    second = _v8_output('Hypoglycaemia', [], [additional, following])
+
+    merged = SideEffectExtractionV8.model_validate_json(merge_parts([first, second], SideEffectExtractionV8))
+
+    assert [(s.text, s.applies_to) for s in merged.scope_statements] == [
+        (KALYDECO_TABLE_4, 'Table 4'),
+        (KALYDECO_ADDITIONAL, 'Table 4'),
+        (KALYDECO_TRANSAMINASES, 'following text'),
+    ]
+
+
+def test_v7_revision_unchanged() -> None:
+    revision = side_effects_revision('claude-haiku-5-5', load_prompt('extract_v7'), 1, 'medium', 32000)
+
+    assert revision == 'efc671f659fab89beef1c6b47bbdfc42a27d193a89f25ab298ad9dd2c02ea5dc'
+
+
+def test_v8_revision_unchanged() -> None:
+    # the sample's stored v8 records carry over to the full run only while this holds
+    revision = SIDE_EFFECTS_EMA.revisions('claude-sonnet-5-5')['claude-haiku-5-5']
+
+    assert revision == '3c6af1d4089cc07d786fdcf56147423aca87c0246e65dd928920795f2b7c8cd2'
+
+
+def test_v8_revision_differs_and_uses_v8_schema(tmp_path: Path) -> None:
+    batches = FakeBatches()
+    extract_units(
+        UNITS, run=0, store_uri=str(tmp_path / 'store'), snapshot='v1', config=_config(tmp_path),
+        client=_client(batches), prompt='extract_v8',
+    )  # fmt: skip
+
+    v8 = load_prompt('extract_v8')
+    expected = side_effects_revision(
+        'claude-haiku-5-5', v8, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS, schema=SideEffectExtractionV8
+    )
+    v7_schema = side_effects_revision('claude-haiku-5-5', v8, UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS)
+    v7 = side_effects_revision(
+        'claude-haiku-5-5', load_prompt('extract_v7'), UNIT_RENDER_VERSION, EXTRACT_EFFORT, EXTRACT_MAX_TOKENS
+    )
+    assert len({expected, v7_schema, v7}) == 3
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert records['model_revision'].unique().to_list() == [expected]
+    schema = batches.created[0][0]['params']['output_config']['format']['schema']
+    assert {'adverse_events', 'footnotes', 'scope_statements'} <= set(schema['properties'])
+
+
+def test_extract_v8_prompt_rules() -> None:
+    prompt = load_prompt('extract_v8')
+    phrases = (
+        'table_number',
+        'row_marks',
+        'term_as_written',
+        'footnotes',
+        'capecitabine monotherapy',
+        'SPRYCEL used as single-agent therapy',
+        'palonosetron alone',
+        'patient_population',
+        'retinal photocoagulation',
+        'Grade ≥ 3 of',
+        'scope_statements',
+        'following text',
+        'The evidence_quote must contain the adverse event term',
+        'led to discontinuation',
+        'whole sentence',
+    )
+    for phrase in phrases:
+        assert phrase in prompt
+
+
+def test_extract_v8_keeps_the_v7_quote_rules() -> None:
+    v8 = load_prompt('extract_v8')
+    quote_rules = [line for line in load_prompt('extract_v7').splitlines() if 'evidence_quote' in line]
+
+    assert quote_rules
+    for rule in quote_rules:
+        assert rule in v8
+
+
+def test_extract_units_quarter_attempt_names(tmp_path: Path) -> None:
+    extract_units(
+        UNITS,
+        run=1,
+        store_uri=str(tmp_path / 'store'),
+        snapshot='v1',
+        config=_config(tmp_path),
+        client=_client(FakeBatches()),
+        attempt=4,
+    )
+
+    assert [p.name.endswith('-run1-quarter.json') for p in (tmp_path / 'store' / 'batches').iterdir()] == [True]
+    records = read_records(str(tmp_path / 'store' / 'side_effects_extract'), _config(tmp_path), pl.String())
+    assert sorted(records['text'].to_list()) == ['u1|run=1|attempt=4', 'u2|run=1|attempt=4']
 
 
 def test_extract_units_half_attempt_names(tmp_path: Path) -> None:

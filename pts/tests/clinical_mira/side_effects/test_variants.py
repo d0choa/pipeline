@@ -48,6 +48,12 @@ def test_keytruda_immune_mediated_severe_skin_reactions_folds():
     assert {e['severityScope'] for e in row['frequencyByPopulation']} == {'all'}
 
 
+def test_keytruda_immune_mediated_adverse_reactions_do_not_fold_into_adverse_reactions():
+    """A qualified grouping does not fold into a generic one: the generic row is no event of its own."""
+    rows = [ctx('1', 'adverse reactions', frequencyWord='very common'), ctx('2', 'immune-mediated adverse reactions')]
+    assert _terms(rows) == ['adverse reactions', 'immune-mediated adverse reactions']
+
+
 def test_keytruda_severe_infusion_reaction_is_a_scoped_entry():
     rows = [
         ctx('1', 'infusion-related reaction', frequencyPercent=3.4),

@@ -100,3 +100,37 @@ Notes: `research/prior-art-and-benchmarks.md`, `research/label-sources.md`,
   - The findings not fixed are in the backlog for plan C.
 - **Claude:** $7.31 of the $12 budget.
 - **Decisions:** D49–D58. Note: `research/2026-12-17-part-b-rebuild.md`.
+
+## 2026-12-18 to 2026-12-20 — Part C sample: v8 extraction, four rule rounds, gates pass
+
+- **Intake (2026-12-18):** 1,958 labels, 1,574 authorised and 384 formerly authorised (D64). The 31 products the
+  old join dropped are in. The run took 71 minutes, with 1,474 PDFs copied and 484 fetched. Docetaxel Mylan 002317
+  is missing: its label is filed under a never-authorised sibling.
+- **Sample:** 123 labels extracted with v8 (D59). Snapshot `3c6af1d4089c-pee3513f2`.
+  - 0 products failed; 2.7% of unit-runs were capped.
+  - The run cost $9.80, plus $0.06 for Tecentriq recall.
+  - Measured v8 rate: $0.00327 per unit-run.
+- **First gates widely off.** OnSIDES default recall fell by 0.17–0.20, and gold category recall fell to 0.690. A
+  read-only diagnosis found most causes rule-level.
+- **Rule rounds,** each rescored from the stored records for cents:
+  - R1 + R2, logic 12;
+  - R3, logic 13;
+  - R4, logic 14, snapshot `3c6af1d4089c-p45779531`.
+
+  David approved each round.
+- **R4 readers: all sample reader gates pass.**
+  - Leak: 0 of 40.
+  - Scope on regimen: 95.6%.
+  - Kaftrio and Kalydeco attribution: 96.6%.
+  - Revlimid p30–32: 147 of 148 right.
+  - The rule-level gates pass on David's bar readings.
+- **Still failing:**
+  - OnSIDES default recall with Revlimid: 0.692 against 0.765. Without Revlimid it is 0.808, level with A.
+  - The concept arms without Revlimid.
+  - Gold events and percent precision, which wait for v9.
+- **Not measured:** the judge and Tecentriq recall.
+- **Claude:** about $9.89 of the $15 budget.
+- **Decisions:** D59–D74. Note: `research/2026-12-18-part-c-sample.md`.
+- **Full run requested:** about $110 for 1,958 labels, `max_judge` 2000. Two prerequisites come first: the Docetaxel
+  Mylan intake rule and the `names_another_trial` fix. D58 still needs David's confirmation. The request is the last
+  section of the note.

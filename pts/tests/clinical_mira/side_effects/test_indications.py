@@ -2,7 +2,13 @@ from pathlib import Path
 
 import polars as pl
 
-from pts.transformers.clinical_mira.side_effects.indications import merge_indications, read_indications
+from pts.transformers.clinical_mira.side_effects import indications
+from pts.transformers.clinical_mira.side_effects.indications import (
+    indication_revision,
+    merge_indications,
+    read_indications,
+    unbacked_drug_alone,
+)
 from tests.clinical_mira.side_effects.test_regimens import FakeBatches, _client, _config, _distinct_run_ids  # noqa: F401
 
 MYOCET = 'EMEA/H/C/000297'
@@ -73,6 +79,7 @@ def test_no_indication_sends_nothing(tmp_path: Path) -> None:
     assert result.columns == [
         'emaProductNumber',
         'indicationCombinationOnly',
+        'indicationMonotherapyOnly',
         'indicationRegimen',
         'indicationPartners',
         'indicationReadError',
@@ -193,3 +200,105 @@ def test_changed_indication_text_sends_a_new_request(tmp_path: Path) -> None:
     _read({MYOCET: MYOCET_TEXT}, tmp_path, _cyclophosphamide)
     _, batches = _read({MYOCET: f'{MYOCET_TEXT} Changed.'}, tmp_path, _cyclophosphamide)
     assert len(batches.sent) == 1
+
+
+def test_indication_monotherapy_only(tmp_path: Path) -> None:
+    def alone(_text: str) -> dict:
+        return {'combination_only': False, 'regimen': None, 'partners': [], 'monotherapy_only': True}
+
+    result, _ = _read({KEYTRUDA: KEYTRUDA_TEXT}, tmp_path, alone)
+    assert result['indicationMonotherapyOnly'].to_list() == [True]
+    assert result['indicationCombinationOnly'].to_list() == [False]
+
+
+def test_indication_without_monotherapy_answer_is_not_monotherapy_only(tmp_path: Path) -> None:
+    result, _ = _read({MYOCET: MYOCET_TEXT}, tmp_path, _cyclophosphamide)
+    assert result['indicationMonotherapyOnly'].to_list() == [False]
+
+
+def test_indication_max_tokens_enters_the_revision(monkeypatch) -> None:
+    assert indications.INDICATION_MAX_TOKENS == 1000
+    revision = indication_revision()
+    monkeypatch.setattr(indications, 'INDICATION_MAX_TOKENS', 500)
+    assert indication_revision() != revision
+
+
+MYOCET_NAME = 'Myocet liposomal (previously Myocet)'
+MYOCET_HEADING = (
+    'The following adverse reactions have been reported with Myocet liposomal during clinical studies and post '
+    'marketing experience'
+)
+
+
+def _merged(product: str, partners: list[str], regimen: str) -> pl.DataFrame:
+    read = {**KEYTRUDA_READ, 'emaProductNumber': product}
+    return _regimens([read]).with_columns(
+        indicationCombinationOnly=pl.lit(value=True),
+        indicationMonotherapyOnly=pl.lit(value=False),
+        indicationRegimen=pl.lit(regimen),
+        indicationPartners=pl.lit(partners, dtype=pl.List(pl.String)),
+    )
+
+
+def _contexts(product: str, kinds: list[tuple[str, str | None]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        [{'emaProductNumber': product, 'regimenType': k, 'treatmentFrom': f} for k, f in kinds],
+        schema={'emaProductNumber': pl.String, 'regimenType': pl.String, 'treatmentFrom': pl.String},
+    )
+
+
+def test_unbacked_drug_alone_read_gives_way_to_the_indication():
+    # Myocet: the main-regimen read finds drug-alone data, but 4.8 only names the product
+    merged = _merged(MYOCET, ['cyclophosphamide'], 'with cyclophosphamide')
+    backed = unbacked_drug_alone(merged, _contexts(MYOCET, [('unstated', None), ('unstated', None)]))
+    row = backed.row(0, named=True)
+    assert (row['hasDrugAloneData'], row['studiedWith'], row['studiedWithPartners']) == (
+        False,
+        'with cyclophosphamide',
+        ['cyclophosphamide'],
+    )
+    assert backed.columns == merged.columns
+
+
+def test_backed_drug_alone_read_keeps_it():
+    merged = _merged(MYOCET, ['cyclophosphamide'], 'with cyclophosphamide')
+    kept = unbacked_drug_alone(merged, _contexts(MYOCET, [('unstated', None), ('alone', 'heading')]))
+    assert kept.equals(merged)
+    # a label default does not back it
+    default = unbacked_drug_alone(merged, _contexts(MYOCET, [('alone', 'indication')]))
+    assert default['hasDrugAloneData'].to_list() == [False]
+
+
+def test_indication_without_partners_never_overrides_drug_alone_data():
+    # D54: Thiotepa Riemser "with other chemotherapy medicinal products"
+    merged = _merged(THIOTEPA_RIEMSER, [], 'with other chemotherapy medicinal products')
+    assert unbacked_drug_alone(merged, _contexts(THIOTEPA_RIEMSER, [('unstated', None)])).equals(merged)
+
+
+def test_myocet_rows_take_the_indication_regimen():
+    # the heading types alone in the typing pass; it names the product, so the 4.1 regimen becomes the main one
+    from pts.transformers.clinical_mira.side_effects_ema import labelled_summary
+    from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, typed
+
+    contexts = frame([
+        ctx('6', 'Neutropenia', frequencyWord='very common', headingText=MYOCET_HEADING),
+        ctx('6', 'Alopecia', frequencyWord='very common', headingText=MYOCET_HEADING),
+    ]).with_columns(emaProductNumber=pl.lit(MYOCET))
+    products = PRODUCTS.filter(pl.col('emaProductNumber') == MYOCET).with_columns(medicineName=pl.lit(MYOCET_NAME))
+    answers = {MYOCET_HEADING: ('alone', []), 'with cyclophosphamide': ('combination', ['cyclophosphamide'])}
+    seen: list[list[str]] = []
+
+    def type_texts(pairs: pl.DataFrame) -> pl.DataFrame:
+        seen.append(sorted(pairs['text'].to_list()))
+        known = {t: a for t, a in answers.items() if t in pairs['text'].to_list()}
+        return typed(known).with_columns(emaProductNumber=pl.lit(MYOCET))
+
+    labelled, summary, _ = labelled_summary(
+        contexts, products, _merged(MYOCET, ['cyclophosphamide'], 'with cyclophosphamide'), type_texts
+    )
+    # the heading names only the product: it takes the main regimen at its own level (R4)
+    assert set(labelled['treatmentFrom']) == {'heading'}
+    assert set(labelled['regimenType']) == {'combination'}
+    assert labelled['isMainRegimen'].all()
+    assert set(summary['attribution']) == {'product'}
+    assert seen == [[MYOCET_HEADING], ['with cyclophosphamide']]

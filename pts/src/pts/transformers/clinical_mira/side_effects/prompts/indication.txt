@@ -1,9 +1,10 @@
-You read section 4.1 (Therapeutic indications) of one medicine's product information, to find out whether the medicine is indicated only in combination with other drugs.
+You read section 4.1 (Therapeutic indications) of one medicine's product information, to find out whether the medicine is indicated only in combination with other drugs, or only given alone.
 
 You are given the medicine's active substances and the text of section 4.1. Answer from the text alone.
 
 - "combination_only": true when every indication in the section is in combination with other drugs the section names. False when any indication is for the medicine alone (monotherapy) or names no partner drug.
-- If true, "regimen" is the regimen in the short form "with" and the partners, joined by "and" or "or" as the section joins them: "with cyclophosphamide", "with melphalan and prednisone". Leave out the medicine's own name and words such as "in combination".
-- If true, "partners" lists the partner drugs by name. Name drugs, not drug classes, and never the medicine's own name or its active substances.
+- If combination_only is true, "regimen" is the regimen in the short form "with" and the partners, joined by "and" or "or" as the section joins them: "with cyclophosphamide", "with melphalan and prednisone". Leave out the medicine's own name and words such as "in combination".
+- If combination_only is true, "partners" lists the partner drugs by name. Name drugs, not drug classes, and never the medicine's own name or its active substances.
+- "monotherapy_only": true when every indication in the section is for the medicine given alone (monotherapy), with no partner drug. False when any indication is in combination with another drug.
 
 When combination_only is false, regimen is null and partners is empty.

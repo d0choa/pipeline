@@ -100,7 +100,7 @@ def keyed(summary: pl.DataFrame) -> pl.DataFrame:
 
 
 def flags(contexts: pl.DataFrame, reads: pl.DataFrame) -> pl.DataFrame:
-    """The labelled contexts with ``won``, ``rowAttribution``, ``primary``, ``fallback`` and ``combinationBlock``."""
+    """The labelled contexts with ``won``, ``rowAttribution``, ``primary``, ``fallback`` and ``allCombinationTable``."""
     return (
         layers
         ._voted_pages(contexts)
@@ -112,7 +112,7 @@ def flags(contexts: pl.DataFrame, reads: pl.DataFrame) -> pl.DataFrame:
             .then(pl.col('frequencyPercent') * layers._BELOW)
             .otherwise(pl.col('frequencyPercent')),
         )
-        .with_columns(*layers._headline_flags(), combinationBlock=layers._combination_block())
+        .with_columns(*layers._headline_flags(), allCombinationTable=layers._all_combination_table())
     )
 
 
@@ -123,7 +123,7 @@ def reasons(lost: pl.DataFrame, flagged: pl.DataFrame) -> pl.DataFrame:
     banded = pl.col('rank').is_not_null() | pl.col('belowPercent').is_not_null()
     blocked = eligible & (
         pl.col('regimenType').is_in(['combination', 'sequence'])
-        | ((pl.col('regimenType') == 'unstated') & pl.col('combinationBlock'))
+        | ((pl.col('regimenType') == 'unstated') & pl.col('allCombinationTable'))
     )
     per_event = flagged.group_by(KEYS).agg(
         own=own.any(),
@@ -273,7 +273,7 @@ def compare(old_snap: Path, new_snap: Path, out: Path) -> None:
     table = pl.col('tableLocation').str.contains(r'(?i)^\s*table\s*6\b')
     for number, name in CAPECITABINE.items():
         label = flagged.filter(pl.col('emaProductNumber') == number)
-        leaked = label.filter(pl.col('primary') & (pl.col('regimenType') == 'unstated') & pl.col('combinationBlock'))
+        leaked = label.filter(pl.col('primary') & (pl.col('regimenType') == 'unstated') & pl.col('allCombinationTable'))
         events = label.filter(table).select('eventKey').unique()
         rows = after.join(events, on='eventKey', how='semi').filter(pl.col('emaProductNumber') == number)
         primary = (

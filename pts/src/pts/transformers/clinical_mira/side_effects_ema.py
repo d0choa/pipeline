@@ -31,16 +31,26 @@ from pts.transformers.clinical_mira.side_effects.extract import (
     EXTRACT_MODEL,
     EXTRACT_PROMPT,
     extract_units,
-    merge_halves,
+    merge_parts,
     needs_retry,
     record_text,
 )
-from pts.transformers.clinical_mira.side_effects.indications import merge_indications, read_indications
+from pts.transformers.clinical_mira.side_effects.indications import (
+    merge_indications,
+    read_indications,
+    unbacked_drug_alone,
+)
 from pts.transformers.clinical_mira.side_effects.judge import cap_judging, judge, select_for_judging
 from pts.transformers.clinical_mira.side_effects.labels import active_substances, label_contexts
 from pts.transformers.clinical_mira.side_effects.layers import grounded_frames, summary_frame, units_frame
-from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, type_regimens
-from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt
+from pts.transformers.clinical_mira.side_effects.regimens import read_main_regimens, regimen_texts, type_regimens
+from pts.transformers.clinical_mira.side_effects.schemas import ExtractPrompt, extraction_schema
+from pts.transformers.clinical_mira.side_effects.scopes import LEVELS, carry_scopes, label_defaults, scopes_frame
+from pts.transformers.clinical_mira.side_effects.structure import (
+    carry_table_numbers,
+    footnote_members,
+    resolve_footnotes,
+)
 from pts.transformers.clinical_mira.side_effects.units import (
     Unit,
     build_units,
@@ -52,6 +62,8 @@ from pts.transformers.clinical_mira.staged_outputs import SIDE_EFFECTS_EMA
 from pts.transformers.clinical_mira.staging_errors import ComputeTooLarge
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from otter.config.model import Config
 
 JUDGE_SEED = 0
@@ -61,10 +73,17 @@ DEFAULT_FILTER = 'attribution = product'
 JUDGED_ATTRIBUTIONS = ('product', 'combination')
 """The attributions the judge's question fits; rows of the others keep a null verdict and stay in the summary."""
 JUDGE_COLUMNS = ['judgeReason', 'judgeVerdict', 'judgeRationale', 'judgeError']
+MAX_SPLIT_DEPTH = 2
+"""How many times a unit-run stopped at ``max_tokens`` is halved: into half-pages, then a capped half into quarters.
+    A part still stopped at ``max_tokens`` at this depth is final, and its unit-run keeps the error."""
+SPLIT_NAMES = {1: 'half-page', 2: 'quarter-page'}
 PDF_SCHEMA = {'emaProductNumber': pl.String, 'pdfSha256': pl.String, 'downloadedAt': pl.Datetime('us', 'UTC')}
 """The version of the PDF a product was read from: ``pdfSha256``, the hex SHA-256 of its bytes, and ``downloadedAt``,
-    the storage's modification time (for GCS, otter's ``stat().mtime`` is the blob's ``updated``, its creation time
-    for a PDF pis writes once; a later metadata patch moves it), null when the storage gives none."""
+    the manifest's (when pis fetched the PDF, kept when it copies the PDF forward), else the storage's modification
+    time (for GCS, otter's ``stat().mtime`` is the blob's ``updated``: the copy time for a copied PDF), null when
+    neither gives one."""
+MEDICINE_SCHEMA = {'medicineStatus': pl.String, 'authorisationDate': pl.Date, 'endDate': pl.Date}
+"""The manifest's medicine columns the summary carries, null when the manifest lacks them."""
 
 
 @dataclass
@@ -77,7 +96,8 @@ class ProductRead:
     pdf_sha256: str
     """The hex SHA-256 of the bytes read."""
     downloaded_at: datetime | None
-    """The storage's modification time, in UTC (see ``PDF_SCHEMA``), None when it gives none."""
+    """The storage's modification time, in UTC, None when it gives none. ``downloadedAt`` takes it only when the
+        manifest has none (see ``PDF_SCHEMA``)."""
 
 
 class SideEffectsEmaSettings(BaseModel):
@@ -136,6 +156,10 @@ class SideEffectsEmaSettings(BaseModel):
 def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     """The products of the pis manifest ``uri`` (jsonl), ordered by product number.
 
+    ``documentDate``, ``authorisationDate`` and ``endDate`` are dates and ``downloadedAt`` a UTC datetime, null when
+    unparsable; ``medicineStatus``, ``authorisationDate``, ``endDate`` and ``downloadedAt`` are null when the manifest
+    lacks them.
+
     Raises:
         ValueError: If a product number appears on more than one row.
     """
@@ -145,8 +169,19 @@ def read_manifest(uri: str, config: Config) -> pl.DataFrame:
     if duplicated.len():
         msg = f'{duplicated.len()} products on more than one manifest row, e.g. {duplicated.head(5).to_list()}'
         raise ValueError(msg)
-    return manifest.with_columns(pl.col('documentDate').cast(pl.String).str.to_date(strict=False)).sort(
-        'emaProductNumber'
+    absent = [c for c in (*MEDICINE_SCHEMA, 'downloadedAt') if c not in manifest.columns]
+    return (
+        manifest
+        .with_columns(pl.lit(None, dtype=pl.String).alias(c) for c in absent)
+        .with_columns(
+            *(
+                pl.col(c).cast(pl.String).str.to_date(strict=False)
+                for c in ('documentDate', 'authorisationDate', 'endDate')
+            ),
+            pl.col('medicineStatus').cast(pl.String),
+            pl.col('downloadedAt').cast(pl.String).str.to_datetime(time_unit='us', time_zone='UTC', strict=False),
+        )
+        .sort('emaProductNumber')
     )
 
 
@@ -197,21 +232,35 @@ def _product_units(
     return units, errors, reads
 
 
-def _pdf_versions(reads: dict[str, ProductRead]) -> pl.DataFrame:
-    """Per product read, the version of its PDF (``PDF_SCHEMA``)."""
-    return pl.DataFrame(
+def _pdf_versions(reads: dict[str, ProductRead], manifest: pl.DataFrame) -> pl.DataFrame:
+    """Per product read, the version of its PDF (``PDF_SCHEMA``): the manifest's ``downloadedAt``, else the read's."""
+    read = pl.DataFrame(
         [(number, read.pdf_sha256, read.downloaded_at) for number, read in reads.items()],
         schema=PDF_SCHEMA,
         orient='row',
     )
+    return (
+        read
+        .join(manifest.select('emaProductNumber', 'downloadedAt'), on='emaProductNumber', how='left', suffix='Manifest')
+        .with_columns(downloadedAt=pl.coalesce('downloadedAtManifest', 'downloadedAt'))
+        .select(*PDF_SCHEMA)
+    )
 
 
-def _with_pdf_versions(summary: pl.DataFrame, versions: pl.DataFrame) -> pl.DataFrame:
-    """The summary with its product's ``pdfSha256`` and ``downloadedAt`` after ``documentDate``."""
+def _with_versions(summary: pl.DataFrame, versions: pl.DataFrame, manifest: pl.DataFrame) -> pl.DataFrame:
+    """The summary with its product's ``pdfSha256``, ``downloadedAt`` and ``MEDICINE_SCHEMA`` after ``documentDate``."""
     columns = summary.columns
     at = columns.index('documentDate') + 1
-    return summary.join(versions, on='emaProductNumber', how='left', maintain_order='left').select(
-        *columns[:at], 'pdfSha256', 'downloadedAt', *columns[at:]
+    return (
+        summary
+        .join(versions, on='emaProductNumber', how='left', maintain_order='left')
+        .join(
+            manifest.select('emaProductNumber', *MEDICINE_SCHEMA),
+            on='emaProductNumber',
+            how='left',
+            maintain_order='left',
+        )
+        .select(*columns[:at], 'pdfSha256', 'downloadedAt', *MEDICINE_SCHEMA, *columns[at:])
     )
 
 
@@ -238,26 +287,45 @@ def _capped_texts(records: pl.DataFrame) -> list[str]:
     return records.filter((pl.col('status') == 'failed') & (pl.col('error') == 'max_tokens'))['text'].to_list()
 
 
+def _split_attempt(depth: int) -> int:
+    """The extraction attempt of a part ``depth`` halvings below its unit: 3 for a half-page, 4 for a quarter."""
+    return 2 + depth
+
+
+def _split_done(part: Unit, run: int, depth: int, ok: set[str], capped: set[str]) -> bool:
+    """Whether every leaf of the split below ``part``, a capped part ``depth`` halvings deep, is stored.
+
+    A leaf is a part stored ``ok``, or one stopped at ``max_tokens`` at ``MAX_SPLIT_DEPTH``, which is final; a part
+    stopped at ``max_tokens`` above that depth is halved again. The record texts depend on the key alone, so no part
+    is cut.
+    """
+    for n in (1, 2):
+        half = replace(part, unit_key=half_key(part.unit_key, n))
+        text = record_text(half, run, _split_attempt(depth + 1))
+        if text in ok:
+            continue
+        if text in capped and (depth + 1 == MAX_SPLIT_DEPTH or _split_done(half, run, depth + 1, ok, capped)):
+            continue
+        return False
+    return True
+
+
 def _pending(units: list[Unit], runs: int, store_uri: str, revision: str, config: Config) -> int:
     """The first-attempt unit extractions without an ``ok`` record at ``revision``.
 
-    A unit-run that stopped at ``max_tokens`` counts as done when both its half-page extractions are stored, each
-    ``ok`` or itself stopped at ``max_tokens`` (see :py:func:`_retry_capped`): a capped half is final, and the run
+    A unit-run that stopped at ``max_tokens`` counts as done when every leaf of its split is stored (see
+    :py:func:`_split_done` and :py:func:`_retry_capped`): a part capped at ``MAX_SPLIT_DEPTH`` is final, and the run
     keeps its error.
     """
     records = _records(store_uri, revision, config)
     ok = set(records.filter(pl.col('status') == 'ok')['text'].to_list())
     capped = set(_capped_texts(records))
-
-    def halved(unit: Unit, run: int) -> bool:
-        halves = (record_text(replace(unit, unit_key=half_key(unit.unit_key, n)), run, 3) for n in (1, 2))
-        return record_text(unit, run) in capped and all(text in ok or text in capped for text in halves)
-
     pending = {
         (unit.unit_key, run)
         for unit in units
         for run in range(1, runs + 1)
-        if record_text(unit, run) not in ok and not halved(unit, run)
+        if record_text(unit, run) not in ok
+        and not (record_text(unit, run) in capped and _split_done(unit, run, 0, ok, capped))
     }
     return len(pending)
 
@@ -293,7 +361,8 @@ def _retry_flagged(
     if not total:
         return extractions, 0, 0
     texts = {record_text(unit, run, 2) for run, flagged_units in flagged.items() for unit in flagged_units}
-    to_compute = _missing(texts, settings.store_uri, revision, config)
+    # a retry stopped at max_tokens is final, as extract_units never sends its text again
+    to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
     if settings.max_compute is not None and pending + to_compute > settings.max_compute:
         msg = (
             f'{total} unit runs returned most contexts without a quote; {to_compute} retries and {pending} '
@@ -340,63 +409,105 @@ def _retry_capped(
     pending: int,
     config: Config,
     client: Any,
-) -> tuple[pl.DataFrame, int]:
-    """Extract as two half-pages each unit-run that stopped at ``max_tokens``, and merge the halves into its row.
+) -> tuple[pl.DataFrame, int, int]:
+    """Extract as two half-pages each unit-run that stopped at ``max_tokens``, and merge its parts into its row.
 
-    A row whose halves do not both answer keeps its output and error.
+    A half that stops at ``max_tokens`` is halved again, down to ``MAX_SPLIT_DEPTH`` (quarters). A row is replaced
+    when every leaf of its split has output, by the leaves' outputs merged in page order; otherwise it keeps its
+    output and error.
 
     Returns:
-        The extractions and the number of unit-runs whose row the halves replaced.
+        The extractions, the number of unit-runs whose row their parts replaced and the number of unit-runs whose
+        split went down to quarters.
 
     Raises:
-        ComputeTooLarge: If the first pass, the retries and the half extractions still to compute pass
+        ComputeTooLarge: If, at a depth, the first pass, the retries and the split extractions still to compute pass
             ``max_compute``; ``pending`` counts the first two.
     """
     by_key = {unit.unit_key: unit for unit in units}
-    capped = {
+    roots = {
         run: [
             by_key[key]
             for key in extractions.filter((pl.col('run') == run) & (pl.col('error') == 'max_tokens'))['unit_key']
         ]
         for run in range(1, settings.runs + 1)
     }
-    halves = {run: [half for unit in capped_units for half in half_units(unit)] for run, capped_units in capped.items()}
-    total = sum(len(capped_units) for capped_units in capped.values())
+    total = sum(len(run_roots) for run_roots in roots.values())
     if not total:
-        return extractions, 0
-    texts = {record_text(half, run, 3) for run, run_halves in halves.items() for half in run_halves}
-    to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
-    if settings.max_compute is not None and pending + to_compute > settings.max_compute:
-        msg = (
-            f'{total} unit runs stopped at max_tokens; {to_compute} half-page extractions and {pending} '
-            f'extractions to compute, more than max_compute {settings.max_compute}'
-        )
-        raise ComputeTooLarge(msg)
-    logger.info(f'extracting {total} unit runs that stopped at max_tokens as two half-pages')
-    answered = pl.concat([
-        extract_units(
-            run_halves,
-            run=run,
-            store_uri=settings.store_uri,
-            snapshot=settings.snapshot,
-            config=config,
-            client=client,
-            model=SIDE_EFFECTS_EMA.model,
-            attempt=3,
-            effort=settings.extract_effort,
-            prompt=settings.extract_prompt,
-        )
-        for run, run_halves in halves.items()
-        if run_halves
-    ])
-    outputs = {(key, run): output for key, run, output in answered.select('unit_key', 'run', 'output').iter_rows()}
+        return extractions, 0, 0
+    halves: dict[tuple[str, int], tuple[Unit, Unit]] = {}
+    outputs: dict[tuple[str, int], str | None] = {}
+    computed = 0
+    level = roots
+    for depth in range(1, MAX_SPLIT_DEPTH + 1):
+        if not any(level.values()):
+            break
+        parts = {}
+        for run, run_level in level.items():
+            for part in run_level:
+                halves[(part.unit_key, run)] = half_units(part)
+            parts[run] = [half for part in run_level for half in halves[(part.unit_key, run)]]
+        attempt = _split_attempt(depth)
+        texts = {record_text(part, run, attempt) for run, run_parts in parts.items() for part in run_parts}
+        to_compute = _missing(texts, settings.store_uri, revision, config, capped_done=True)
+        stopped = sum(len(run_level) for run_level in level.values())
+        if settings.max_compute is not None and pending + computed + to_compute > settings.max_compute:
+            what = 'unit runs' if depth == 1 else f'{SPLIT_NAMES[depth - 1]} extractions'
+            msg = (
+                f'{stopped} {what} stopped at max_tokens; {to_compute} {SPLIT_NAMES[depth]} extractions and '
+                f'{pending + computed} extractions to compute, more than max_compute {settings.max_compute}'
+            )
+            raise ComputeTooLarge(msg)
+        computed += to_compute
+        logger.info(f'extracting {stopped} parts that stopped at max_tokens as {SPLIT_NAMES[depth]}s')
+        answered = pl.concat([
+            extract_units(
+                run_parts,
+                run=run,
+                store_uri=settings.store_uri,
+                snapshot=settings.snapshot,
+                config=config,
+                client=client,
+                model=SIDE_EFFECTS_EMA.model,
+                attempt=attempt,
+                effort=settings.extract_effort,
+                prompt=settings.extract_prompt,
+            )
+            for run, run_parts in parts.items()
+            if run_parts
+        ])
+        rows = answered.select('unit_key', 'run', 'output', 'error').iter_rows()
+        stopped_keys = set()
+        for key, run, output, error in rows:
+            outputs[(key, run)] = output
+            if error == 'max_tokens':
+                stopped_keys.add((key, run))
+        level = {
+            run: [part for part in run_parts if (part.unit_key, run) in stopped_keys]
+            for run, run_parts in parts.items()
+        }
+
+    def leaves(part: Unit, run: int) -> list[str] | None:
+        """The outputs of the leaves of ``part``'s split, in page order, or None when one has none."""
+        if (own := outputs.get((part.unit_key, run))) is not None:
+            return [own]
+        if (part.unit_key, run) not in halves:
+            return None
+        found = [leaves(half, run) for half in halves[(part.unit_key, run)]]
+        return None if any(f is None for f in found) else [o for f in found if f is not None for o in f]
+
+    schema = extraction_schema(settings.extract_prompt)
     merged = {}
-    for run, capped_units in capped.items():
-        for unit in capped_units:
-            first, second = (outputs[(half.unit_key, run)] for half in half_units(unit))
-            if first is not None and second is not None:
-                merged[(unit.unit_key, run)] = merge_halves(first, second)
-    logger.info(f'{len(merged)} of {total} unit runs that stopped at max_tokens replaced by their halves')
+    quartered = 0
+    for run, run_roots in roots.items():
+        for unit in run_roots:
+            quartered += any((half.unit_key, run) in halves for half in halves[(unit.unit_key, run)])
+            if (parts_out := leaves(unit, run)) is not None:
+                merged[(unit.unit_key, run)] = merge_parts(parts_out, schema)
+    logger.info(
+        f'{len(merged)} of {total} unit runs that stopped at max_tokens replaced by their parts, '
+        f'{quartered} split into quarters'
+    )
     output = [
         merged.get((key, run), old) for key, run, old in extractions.select('unit_key', 'run', 'output').iter_rows()
     ]
@@ -404,9 +515,11 @@ def _retry_capped(
         None if (key, run) in merged else old
         for key, run, old in extractions.select('unit_key', 'run', 'error').iter_rows()
     ]
-    return extractions.with_columns(
-        output=pl.Series(output, dtype=pl.String), error=pl.Series(error, dtype=pl.String)
-    ), len(merged)
+    return (
+        extractions.with_columns(output=pl.Series(output, dtype=pl.String), error=pl.Series(error, dtype=pl.String)),
+        len(merged),
+        quartered,
+    )
 
 
 def _products(
@@ -418,7 +531,8 @@ def _products(
 ) -> pl.DataFrame:
     """The manifest rows with their units, ``status``, error, substances and PDF version.
 
-    The error is a failed product's; the PDF version (``PDF_SCHEMA``) is null when the PDF was not read.
+    The error is a failed product's; the PDF version (``PDF_SCHEMA``) is null when the PDF was not read, even when the
+    manifest gives a ``downloadedAt``.
 
     ``failed``: the PDF was not downloaded (``error`` ``download: <manifest status>``) or could not be cut, or a unit
     has no output in some run; ``no_section``: no 4.8 was found.
@@ -441,6 +555,7 @@ def _products(
     )
     return (
         manifest
+        .drop('downloadedAt')
         .join(counts, on='emaProductNumber', how='left', maintain_order='left')
         .join(failed, on='emaProductNumber', how='left', maintain_order='left')
         .join(pdf, on='emaProductNumber', how='left', maintain_order='left')
@@ -471,6 +586,79 @@ def _products(
     )
 
 
+def structured_contexts(
+    extractions: pl.DataFrame, unit_rows: pl.DataFrame, manifest: pl.DataFrame, runs: int
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The grounded contexts with their footnotes and carried scopes, the dropped contexts, footnotes and scopes.
+
+    Grounding joins the cells a page break cut (:py:func:`.layers.grounded_frames`); then
+    :py:func:`.structure.carry_table_numbers`, :py:func:`.structure.resolve_footnotes`,
+    :py:func:`.structure.footnote_members`, :py:func:`.scopes.scopes_frame` and :py:func:`.scopes.carry_scopes`.
+    """
+    contexts, dropped, footnotes = grounded_frames(extractions, unit_rows, manifest, runs=runs)
+    scopes = scopes_frame(extractions, unit_rows, runs=runs)
+    numbered = carry_table_numbers(contexts, unit_rows)
+    expanded = footnote_members(resolve_footnotes(numbered, footnotes), footnotes, unit_rows)
+    return carry_scopes(expanded, scopes, unit_rows, manifest), dropped, footnotes, scopes
+
+
+def labelled_summary(
+    contexts: pl.DataFrame,
+    products: pl.DataFrame,
+    regimens: pl.DataFrame,
+    type_texts: Callable[[pl.DataFrame], pl.DataFrame],
+    confidence_model: dict[str, float] | None = None,
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The labelled contexts, their summary and the typing of the regimen texts.
+
+    ``contexts`` come from :py:func:`structured_contexts`; ``products`` hold ``inn``; ``regimens`` are the merged
+    main-regimen and 4.1 reads (:py:func:`.indications.merge_indications`), one row per product. The label defaults
+    (:py:func:`.scopes.label_defaults`) join the level texts in :py:func:`.regimens.regimen_texts`, which
+    ``type_texts`` types (:py:func:`.regimens.type_regimens` in the step); then :py:func:`.labels.label_contexts` and
+    :py:func:`.layers.summary_frame`. A drug-alone read that no context backs gives way to a 4.1 combination-only read
+    (:py:func:`.indications.unbacked_drug_alone`): the contexts are labelled again, the new default texts typed.
+    """
+    defaults = label_defaults(regimens)
+    typed = type_texts(regimen_texts(contexts, defaults))
+    labelled = label_contexts(contexts, products, regimens, typed, defaults)
+    backed = unbacked_drug_alone(regimens, labelled)
+    if not backed.equals(regimens):
+        regimens, defaults = backed, label_defaults(backed)
+        texts = regimen_texts(contexts, defaults).join(
+            typed.select('emaProductNumber', 'text'), on=['emaProductNumber', 'text'], how='anti'
+        )
+        typed = pl.concat([typed, type_texts(texts)], how='diagonal_relaxed')
+        labelled = label_contexts(contexts, products, regimens, typed, defaults)
+    labelled = labelled.drop('productOnly')
+    return labelled, summary_frame(labelled, regimens, confidence_model), typed
+
+
+def _by_level(column: pl.Series) -> dict[str, int]:
+    """The count of each level of :py:data:`.scopes.LEVELS` in ``column``, ``null`` for the contexts with none."""
+    found = dict(column.value_counts().iter_rows())
+    return {level: int(found.get(level, 0)) for level in LEVELS} | {'null': int(column.null_count())}
+
+
+def _structure_counts(contexts: pl.DataFrame, footnotes: pl.DataFrame, scopes: pl.DataFrame) -> dict[str, Any]:
+    """The table-structure counts of the metadata.
+
+    ``footnotes`` and ``scope_statements`` are the merged page footnotes and scope statements; ``marks`` the contexts'
+    row marks and ``marks_resolved`` those a footnote resolved (each mark takes at most one footnote, see
+    :py:func:`.side_effects.structure.resolve_footnotes`, so it never exceeds ``marks``); ``treatment_from`` and
+    ``source_from`` the contexts by level (see :py:func:`_by_level`); ``cut_cells_joined`` the contexts with a cell
+    joined across a page break.
+    """
+    return {
+        'footnotes': footnotes.height,
+        'scope_statements': scopes.height,
+        'marks': int(contexts['rowMarks'].list.len().sum()),
+        'marks_resolved': int(contexts['rowFootnotes'].list.len().sum()),
+        'treatment_from': _by_level(contexts['treatmentFrom']),
+        'source_from': _by_level(contexts['sourceFrom']),
+        'cut_cells_joined': int(contexts['cutCellJoined'].fill_null(value=False).sum()),
+    }
+
+
 def stage_side_effects(
     source: dict[str, str],
     destination: str,
@@ -494,8 +682,8 @@ def stage_side_effects(
     Raises:
         ValueError: If a product appears on more than one manifest row.
         ComputeTooLarge: If more unit extractions than ``max_compute`` have no ``ok`` record at the current revision,
-            counting the retries of mostly unquoted unit runs and the half-page extractions of those that stopped at
-            ``max_tokens`` (each checked after the first pass, before publishing).
+            counting the retries of mostly unquoted unit runs and the half- and quarter-page extractions of those that
+            stopped at ``max_tokens`` (each checked after the pass before it, before publishing).
         ComputeAborted: If there are unit extractions to compute, no client is given and the workspace id variable
             is unset.
     """
@@ -512,7 +700,7 @@ def stage_side_effects(
         downloaded = downloaded.head(settings.max_products)
         manifest = downloaded
     units, pdf_errors, reads = _product_units(downloaded, source['pdf_dir'], config)
-    versions = _pdf_versions(reads)
+    versions = _pdf_versions(reads, manifest)
     logger.info(
         f'{manifest.height} products, {downloaded.height} downloaded, {len(units)} units, '
         f'{len(pdf_errors)} PDFs unreadable'
@@ -543,9 +731,12 @@ def stage_side_effects(
         for run in range(1, settings.runs + 1)
     ])
     extractions, retried, retries = _retry_flagged(first_pass, distinct, settings, revision, pending, config, client)
-    extractions, halved = _retry_capped(extractions, distinct, settings, revision, pending + retries, config, client)
+    extractions, halved, quartered = _retry_capped(
+        extractions, distinct, settings, revision, pending + retries, config, client
+    )
+    capped_unit_runs = int((first_pass['error'] == 'max_tokens').sum())
     unit_rows = units_frame(units)
-    contexts, dropped = grounded_frames(extractions, unit_rows, manifest, runs=settings.runs)
+    contexts, dropped, footnotes, scopes = structured_contexts(extractions, unit_rows, manifest, settings.runs)
     regimens = read_main_regimens(
         units,
         manifest,
@@ -564,13 +755,18 @@ def stage_side_effects(
         client=client,
     )
     product_regimens = merge_indications(regimens, indications)
-    typed = type_regimens(
-        contexts, manifest, store_uri=settings.store_uri, snapshot=settings.snapshot, config=config, client=client
-    )
-    contexts = label_contexts(contexts, manifest, product_regimens, typed)
-    summary = summary_frame(
+    contexts, summary, typed = labelled_summary(
         contexts,
-        manifest.join(product_regimens, on='emaProductNumber', how='left', maintain_order='left'),
+        manifest,
+        product_regimens,
+        lambda pairs: type_regimens(
+            pairs,
+            manifest,
+            store_uri=settings.store_uri,
+            snapshot=settings.snapshot,
+            config=config,
+            client=client,
+        ),
         settings.confidence_model,
     )
 
@@ -612,7 +808,7 @@ def stage_side_effects(
         how='left',
         maintain_order='left',
     ).drop('eventKey')
-    summary = _with_pdf_versions(summary, versions)
+    summary = _with_versions(summary, versions, manifest)
     rejected = summary.filter(pl.col('judgeVerdict') == 'no')
     summary = summary.filter(pl.col('judgeVerdict').is_null() | (pl.col('judgeVerdict') != 'no'))
     products = _products(manifest, units, extractions, pdf_errors, versions).join(
@@ -632,6 +828,7 @@ def stage_side_effects(
         'judged': judged.height,
         'retried': retried,
         'halved': halved,
+        'quartered': quartered,
         'regimen_reads': regimens.height,
         'regimen_types': typed.height,
         'indication_reads': indications.height,
@@ -639,6 +836,8 @@ def stage_side_effects(
         'widened_rows': int(summary['quoteWidened'].fill_null(value=False).sum()),
         'variant_merges': int((contexts['variantKey'] != contexts['eventKey']).fill_null(value=False).sum()),
         'by_attribution': {a: int(n) for a, n in summary.group_by('attribution').len().sort('attribution').iter_rows()},
+        **_structure_counts(contexts, footnotes, scopes),
+        'capped_unit_runs': capped_unit_runs,
     }
     judge_counts = {
         'max_judge': settings.max_judge,

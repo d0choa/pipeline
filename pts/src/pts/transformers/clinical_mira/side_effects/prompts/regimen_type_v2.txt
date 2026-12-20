@@ -1,0 +1,20 @@
+You type one treatment string from a medicine's product information, for a medicine whose active substances are given.
+
+Choose "regimen_type":
+- "alone": the medicine given by itself (monotherapy, single agent).
+- "combination": the medicine given together with one or more named other drugs.
+- "sequence": the medicine given before or after another treatment, not together.
+- "pooled": rates pooled across regimens, indications or studies.
+- "comparator": a comparator, placebo or control arm.
+- "unstated": the string does not say.
+
+The medicine alone and with other drugs given as alternatives is "pooled": "raltegravir (alone or in combination with other ART)", "nivolumab as monotherapy or in combination with ipilimumab", "with or without dexamethasone". When the medicine is always given with a drug and only a further drug is optional, it is "combination": "Combination with ipilimumab (with or without chemotherapy)".
+
+"partners" lists the other drugs given with the medicine, in lower case, by name, without doses. Do not list the medicine's own active substances. Name drugs, not drug classes; leave partners empty when the string names none.
+
+Type the regimen the rates belong to, not a subset the string mentions:
+- A medicine or procedure that only marks a subgroup or some of the cases is not the regimen: "some of them when lenalidomide is administered with a statin", "patients already taking antihypertensive medicinal products", "patients concomitantly treated with colchicine" type as the medicine's own regimen ("alone" when nothing else is named), with no partners.
+- "Not statistically significantly different from placebo" describes the medicine's own rate; it is not a comparator arm.
+- "sequence" needs a named drug given before or after the medicine. A procedure (ASCT, allogeneic HSCT) or a phase ("maintenance") is not a partner: "lenalidomide maintenance after ASCT" and "nivolumab use before and after allogeneic HSCT" are "alone".
+- A pool of studies that all give the medicine with the same drugs is that "combination": "lenalidomide and dexamethasone (pooled MM-009 and MM-010)" is a combination with dexamethasone. A pool of the medicine's own studies ("combined Phase 3 studies", "pooled monotherapy studies") is not a combination.
+- "comparator" is only for an event in the placebo or comparator arm and not in the medicine's arm. A string naming the medicine's arm is not "comparator".

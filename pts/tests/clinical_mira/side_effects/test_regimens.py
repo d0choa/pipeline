@@ -13,9 +13,15 @@ from otter.config.model import Config
 from pts.transformers.clinical_mira.side_effects import extract
 from pts.transformers.clinical_mira.side_effects.regimens import (
     PARTNER_CLASSES,
+    brand_names,
     canonical_partner,
     canonical_partners,
+    component_alone,
+    listed_regimens,
+    names_a_component,
     read_main_regimens,
+    regimen_candidate,
+    regimen_texts,
     type_regimen,
     type_regimens,
 )
@@ -36,7 +42,10 @@ from pts.transformers.clinical_mira.side_effects.units import Unit
         ('placebo', ('comparator', [])),
         ('comparator: methotrexate alone', ('comparator', [])),
         ('pooled safety analysis', ('pooled', [])),
-        ('followed by allogeneic HSCT', ('sequence', [])),
+        # a procedure is no partner: no sequence (Task 12f; this case was a sequence before)
+        ('followed by allogeneic HSCT', None),
+        ('followed by docetaxel', ('sequence', [])),
+        ('pembrolizumab use before and after allogeneic HSCT', ('alone', [])),
         (
             'nivolumab 240 mg every 2 weeks in combination with cabozantinib 40 mg once daily',
             ('combination', ['cabozantinib']),
@@ -307,7 +316,7 @@ def test_typing_pass_only_for_rule_misses(tmp_path: Path) -> None:
     batches = FakeBatches(lambda _text: {'regimen_type': 'combination', 'partners': ['Fulvestrant']})
 
     result = type_regimens(
-        contexts,
+        regimen_texts(contexts),
         PRODUCTS,
         store_uri=str(tmp_path / 'store'),
         snapshot='snap',
@@ -317,7 +326,7 @@ def test_typing_pass_only_for_rule_misses(tmp_path: Path) -> None:
 
     assert len(batches.sent) == 1
     assert 'Fulvestrant-based regimen' in batches.sent[0]
-    rows = {r['treatmentDescription']: r for r in result.to_dicts()}
+    rows = {r['text']: r for r in result.to_dicts()}
     assert set(rows) == {'palbociclib plus letrozole', 'palbociclib alone', 'Fulvestrant-based regimen'}
     assert rows['palbociclib plus letrozole']['regimenType'] == 'combination'
     assert rows['palbociclib alone']['regimenType'] == 'alone'
@@ -330,7 +339,7 @@ def test_single_substance_never_component(tmp_path: Path) -> None:
     batches = FakeBatches(lambda _text: {'regimen_type': 'combination', 'partners': ['Palbociclib', 'Fulvestrant']})
 
     result = type_regimens(
-        contexts,
+        regimen_texts(contexts),
         PRODUCTS,
         store_uri=str(tmp_path / 'store'),
         snapshot='snap',
@@ -349,8 +358,8 @@ def test_records_reused(tmp_path: Path) -> None:
     second, again = _read(units, contexts, tmp_path, _alone)
     typed = FakeBatches(lambda _text: {'regimen_type': 'combination', 'partners': []})
     kwargs = {'store_uri': str(tmp_path / 'store'), 'snapshot': 'snap', 'config': _config(tmp_path)}
-    type_regimens(contexts, PRODUCTS, client=_client(typed), **kwargs)
-    type_regimens(contexts, PRODUCTS, client=_client(again), **kwargs)
+    type_regimens(regimen_texts(contexts), PRODUCTS, client=_client(typed), **kwargs)
+    type_regimens(regimen_texts(contexts), PRODUCTS, client=_client(again), **kwargs)
 
     assert len(batches.sent) == 1
     assert second.equals(first)
@@ -372,7 +381,7 @@ def test_failed_typing_leaves_error(tmp_path: Path) -> None:
     contexts = _contexts([('EMEA/H/C/000001', 4, 'Fulvestrant-based regimen', None)])
 
     result = type_regimens(
-        contexts,
+        regimen_texts(contexts),
         PRODUCTS,
         store_uri=str(tmp_path / 'store'),
         snapshot='snap',
@@ -486,3 +495,318 @@ def test_class_word_sharing_no_member_with_the_main_regimen_stays(main):
 def test_partner_classes_hold_the_aromatase_inhibitors():
     assert PARTNER_CLASSES['aromatase inhibitors'] == frozenset({'letrozole', 'anastrozole', 'exemestane'})
     assert PARTNER_CLASSES['endocrine therapy'] >= {'fulvestrant', 'tamoxifen', 'letrozole'}
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Very common',
+        'not known',
+        'Frequency',
+        'Frequency category',
+        'Grade 3-4',
+        'All grades',
+        'N=909',
+        '(n = 2,900)',
+        '12.7%',
+        'MedDRA System Organ Class',
+        'Adverse reactions',
+        'Adverse reaction',
+        None,
+    ],
+)
+def test_regimen_candidate_skips_bands_and_grades(text):
+    assert regimen_candidate(text) is False
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Atezolizumab monotherapy',
+        'capecitabine monotherapy',
+        'SPRYCEL used as single-agent therapy',
+        'Table 5 Summary of related ADRs reported in patients treated with capecitabine monotherapy',
+        # Kalydeco's dagger footnote
+        (
+            'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+            'ivacaftor/tezacaftor/elexacaftor.'
+        ),
+    ],
+)
+def test_regimen_candidate_keeps_treatments(text):
+    assert regimen_candidate(text) is True
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'expected'),
+    [
+        # Akynzeo: one of its two substances given alone
+        ('Cases of serotonin syndrome have reported with palonosetron alone.', ['netupitant', 'palonosetron'], True),
+        # Orkambi's footnote, ivacaftor without lumacaftor
+        (
+            'Adverse reactions and frequencies observed in patients in clinical studies with ivacaftor monotherapy.',
+            ['lumacaftor', 'ivacaftor'],
+            True,
+        ),
+        # Kaftrio's caption names IVA monotherapy beside its own regimens: a component by its abbreviation
+        ('IVA monotherapy', KAFTRIO, True),
+        (
+            (
+                'Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA, TEZ/IVA in '
+                'combination with IVA, and IVA monotherapy.'
+            ),
+            KAFTRIO,
+            False,
+        ),
+        # Kyinsu's footnote: monotherapy with one substance
+        (
+            'Investigations; Common column; footnote 7 (monotherapy with subcutaneous semaglutide)',
+            ['insulin icodec', 'semaglutide'],
+            True,
+        ),
+        # the rules-only rebuild of the v10 snapshot: monotherapy of the product beside its comparator (Inaqovi), and
+        # every regimen of a table, whose IVA is no substance of the product (Alyftrek)
+        (
+            'AML monotherapy (N=80), AML combination therapy (N=189) or IV decitabine',
+            ['cedazuridine', 'decitabine'],
+            False,
+        ),
+        (
+            'D-IVA/TEZ/VNZ, TEZ/IVA in combination with IVA, and IVA monotherapy',
+            ['deutivacaftor', 'tezacaftor', 'vanzacaftor'],
+            False,
+        ),
+        # a lower-case word is not an abbreviation ("per" has palonosetron's letters in order)
+        ('per protocol monotherapy', ['netupitant', 'palonosetron'], False),
+        # no alone, monotherapy or single-agent
+        ('ivacaftor in combination with tezacaftor/ivacaftor', KAFTRIO, False),
+        # a product with one substance has no component
+        ('ivacaftor monotherapy', ['ivacaftor'], False),
+    ],
+)
+def test_component_alone(text, substances, expected):
+    assert component_alone(text, substances) is expected
+
+
+TEXTS = {'emaProductNumber': pl.String, 'text': pl.String}
+
+
+def test_regimen_texts_are_every_level_s_candidate_texts_once():
+    contexts = pl.DataFrame(
+        [
+            {
+                'emaProductNumber': 'EMEA/H/C/000001',
+                'treatmentDescription': 'palbociclib plus letrozole',
+                'footnoteText': None,
+                'columnText': 'Grade 3-4',
+                'captionText': 'IBRANCE plus letrozole or fulvestrant',
+                'headingText': None,
+                'sectionText': 'palbociclib plus letrozole',
+                'rowFootnotes': [{'marker': '*', 'text': 'Fulvestrant-based regimen', 'page': 4}],
+            },
+            {
+                'emaProductNumber': 'EMEA/H/C/000001',
+                'treatmentDescription': None,
+                'footnoteText': None,
+                'columnText': 'Very common',
+                'captionText': 'IBRANCE plus letrozole or fulvestrant',
+                'headingText': None,
+                'sectionText': None,
+                'rowFootnotes': [],
+            },
+        ],
+        schema_overrides={'footnoteText': pl.String, 'headingText': pl.String},
+    )
+    defaults = pl.DataFrame(
+        {'emaProductNumber': ['EMEA/H/C/000001'], 'mainRegimenText': ['with letrozole'], 'indicationText': [None]},
+        schema={'emaProductNumber': pl.String, 'mainRegimenText': pl.String, 'indicationText': pl.String},
+    )
+
+    texts = regimen_texts(contexts, defaults)
+
+    assert texts.schema == pl.Schema(TEXTS)
+    assert texts['text'].to_list() == [
+        'palbociclib plus letrozole',
+        'Fulvestrant-based regimen',
+        'IBRANCE plus letrozole or fulvestrant',
+        'with letrozole',
+    ]
+    assert regimen_texts(_contexts([]))['text'].to_list() == []
+
+
+def test_stored_typings_reused(tmp_path: Path) -> None:
+    """A text typed as a context's treatment is not sent again when a caption states it: the record text is the
+    treatment's."""
+    contexts = _contexts([('EMEA/H/C/000001', 4, 'Fulvestrant-based regimen', None)])
+    kwargs = {'store_uri': str(tmp_path / 'store'), 'snapshot': 'snap', 'config': _config(tmp_path)}
+    first = FakeBatches(lambda _text: {'regimen_type': 'combination', 'partners': ['Fulvestrant']})
+    type_regimens(regimen_texts(contexts), PRODUCTS, client=_client(first), **kwargs)
+    caption = contexts.with_columns(
+        treatmentDescription=pl.lit(None, dtype=pl.String), captionText=pl.lit('Fulvestrant-based regimen')
+    )
+    again = FakeBatches(lambda _text: None)
+
+    result = type_regimens(regimen_texts(caption), PRODUCTS, client=_client(again), **kwargs)
+
+    assert len(first.sent) == 1
+    assert again.sent == []
+    assert result.select('text', 'regimenType', 'regimenPartners').rows() == [
+        ('Fulvestrant-based regimen', 'combination', ['fulvestrant'])
+    ]
+
+
+SUSTIVA_MAIN = ['nucleoside reverse transcriptase inhibitors', 'protease inhibitors']
+
+
+def test_acronym_of_a_main_regimen_partner_is_that_partner():
+    # Sustiva p22 "efavirenz in combination with PIs and/or NRTIs" against the spelled-out main regimen
+    assert type_regimen('efavirenz in combination with PIs and/or NRTIs', ['efavirenz']) == (
+        'combination',
+        ['nrtis', 'pis'],
+    )
+    assert canonical_partners(['nrtis', 'pis'], ['efavirenz'], SUSTIVA_MAIN) == SUSTIVA_MAIN
+
+
+@pytest.mark.parametrize('token', ['nrti', 'NRTIs', 'pi'])
+def test_acronym_needs_a_main_regimen_partner_of_several_words(token):
+    assert canonical_partners([token], ['efavirenz'], ['nucleoside', 'protease']) == [token]
+
+
+def test_acronym_of_no_main_regimen_partner_stays():
+    assert canonical_partners(['nnrtis'], ['efavirenz'], SUSTIVA_MAIN) == ['nnrtis']
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'brands'),
+    [
+        ('Adverse drug reactions identified with Tecartus', ['brexucabtagene autoleucel'], ['Tecartus']),
+        ('Table 4: Adverse reactions with Paxlovid', ['nirmatrelvir', 'ritonavir'], ['Paxlovid']),
+        (
+            'Adverse reactions with Trixeo',
+            ['formoterol', 'glycopyrronium bromide', 'budesonide'],
+            ['Trixeo Aerosphere'],
+        ),
+    ],
+)
+def test_brand_named_as_the_only_partner_states_no_regimen(text, substances, brands):
+    # the addendum's I2 replaces P3's 'alone': naming the product is not a drug-alone statement
+    unnamed = type_regimen(text, substances)
+    assert unnamed is not None
+    assert unnamed[0] == 'combination'
+    assert type_regimen(text, substances, brands) == ('unstated', [])
+
+
+def test_brand_beside_another_partner_is_not_dropped():
+    assert type_regimen('Tecartus in combination with rituximab', ['brexucabtagene autoleucel'], ['Tecartus']) == (
+        'combination',
+        ['rituximab'],
+    )
+
+
+def test_brand_reaches_the_typing_rules(tmp_path: Path) -> None:
+    products = pl.DataFrame({
+        'emaProductNumber': ['P1'],
+        'inn': ['brexucabtagene autoleucel'],
+        'medicineName': ['Tecartus'],
+    })
+    pairs = pl.DataFrame({'emaProductNumber': ['P1'], 'text': ['Adverse drug reactions identified with Tecartus']})
+    config = Config(step='t', steps=['t'], work_path=tmp_path)
+    typed = type_regimens(pairs, products, store_uri=str(tmp_path / 'store'), snapshot='s', config=config)
+    assert typed.select('regimenType', 'regimenPartners').row(0) == ('unstated', [])
+
+
+@pytest.mark.parametrize(
+    ('name', 'brands'),
+    [
+        ('Myocet liposomal (previously Myocet)', ['myocet liposomal', 'myocet']),
+        ('Trixeo Aerosphere', ['trixeo aerosphere', 'trixeo']),
+        (None, []),
+    ],
+)
+def test_brand_names(name, brands):
+    assert brand_names(name) == brands
+
+
+AKYNZEO = ['netupitant', 'palonosetron']
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        # Akynzeo's "Description of selected adverse reactions": a sub-heading and sentences on one substance
+        ('Palonosetron:', True),
+        ('oral palonosetron', True),
+        ('intravenous palonosetron', True),
+        ('palonosetron 0.75 mg', True),
+        # the product itself
+        ('Netupitant and palonosetron combinate capsule', False),
+        ('Akynzeo', False),
+        ('netupitant/palonosetron', False),
+    ],
+)
+def test_names_a_component(text, expected):
+    assert names_a_component(text, AKYNZEO, ['Akynzeo']) is expected
+
+
+def test_names_a_component_needs_a_fixed_combination():
+    assert names_a_component('oral palonosetron', ['palonosetron'], []) is False
+
+
+@pytest.mark.parametrize(
+    ('text', 'own', 'expected'),
+    [
+        # Revlimid Table 2 footnote ◊: each regimen repeats its cue
+        (
+            (
+                'Adverse reactions reported as serious in clinical trials in patients with multiple myeloma treated '
+                'with lenalidomide in combination with dexamethasone, or with melphalan and prednisone'
+            ),
+            ['lenalidomide'],
+            ('combination', ['dexamethasone', 'melphalan', 'prednisone']),
+        ),
+        # Kalydeco p15 Table 4: the arm of the product's own combination
+        (
+            'ivacaftor/tezacaftor/elexacaftor-treated patients',
+            ['ivacaftor'],
+            ('combination', ['elexacaftor', 'tezacaftor']),
+        ),
+        ('lenalidomide/rituximab treated patients', ['lenalidomide'], ('combination', ['rituximab'])),
+        # the product alone is left to the typing pass
+        ('lenalidomide-treated patients', ['lenalidomide'], None),
+    ],
+)
+def test_regimens_named_in_a_footnote_or_an_arm(text, own, expected):
+    assert type_regimen(text, own) == expected
+
+
+@pytest.mark.parametrize(
+    ('text', 'substances', 'expected'),
+    [
+        (
+            (
+                'Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA, TEZ/IVA in '
+                'combination with IVA, and IVA monotherapy.'
+            ),
+            ['ivacaftor', 'tezacaftor', 'elexacaftor'],
+            [
+                'Table 4 reflects adverse reactions observed with IVA/TEZ/ELX in combination with IVA',
+                'TEZ/IVA in combination with IVA',
+                'IVA monotherapy',
+            ],
+        ),
+        # one regimen with two partners
+        ('lenalidomide in combination with melphalan and prednisone', ['lenalidomide'], []),
+        # Capecitabine Table 6: a table of combination reactions, compared to monotherapy
+        (
+            (
+                'Summary of related ADRs reported in patients treated with capecitabine in combination treatment in '
+                'addition to those seen with capecitabine monotherapy or seen at a higher frequency grouping compared '
+                'to capecitabine monotherapy'
+            ),
+            ['capecitabine'],
+            [],
+        ),
+    ],
+)
+def test_listed_regimens(text, substances, expected):
+    assert listed_regimens(text, substances) == expected

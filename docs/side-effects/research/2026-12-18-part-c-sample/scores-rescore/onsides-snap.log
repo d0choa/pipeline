@@ -1,0 +1,10 @@
+/home/dev/pipeline-side-effects/.worktrees/se-plan-1/pts/.venv/lib/python3.12/site-packages/platformdirs/api.py:459: RuntimeDirWarning: XDG_RUNTIME_DIR is not set, falling back to /run/user/1017
+  return Path(self.user_runtime_dir)
+labels 9, summary rows 10511, dropped {'generic_or_heading': 155, 'part_of_longer_name': 7, 'not_whole_word': 87, 'shifted_mention': 265, 'not_in_text': 6}
+full    union           pooled {"string": {"recall": 0.845, "precision": 0.89}, "concept": {"recall": 0.866, "precision": 0.912}} median {"string": {"recall": 0.857, "precision": 0.905}, "concept": {"recall": 0.871, "precision": 0.929}}
+full    union_reactions pooled {"string": {"recall": 0.734, "precision": 0.901}, "concept": {"recall": 0.747, "precision": 0.918}} median {"string": {"recall": 0.744, "precision": 0.912}, "concept": {"recall": 0.748, "precision": 0.941}}
+full    majority        pooled {"string": {"recall": 0.816, "precision": 0.902}, "concept": {"recall": 0.839, "precision": 0.922}} median {"string": {"recall": 0.8, "precision": 0.905}, "concept": {"recall": 0.871, "precision": 0.929}}
+default union           pooled {"string": {"recall": 0.703, "precision": 0.886}, "concept": {"recall": 0.72, "precision": 0.907}} median {"string": {"recall": 0.819, "precision": 0.905}, "concept": {"recall": 0.871, "precision": 0.932}}
+default union_reactions pooled {"string": {"recall": 0.611, "precision": 0.894}, "concept": {"recall": 0.621, "precision": 0.909}} median {"string": {"recall": 0.744, "precision": 0.925}, "concept": {"recall": 0.744, "precision": 0.95}}
+default majority        pooled {"string": {"recall": 0.678, "precision": 0.898}, "concept": {"recall": 0.696, "precision": 0.916}} median {"string": {"recall": 0.8, "precision": 0.905}, "concept": {"recall": 0.871, "precision": 0.94}}
+apart: {}

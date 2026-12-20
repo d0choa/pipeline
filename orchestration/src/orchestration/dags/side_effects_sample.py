@@ -1,8 +1,8 @@
-"""Airflow DAG that stages the side effects of the 100-product EMA sample.
+"""Airflow DAG that stages the side effects of the EMA sample.
 
 This runs outside the release, over the EMA download of the ``side_effects_staging`` DAG
 (``gs://side_effects_staging/ema/<staging_version>/input/ema``). It extracts the side effects
-from the products listed in ``sample-100.jsonl`` (see ``experiments/side_effects/sample``) and
+from the products listed in ``sample-c.jsonl`` (see ``experiments/side_effects/partC``) and
 publishes a write-once snapshot as the ``side_effects_sample`` dataset.
 
 It is the clinical staging DAG, run over its own config: see

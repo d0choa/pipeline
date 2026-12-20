@@ -5,7 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ExtractPrompt = Literal['extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7']
+ExtractPrompt = Literal[
+    'extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7', 'extract_v8'
+]
 """The packaged extraction prompts."""
 PROMPTS_PACKAGE = 'pts.transformers.clinical_mira.side_effects.prompts'
 
@@ -187,6 +189,128 @@ class SideEffectExtraction(BaseModel):
     )
 
 
+class SideEffectContextV8(SideEffectContext):
+    """A context of schema v8: v7's, with the table structure the page writes around it."""
+
+    treatment_description: str | None = Field(
+        default=None,
+        description=(
+            'The drug treatment this adverse event (and its frequency) is reported for, as the page writes it: the '
+            'drug given alone, a combination-therapy regimen involving the drug of interest, a placebo or comparator '
+            'group, or a pooled/overall-population reference. Take it from the context itself, else from the table '
+            'caption, the column header, the section heading or the sentence that introduces the table or list; it '
+            'applies to every row of that table on every page. '
+            "For example 'capecitabine monotherapy', 'SPRYCEL used as single-agent therapy', "
+            "'lenalidomide maintenance therapy', 'Atezolizumab monotherapy', 'Nivolumab monotherapy', 'placebo', "
+            "'Palbociclib plus letrozole or fulvestrant', 'Comparator arms (letrozole or fulvestrant)'. "
+            "One component of a fixed combination given alone, such as 'palonosetron alone', is not the product "
+            'alone. Return null if no treatment is stated.'
+        ),
+    )
+    table_number: str | None = Field(
+        default=None,
+        description=(
+            "The number of the table the context comes from, as the page writes it, for example 'Table 2'. "
+            "For a table continued from the context page, that page's number. Return null if the table has no "
+            'number or the context is not from a table.'
+        ),
+    )
+    table_caption: str | None = Field(
+        default=None,
+        description=(
+            "The table's title as the page writes it, else the sentence or heading that introduces the table or "
+            'list. For a continued table, take it from the context page. Return null if there is none.'
+        ),
+    )
+    column_header: str | None = Field(
+        default=None,
+        description=(
+            'The heading of the column the value sits in (the arm, dose, population or grade), as the page writes '
+            'it. Return null if the context is not from a table column.'
+        ),
+    )
+    row_marks: list[str] = Field(
+        default=[],
+        description=(
+            "The footnote markers attached to the row or term ('*', '†', 'a', '1', superscripts), as the page "
+            'writes them. Empty when there are none.'
+        ),
+    )
+    term_as_written: str | None = Field(
+        default=None,
+        description=(
+            'The term as the page prints it, whenever adverse_event differs from it: the term was split from a '
+            "joined term (for example 'nausea/vomiting') or a condition was moved to another field. Null otherwise."
+        ),
+    )
+
+
+class SideEffectV8(SideEffect):
+    """An adverse event of schema v8."""
+
+    contexts: list[SideEffectContextV8] = Field(  # ty: ignore[incompatible-attribute-override] -- v8 contexts are v7's
+        description=SideEffect.model_fields['contexts'].description
+    )
+
+
+class Footnote(BaseModel):
+    """A footnote on the page, as the page writes it."""
+
+    marker: str = Field(description="The footnote's marker, for example '*', '†', 'a' or '1'.")
+    text: str = Field(description="The footnote's text, without its marker.")
+    table_number: str | None = Field(
+        default=None, description="The number of the table the footnote belongs to, for example 'Table 2'; else null."
+    )
+
+
+class ScopeStatement(BaseModel):
+    """A sentence, heading or caption that says which treatment or source a part of the section comes from."""
+
+    text: str = Field(description='The sentence, heading or caption as the page writes it.')
+    treatment: str | None = Field(description='The treatment it names, as the page writes it; else null.')
+    source: Literal['clinical_trial', 'postmarketing'] | None = Field(
+        description="'clinical_trial' or 'postmarketing' when it names where the data come from; else null."
+    )
+    applies_to: str = Field(
+        description=(
+            "What it covers: a table number ('Table 2'), 'following text' (until the next heading of the same "
+            "level) or 'section' (the whole section)."
+        )
+    )
+
+
+class SideEffectExtractionV8(BaseModel):
+    """The side effects, footnotes and scope statements extracted from one page unit."""
+
+    adverse_events: list[SideEffectV8] = Field(
+        description='List of adverse events identified in the source text. Return an empty list if there are none.',
+    )
+    footnotes: list[Footnote] = Field(
+        default=[],
+        description='Every footnote on the page, whether or not a row on the page carries its marker, in page order.',
+    )
+    scope_statements: list[ScopeStatement] = Field(
+        default=[],
+        description=(
+            'Every sentence, heading or caption on the page that says which treatment or source the text after it, '
+            'or a named table, comes from, in page order.'
+        ),
+    )
+
+
+def extraction_schema(prompt: ExtractPrompt) -> type[BaseModel]:
+    """The response schema of the extraction ``prompt``."""
+    schemas: dict[str, type[BaseModel]] = {
+        **dict.fromkeys(
+            ('extract_v2', 'extract_v3', 'extract_v4', 'extract_v5', 'extract_v6', 'extract_v7'), SideEffectExtraction
+        ),
+        'extract_v8': SideEffectExtractionV8,
+    }
+    if prompt not in schemas:
+        raise ValueError(f'unknown extraction prompt: {prompt!r}')
+    return schemas[prompt]
+
+
 class JudgeVerdict(BaseModel):
     """A judge's answer on whether one event is stated as an adverse reaction on a page."""
 
@@ -218,15 +342,20 @@ class RegimenType(BaseModel):
 
 
 class Indication(BaseModel):
-    """Whether a label's section 4.1 indicates the medicine only in combination, and with what."""
+    """Whether a label's section 4.1 indicates the medicine only in combination, and with what, or only alone."""
 
     combination_only: bool = Field(
         description='True when every indication is in combination with other named drugs; false when any is not.'
     )
     regimen: str | None = Field(description='When combination_only, the regimen as "with" and its partners; else null.')
     partners: list[str] = Field(description='When combination_only, the names of the partner drugs; else empty.')
+    monotherapy_only: bool = Field(
+        default=False, description='True when every indication is for the medicine given alone; false otherwise.'
+    )
 
 
-def load_prompt(name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type', 'indication']) -> str:
+def load_prompt(
+    name: ExtractPrompt | Literal['judge', 'main_regimen', 'regimen_type', 'regimen_type_v2', 'indication'],
+) -> str:
     """Return a packaged system prompt."""
     return (resources.files(PROMPTS_PACKAGE) / f'{name}.txt').read_text(encoding='utf-8')

@@ -9,8 +9,9 @@ from pts.transformers.clinical_mira.side_effects.layers import (
     dropped_frame,
     units_frame,
 )
+from pts.transformers.clinical_mira.side_effects.structure import _quotes_the_rest, _starts_the_page
 from pts.transformers.clinical_mira.side_effects.units import Unit
-from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, regimens, summary
+from tests.clinical_mira.side_effects.label_fixtures import ctx, frame, labelled, regimens, summary
 
 PAGE = 'Nausea was reported as common (12.7%). Headache was uncommon. Dizziness occurred in animals.'
 QUOTE_NAUSEA = 'Nausea was reported as common'
@@ -187,8 +188,17 @@ def test_summary_derived_category_from_percent(percent, band):
 
 
 def test_summary_derived_category_ignores_comparator():
-    row = summary([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')]).row(0, named=True)
+    contexts = [
+        ctx('1', frequencyPercent=12.0, treatmentDescription='placebo'),
+        ctx('1', treatmentDescription='Monotherapy', evidenceQuote='other quote'),
+    ]
+    row = summary(contexts).row(0, named=True)
     assert row['frequencyCategory'] is None and row['frequencyCategorySource'] is None
+
+
+def test_comparator_arm_alone_gives_no_row():
+    # a comparator arm is nobody's side effect: an event stated only for it is no row
+    assert summary([ctx('1', frequencyPercent=12.0, treatmentDescription='placebo')]).height == 0
 
 
 def test_summary_category_agreement_weighted():
@@ -808,7 +818,11 @@ def test_population_keeps_active_arm_against_placebo(treatment):
 
 @pytest.mark.parametrize('treatment', ['comparator: chemotherapy alone', 'placebo', 'SOCT'])
 def test_population_drops_comparator_arm_by_prefix(treatment):
-    assert _entries([ctx('1', frequencyWord='common', treatmentDescription=treatment)]) == []
+    contexts = [
+        ctx('1', frequencyWord='common', treatmentDescription=treatment),
+        ctx('1', treatmentDescription='Monotherapy', evidenceQuote='other quote'),
+    ]
+    assert _entries(contexts) == []
 
 
 @pytest.mark.parametrize(
@@ -1056,15 +1070,16 @@ def test_pooled_fallback_names_the_typed_partners():
     )
 
 
-def test_pooled_fallback_comes_after_combination():
+def test_pooled_fallback_never_takes_a_combination_band():
     row = _talzenna([
         ctx('6', 'anaemia', frequencyWord='common', treatmentDescription=TALZENNA_POOLED),
         ctx('6', 'anaemia', frequencyWord='very common', treatmentDescription=TALZENNA_ENZALUTAMIDE, agreement=0.33),
     ])
+    # R4 (S3): a drug-alone label's product row never takes a combination band; its own pooled one fills it
     assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
         'product',
-        'very common',
-        'with enzalutamide',
+        'common',
+        'pooled',
     )
 
 
@@ -1168,7 +1183,9 @@ def test_unstated_context_beside_its_event_s_combination_column_does_not_vote():
     assert _headline(row) == ('combination', 'very common', CAPECITABINE_COMBINATION)
 
 
-def test_bandless_unstated_context_outside_a_combination_table_takes_the_combination_band():
+def test_bandless_unstated_context_beside_only_combination_bands_leaves_the_row_combination():
+    # R4 (S2 case 2): every banded context of the row is the combination's, so the context stating nothing does not
+    # make it the product's (it used to, taking the combination band as the product's headline)
     row = _capecitabine_row([
         _capecitabine(13, tableLocation=CAPECITABINE_TABLE_5),
         _capecitabine(
@@ -1179,7 +1196,7 @@ def test_bandless_unstated_context_outside_a_combination_table_takes_the_combina
             agreement=0.67,
         ),
     ])
-    assert _headline(row) == ('product', 'very common', CAPECITABINE_COMBINATION)
+    assert _headline(row) == ('combination', 'very common', CAPECITABINE_COMBINATION)
 
 
 CAPECITABINE_TABLE_6_GI = 'Table 6, Gastrointestinal disorders, Very Common All grades'
@@ -1213,14 +1230,14 @@ def test_block_is_the_named_table_on_its_smpc(location, smpc, votes):
 
 
 @pytest.mark.parametrize(
-    ('combination_location', 'votes'),
+    'combination_location',
     [
-        # a table named mid-string is not read as that table: the context's block is its page
-        (CAPECITABINE_TABLE_6, True),
-        ('Blood and lymphatic system disorders, Very Common All grades', False),
+        CAPECITABINE_TABLE_6,
+        # a page holding a combination is no table: only a table key makes one (F8)
+        'Blood and lymphatic system disorders, Very Common All grades',
     ],
 )
-def test_table_named_mid_string_falls_back_to_the_page_block(combination_location, votes):
+def test_table_named_mid_string_is_no_table(combination_location):
     row = _capecitabine_row(
         [
             _capecitabine(
@@ -1238,11 +1255,11 @@ def test_table_named_mid_string_falls_back_to_the_page_block(combination_locatio
         ],
         'Constipation',
     )
-    assert row['frequencyCategory'] == ('very common' if votes else None)
+    assert row['frequencyCategory'] == 'very common'
 
 
-def test_rybelsus_p9_unnamed_table_shares_its_page_block_with_prose_combination():
-    # Rybelsus p9: a table without a name is its page's block, with the prose under it (Part A; plan C's captions)
+def test_rybelsus_p9_unnamed_table_votes_beside_prose_combination():
+    # Rybelsus p9: a table without a number is in no table block; the prose combination under it does not stop it
     row = summary(
         [
             ctx(
@@ -1266,7 +1283,7 @@ def test_rybelsus_p9_unnamed_table_shares_its_page_block_with_prose_combination(
         types={'with sulfonylurea': ('combination', ['sulfonylurea'])},
     )
     flatulence = rows_by_event(row)['Flatulence']
-    assert _headline(flatulence) == ('product', None, None)
+    assert _headline(flatulence) == ('product', 'common', None)
 
 
 KALYDECO_TABLE_4 = 'Table 4, Nervous system disorders'
@@ -1318,8 +1335,8 @@ def _kalydeco_dizziness() -> list[dict]:
     ]
 
 
-def test_kalydeco_dizziness_table_of_combination_rows_gives_no_band():
-    # Table 4 holds the combination's marked rows: its band does not vote; the monotherapy percent derives it (Part A)
+def test_kalydeco_dizziness_without_caption_follows_its_combination_table():
+    # a v7 record: Table 4's typed rows are all the combination's, so its unstated band does not vote (safety net)
     row = _kalydeco(_kalydeco_dizziness())['Dizziness']
     assert _headline(row) == ('product', 'common', None)
     assert row['frequencyCategorySource'] == 'derived'
@@ -1341,19 +1358,298 @@ def test_kalydeco_dizziness_beside_its_combination_row_derives_its_band():
     assert row['frequencyCategorySource'] == 'derived'
 
 
-def test_kalydeco_monotherapy_row_without_primary_stays_null():
-    # D46: a table holding the combination's rows gives no band to a row with no drug-alone rate (Part C's captions)
-    ear_pain = ctx(
-        '14',
-        'Ear pain',
+KALYDECO_CAPTION = (
+    'Table 4 reflects the adverse reactions observed with ivacaftor monotherapy in clinical trials (placebo-'
+    'controlled and uncontrolled studies)'
+)
+KALYDECO_DAGGER = (
+    'Adverse reaction and frequency reported from clinical studies with ivacaftor in combination with '
+    'ivacaftor/tezacaftor/elexacaftor.'
+)
+KALYDECO_V8_TYPES = {
+    KALYDECO_CAPTION: ('alone', []),
+    KALYDECO_DAGGER: ('combination', ['ivacaftor', 'tezacaftor', 'elexacaftor']),
+    'ivacaftor monotherapy': ('alone', []),
+}
+
+
+def _kalydeco_cell(page: str, name: str, word: str, *, dagger: bool = False, **kw) -> dict:
+    """A v8 Table 4 cell: numbered, captioned for ivacaftor alone; a dagger marks the combination's rows."""
+    notes = [{'marker': '†', 'text': KALYDECO_DAGGER, 'page': 14}] if dagger else []
+    return ctx(
+        page,
+        name,
         smpcId='P1#1',
-        frequencyWord='common',
-        tableLocation='Table 4, Ear and labyrinth disorders',
-        evidenceQuote='Ear pain common',
+        frequencyWord=word,
+        tableNumber='Table 4',
+        captionText=KALYDECO_CAPTION,
+        rowFootnotes=notes,
+        footnoteText=KALYDECO_DAGGER if dagger else None,
+        evidenceQuote=f'{name}{"†" if dagger else ""} {word}',
+        **kw,
     )
-    row = _kalydeco([ear_pain])['Ear pain']
-    assert _headline(row) == ('product', None, None)
-    assert row['frequencyCategorySource'] is None
+
+
+def _kalydeco_v8(contexts: list[dict]) -> dict:
+    flatulence = _kalydeco_cell('14', 'Flatulence', 'common', dagger=True)
+    rows = summary(
+        [flatulence, *contexts], inn='ivacaftor', read=regimens(alone=True, partners=[]), types=KALYDECO_V8_TYPES
+    )
+    return rows_by_event(rows)
+
+
+def test_kalydeco_ear_pain_gets_headline():
+    # plan B's "monotherapy row without primary stays null", turned around: Table 4's caption types it alone
+    row = _kalydeco_v8([_kalydeco_cell('14', 'Ear pain', 'common')])['Ear pain']
+    assert _headline(row) == ('product', 'common', None)
+    assert row['frequencyCategorySource'] == 'stated'
+
+
+def test_stated_table_band_wins_over_prose_band():
+    # Kalydeco dizziness: very common in Table 4 for ivacaftor alone, 9.2% (common) in the prose
+    prose = ctx(
+        '13',
+        'Dizziness',
+        smpcId='P1#1',
+        frequencyPercent=9.2,
+        treatmentDescription='ivacaftor monotherapy',
+        evidenceQuote='dizziness (9.2%)',
+    )
+    row = _kalydeco_v8([prose, _kalydeco_cell('13', 'Dizziness', 'very common')])['Dizziness']
+    assert _headline(row) == ('product', 'very common', None)
+    assert row['frequencyCategorySource'] == 'stated'
+    assert row['evidenceQuote'] == 'Dizziness very common'
+
+
+KALYDECO_COMBINATION_SCOPE = 'with elexacaftor and ivacaftor and tezacaftor'
+
+
+def test_kalydeco_dagger_row_does_not_vote():
+    row = _kalydeco_v8([])['Flatulence']
+    assert _headline(row) == ('combination', 'common', KALYDECO_COMBINATION_SCOPE)
+
+
+ISENTRESS_DARUNAVIR = 'regimens containing raltegravir and darunavir'
+
+
+def test_unstated_in_unnamed_page_with_combination_votes():
+    # Isentress p13: rash with darunavir and osteonecrosis in prose; no table number, so no table block
+    contexts = [
+        ctx(
+            '13',
+            'Rash',
+            treatmentDescription=ISENTRESS_DARUNAVIR,
+            agreement=0.67,
+            evidenceQuote='rash, irrespective of causality, was more commonly observed with regimens containing '
+            'raltegravir and darunavir',
+        ),
+        ctx(
+            '13',
+            'Osteonecrosis',
+            frequencyWord='not known',
+            evidenceQuote='Cases of osteonecrosis have been reported',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='raltegravir',
+        read=regimens(alone=True, partners=[]),
+        types={ISENTRESS_DARUNAVIR: ('combination', ['darunavir'])},
+    )
+    assert _headline(rows_by_event(rows)['Osteonecrosis']) == ('product', 'not known', None)
+
+
+REVLIMID_COMBINATION = (
+    'Lenalidomide in combination with bortezomib and dexamethasone, dexamethasone, or melphalan and prednisone'
+)
+
+
+def _revlimid_cell(name: str, word: str, location: str, **kw) -> dict:
+    return ctx('29', name, frequencyWord=word, tableNumber='Table 2', tableLocation=location, **kw)
+
+
+def _revlimid(contexts: list[dict], name: str) -> dict:
+    rows = summary(
+        contexts,
+        inn='lenalidomide',
+        read=regimens(alone=True, partners=[]),
+        types={'lenalidomide maintenance therapy': ('alone', [])},
+    )
+    return rows_by_event(rows)[name]
+
+
+REVLIMID_TABLE_2 = [
+    _revlimid_cell(
+        'Pneumonia',
+        'very common',
+        'Infections and Infestations, All ADRs/Frequency',
+        treatmentDescription=REVLIMID_COMBINATION,
+    ),
+    _revlimid_cell(
+        'Sepsis', 'common', 'Infections and Infestations, All ADRs/Frequency', treatmentDescription=REVLIMID_COMBINATION
+    ),
+    _revlimid_cell('Pharyngitis', 'very common', 'Infections and Infestations, All ADRs/Frequency'),
+]
+
+
+def test_unstated_in_all_combination_table_does_not_vote():
+    # Revlimid Table 2 states the combinations: its unstated pharyngitis follows the table
+    assert _headline(_revlimid(REVLIMID_TABLE_2, 'Pharyngitis')) == ('product', None, None)
+
+
+def test_placebo_column_does_not_let_unstated_vote_in_a_combination_table():
+    # a comparator arm is not a regimen of the drug: the table stays all combination
+    placebo = _revlimid_cell(
+        'Pneumonia', 'common', 'Infections and Infestations, All ADRs/Frequency', treatmentDescription='placebo'
+    )
+    assert _headline(_revlimid([*REVLIMID_TABLE_2, placebo], 'Pharyngitis')) == ('product', None, None)
+
+
+def test_unstated_in_mixed_table_votes():
+    # Revlimid Table 1 states lenalidomide maintenance therapy beside the table's combination rows
+    alone = _revlimid_cell(
+        'Bronchitis',
+        'very common',
+        'Infections and Infestations, All ADRs/Frequency',
+        treatmentDescription='lenalidomide maintenance therapy',
+    )
+    assert _headline(_revlimid([*REVLIMID_TABLE_2, alone], 'Pharyngitis')) == ('product', 'very common', None)
+
+
+AKYNZEO = 'netupitant;palonosetron'
+
+
+@pytest.mark.parametrize(
+    ('inn', 'other'),
+    [
+        # a combination column, better agreed than the drug-alone one
+        ('ivacaftor', {'treatmentDescription': KALYDECO_COMBINATION}),
+        # one of the product's substances alone (Akynzeo): a component, on the unstated cell's page
+        (AKYNZEO, {'treatmentDescription': 'palonosetron alone'}),
+    ],
+)
+def test_combination_and_component_never_vote(inn, other):
+    contexts = [
+        ctx('13', 'Headache', frequencyWord='common', agreement=0.67),
+        ctx('14', 'Headache', frequencyWord='very common', **other),
+    ]
+    rows = summary(
+        contexts,
+        inn=inn,
+        read=regimens(alone=True, partners=[]),
+        types={KALYDECO_COMBINATION: ('combination', ['ivacaftor', 'tezacaftor', 'elexacaftor'])},
+    )
+    row = rows_by_event(rows)['Headache']
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'common')
+
+
+def test_no_drug_alone_rule_unchanged():
+    # Ibrance: no drug-alone data; a table of the main regimen's rows lets its unstated rows vote
+    read = regimens(alone=False, studied_with='with letrozole or fulvestrant', partners=['fulvestrant', 'letrozole'])
+    contexts = [
+        ctx(
+            '11',
+            'Neutropenia',
+            frequencyWord='very common',
+            tableNumber='Table 4',
+            treatmentDescription='IBRANCE plus letrozole or fulvestrant',
+        ),
+        ctx('11', 'Anaemia', frequencyWord='very common', tableNumber='Table 4'),
+    ]
+    rows = rows_by_event(summary(contexts, inn='palbociclib', read=read))
+    assert _headline(rows['Anaemia']) == ('product', 'very common', None)
+    assert _headline(rows['Neutropenia']) == ('product', 'very common', None)
+
+
+CABOMETYX_TABLE_3 = 'Adverse reactions with cabozantinib in combination with nivolumab'
+
+
+def test_continuation_page_joins_its_table_block():
+    # Cabometyx Table 3 (caption p13) ends on p15, whose cells carry the table number but no caption
+    contexts = [
+        ctx(
+            '13',
+            'Diarrhoea',
+            smpcId='P1#1',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            captionText=CABOMETYX_TABLE_3,
+            tableLocation='Gastrointestinal disorders, Very common',
+        ),
+        ctx(
+            '15',
+            'Leucopenia',
+            smpcId='P1#1',
+            frequencyWord='very common',
+            tableNumber='Table 3',
+            tableLocation='Investigations, Very common',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='cabozantinib',
+        read=regimens(alone=True, partners=[]),
+        types={CABOMETYX_TABLE_3: ('combination', ['nivolumab'])},
+    )
+    assert _headline(rows_by_event(rows)['Leucopenia']) == ('product', None, None)
+
+
+LIBTAYO_MONOTHERAPY = 'Cemiplimab Monotherapy'
+LIBTAYO_COMBINATION = 'Cemiplimab in Combination with Chemotherapy'
+
+
+def test_libtayo_column_group_is_combination():
+    """Libtayo p14 Table 2: the group header carried to each cell types the combination group's cells combination."""
+    quote = 'Arthritis Uncommon 0.9 0.2 Common 1.0 0'
+    cells = [
+        ('Uncommon', 0.9, LIBTAYO_MONOTHERAPY),
+        ('Uncommon', 0.2, LIBTAYO_MONOTHERAPY),
+        ('Common', 1.0, LIBTAYO_COMBINATION),
+        ('Common', 0.0, LIBTAYO_COMBINATION),
+    ]
+    contexts = [
+        ctx(
+            '14',
+            'Arthritis',
+            frequencyWord=word,
+            frequencyPercent=percent,
+            tableNumber='Table 2',
+            columnText=header,
+            agreement=0.67,
+            evidenceQuote=quote,
+        )
+        for word, percent, header in cells
+    ]
+    rows = summary(
+        contexts,
+        inn='cemiplimab',
+        read=regimens(alone=True, partners=[]),
+        types={LIBTAYO_COMBINATION: ('combination', ['chemotherapy'])},
+    )
+    row = rows_by_event(rows)['Arthritis']
+    assert _headline(row) == ('product', 'uncommon', None)
+
+
+def test_combination_not_observed_does_not_make_table_all_combination():
+    """Libtayo: a combination context stating "was not observed" has no rate, so it types nothing."""
+    contexts = [
+        ctx('14', 'Arthritis', frequencyWord='common', tableNumber='Table 2', agreement=0.67),
+        ctx(
+            '14',
+            'Pancreatitis',
+            assertion='not observed',
+            tableNumber='Table 2',
+            columnText=LIBTAYO_COMBINATION,
+            evidenceQuote='Pancreatitis was not observed in the combination group',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='cemiplimab',
+        read=regimens(alone=True, partners=[]),
+        types={LIBTAYO_COMBINATION: ('combination', ['chemotherapy'])},
+    )
+    assert _headline(rows_by_event(rows)['Arthritis']) == ('product', 'common', None)
 
 
 IBRANCE_TABLE_4 = 'Table 4, Investigations, Very common'
@@ -1699,3 +1995,897 @@ def test_libtayo_arthritis_two_column_groups_keep_the_part_a_headline():
     row = summary(contexts, inn='cemiplimab', read=regimens(alone=True, partners=[])).row(0, named=True)
     assert _headline(row) == ('product', 'common', None)
     assert row['frequencyCategorySource'] == 'stated'
+
+
+# v8 structure columns
+
+KALYDECO_PAGE = 'Table 4: Adverse reactions\nInfluenza† common\nRhinitis common\nHeadache very common\n'
+
+
+def _structured(quote: str, **structure) -> dict:
+    return event(structure.pop('name', 'Influenza'), quote, 'common', **structure)
+
+
+def test_v7_contexts_have_null_structure():
+    contexts, dropped = layers([row('key-1-3', r, [event('Nausea', QUOTE_NAUSEA, 'common')]) for r in (1, 2, 3)])
+    assert dropped.height == 0 and contexts.height == 1
+    r = contexts.row(0, named=True)
+    assert (r['tableNumber'], r['tableCaption'], r['columnHeader'], r['termAsWritten']) == (None, None, None, None)
+    assert r['rowMarks'] == []
+    assert contexts.schema['rowMarks'] == pl.List(pl.String)
+
+
+def test_structure_mode_over_runs():
+    structure = {
+        'table_caption': 'Table 4: Adverse reactions',
+        'column_header': 'Frequency',
+        'term_as_written': 'Influenza',
+    }
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [_structured('Influenza† common', table_number='Table 2', row_marks=['†'], **structure)]),
+            row(
+                'key-1-3',
+                2,
+                [_structured('Influenza† common', table_number='Table 2', row_marks=[' † ', ' '], **structure)],
+            ),
+            row('key-1-3', 3, [_structured('Influenza† common', table_number='Table 2.', row_marks=[], **structure)]),
+        ],
+        [unit(text=KALYDECO_PAGE)],
+    )
+    assert contexts.height == 1, 'the structure columns are not in the merge key'
+    r = contexts.row(0, named=True)
+    assert r['tableNumber'] == 'Table 2' and r['agreement'] == 1.0
+    assert (r['tableCaption'], r['columnHeader'], r['termAsWritten']) == tuple(structure.values())
+    assert r['rowMarks'] == ['†']
+
+
+def test_structure_tie_takes_the_sorted_first():
+    contexts, _ = layers(
+        [
+            row('key-1-3', 1, [_structured('Influenza† common', table_number='Table 4', row_marks=['¹', 'a'])]),
+            row('key-1-3', 2, [_structured('Influenza† common', table_number='Table 3', row_marks=['A'])]),
+        ],
+        [unit(text=KALYDECO_PAGE)],
+    )
+    r = contexts.row(0, named=True)
+    assert r['tableNumber'] == 'Table 3'
+    assert r['rowMarks'] == ['1', 'a']
+
+
+# Rybelsus Table 1 across the page break, in pdfium's text (U+FFFE marks the PDF's soft hyphen)
+RYBELSUS_P8 = (
+    'Table 1 Frequency of adverse reactions of oral semaglutide \r\nMedDRA \r\nsystem organ \r\nclass\r\n'
+    'Gastrointesti\r\nnal disorders \r\nNausea\r\nDiarrhoea \r\nVomiting\r\nAbdominal \r\npain \r\nAbdominal \r\n'
+    'distension \r\nConstipation \r\nDyspepsia \r\nGastritis\r\nGastro\ufffeoesophageal \r\nEructation\r\nDelayed \r\n'
+    'gastric \r\nemptying \r\nAcute \r\npancreatiti\r\ns \r\nIntestinal \r\nobstructio\r\nnd,f '
+)
+RYBELSUS_P9 = (
+    '9 \r\nMedDRA \r\nsystem organ \r\nclass\r\nVery \r\ncommon \r\nCommon Uncommon Rare Very \r\nRare\r\nNot \r\n'
+    'known\r\nreflux \r\ndisease\r\nFlatulence\r\nHepatobiliar\r\ny disorders \r\nCholelithiasis\r\nGeneral \r\n'
+    'disorders \r\nand \r\nadministrati\r\non site \r\nconditions \r\nFatigue \r\nInvestigation\r\ns \r\nIncreased \r\n'
+    'lipase\r\nIncreased \r\namylase\r\nWeight \r\ndecreased\r\n'
+)
+# Kyinsu Table 1 across the page break
+KYINSU_P10 = (
+    'Table 1 Adverse reactions\r\nMedDRA \r\nsystem organ \r\nclass\r\nEye disorders Diabetic \r\nretinopathy \r\n'
+    'complications2\r\nNon\ufffearteritic \r\nanterior \r\nischaemic '
+)
+KYINSU_P11 = (
+    '11\r\nMedDRA \r\nsystem organ \r\nclass\r\nVery \r\ncommon \r\nCommon Uncommon Rare Very \r\nRare\r\nNot known\r\n'
+    'optic \r\nneuropath\r\ny \r\n(NAION)\r\nCardiac \r\ndisorders\r\nHeart rate \r\nincreased3\r\n'
+)
+
+
+def _cut(pages: tuple[str, str], first: list[dict], second: list[dict]):
+    units = [unit(page=8, text=pages[0]), unit(page=9, text=pages[1])]
+    rows = [row(u.unit_key, r, events) for r in (1, 2, 3) for u, events in zip(units, (first, second), strict=True)]
+    return layers(rows, units)
+
+
+def _cell(name: str, word: str | None = None, table: str = 'Table 1') -> dict:
+    return event(name, name, word, table_number=table)
+
+
+def test_rybelsus_gastro_oesophageal_joined():
+    contexts, dropped = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastritis', 'common'), _cell('Gastro-oesophageal', 'common')],
+        [_cell('reflux disease'), _cell('Flatulence', 'common')],
+    )
+    assert dropped.height == 0
+    rows = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert set(rows) == {'Gastritis', 'Gastro-oesophageal reflux disease', 'Flatulence'}
+    joined = rows['Gastro-oesophageal reflux disease']
+    assert (joined['page'], joined['frequencyWord'], joined['agreement'], joined['cutCellJoined']) == (
+        8,
+        'common',
+        1.0,
+        True,
+    )
+    assert rows['Gastritis']['cutCellJoined'] is False
+
+
+def test_cut_cell_takes_the_continuation_s_rate_when_both_have_one():
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'very common')],
+        [_cell('reflux disease', 'common')],
+    )
+    assert contexts.select('adverseEvent', 'page', 'frequencyWord').rows() == [
+        ('Gastro-oesophageal reflux disease', 8, 'common')
+    ]
+
+
+def test_kyinsu_naion_joined():
+    contexts, dropped = _cut(
+        (KYINSU_P10, KYINSU_P11),
+        [_cell('Diabetic retinopathy complications', 'common'), _cell('Non-arteritic anterior ischaemic')],
+        [_cell('optic neuropathy'), _cell('Heart rate increased', 'common')],
+    )
+    assert dropped.height == 0
+    assert set(contexts['adverseEvent']) == {
+        'Diabetic retinopathy complications',
+        'Non-arteritic anterior ischaemic optic neuropathy',
+        'Heart rate increased',
+    }
+
+
+def test_no_join_across_different_tables():
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'common')],
+        [_cell('reflux disease', table='Table 2')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'reflux disease'}
+    assert not contexts['cutCellJoined'].any()
+
+
+def test_no_join_without_a_table_number():
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [event('Gastro-oesophageal', 'Gastro-oesophageal', 'common')],
+        [event('reflux disease', 'reflux disease')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'reflux disease'}
+
+
+def test_no_join_when_joined_term_not_on_pages():
+    # Weight decreased is the first event of the table on the next page, but its words are past that page's head
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'common')],
+        [_cell('Weight decreased', 'common')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'Weight decreased'}
+
+
+def test_no_join_when_the_fragment_is_not_the_last_event():
+    # the run's last event of the table on the page is Nausea, which grounds and is far from the page's end
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastro-oesophageal', 'common'), _cell('Nausea', 'very common')],
+        [_cell('reflux disease')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastro-oesophageal', 'Nausea', 'reflux disease'}
+
+
+def test_no_join_when_the_next_page_starts_a_row():
+    # Kalydeco: Hypoglycaemia ends page 13 and Nausea is a row of its own on page 14 (a capital), not a cell's tail
+    p13 = 'Table 4: Adverse reactions\nMetabolism and nutrition disorders\nHypoglycaemia† common\n'
+    p14 = 'System organ class Adverse reactions Frequency\nGastrointestinal disorders\nNausea* common\n'
+    contexts, _ = _cut(
+        (p13, p14),
+        [event('Hypoglycaemia', 'Hypoglycaemia† common', 'common', table_number='Table 4')],
+        [event('Nausea', 'Nausea* common', 'common', table_number='Table 4')],
+    )
+    assert set(contexts['adverseEvent']) == {'Hypoglycaemia', 'Nausea'}
+
+
+def test_rybelsus_fragment_of_a_term_already_joined_on_the_next_page_is_dropped():
+    # v8: page 8's events go by band column (the last is Intestinal obstruction), and every run writes the whole
+    # "Gastro-oesophageal reflux disease" on page 9, quoting "reflux disease"
+    contexts, dropped = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9),
+        [_cell('Gastritis', 'common'), _cell('Gastro-oesophageal', 'common'), _cell('Intestinal obstruction', 'rare')],
+        [event('Gastro-oesophageal reflux disease', 'reflux disease', None), _cell('Flatulence', 'common')],
+    )
+    assert dropped.height == 0
+    rows = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert set(rows) == {'Gastritis', 'Intestinal obstruction', 'Gastro-oesophageal reflux disease', 'Flatulence'}
+    joined = rows['Gastro-oesophageal reflux disease']
+    assert (joined['frequencyWord'], joined['agreement'], joined['cutCellJoined']) == ('common', 1.0, True)
+
+
+def test_term_grounding_on_its_own_page_is_not_a_fragment():
+    # "Gastritis" is printed well before page 8's end: a term of its own, kept beside a longer term on page 9
+    contexts, _ = _cut(
+        (RYBELSUS_P8, RYBELSUS_P9 + 'Gastritis erosive\r\n'),
+        [_cell('Gastritis', 'common')],
+        [_cell('Gastritis erosive', 'rare')],
+    )
+    assert set(contexts['adverseEvent']) == {'Gastritis', 'Gastritis erosive'}
+    assert not contexts['cutCellJoined'].any()
+
+
+def test_reaction_keeps_the_parents_its_manifestation_contexts_name():
+    # Amversio p4: vomiting is a table reaction and, in the text, a symptom of cerebral oedema
+    oedema = 'Symptoms of cerebral oedema include morning headaches with vomiting and/or visual changes.'
+    rows = summary(
+        frame([
+            ctx('4', 'vomiting', frequencyWord='uncommon', tableLocation='Gastrointestinal disorders, Uncommon'),
+            ctx(
+                '4',
+                'vomiting',
+                eventRole='manifestation',
+                parentEvent='brain oedema',
+                evidenceQuote=oedema,
+                agreement=0.67,
+                eventAgreement=0.67,
+            ),
+            ctx('4', 'headache', eventRole='manifestation', parentEvent='Cerebral oedema', evidenceQuote=oedema),
+            ctx('5', 'headache', eventRole='manifestation', parentEvent='brain oedema', evidenceQuote=oedema),
+            ctx('4', 'nausea', frequencyWord='common'),
+        ])
+    )
+    by_event = {r['adverseEvent']: r for r in rows.iter_rows(named=True)}
+    assert (by_event['vomiting']['eventRole'], by_event['vomiting']['parentEvent']) == ('reaction', None)
+    assert by_event['vomiting']['manifestationOf'] == ['brain oedema']
+    assert by_event['headache']['manifestationOf'] == ['Cerebral oedema', 'brain oedema']
+    assert by_event['nausea']['manifestationOf'] == []
+    assert rows.columns[rows.columns.index('parentEvent') + 1] == 'manifestationOf'
+
+
+# Capecitabine Accord Table 5 across pages 13-14: page 14 repeats the table's header before the cell's rest
+CAPECITABINE_P13 = (
+    'Blood and - Neutropenia, Febrile neutropenia, lymphatic system Anaemia Pancytopenia, disorders Granulocytopenia, '
+    'Thrombocytopenia, Leukopenia, Haemolytic anaemia, International Normalised Ratio (INR) 13'
+)
+CAPECITABINE_P14 = (
+    'Body System Very Common Common Uncommon Rare/Very Rare All grades All grades Severe and/or Life- (Post-Marketing '
+    'threatening (grade 3-4) Experience) or considered medically relevant increased/Prothrombin time prolonged Immune '
+    'system - - Hypersensitivity Angioedema (rare) disorders'
+)
+
+
+def test_capecitabine_cell_whose_rest_is_quoted_on_the_next_page_is_joined():
+    inr = 'International Normalised Ratio (INR)'
+    rest = 'increased/Prothrombin time prolonged'
+    contexts, dropped = _cut(
+        (CAPECITABINE_P13, CAPECITABINE_P14),
+        [
+            event('Haemolytic anaemia', 'Haemolytic anaemia', 'uncommon', table_number='Table 5'),
+            event(inr, inr, 'uncommon', table_number='Table 5'),
+        ],
+        [
+            event(f'{inr} increased', rest, 'uncommon', table_number='Table 5'),
+            event('Prothrombin time prolonged', rest, 'uncommon', table_number='Table 5'),
+        ],
+    )
+    assert dropped.height == 0
+    rows = {r['adverseEvent']: r for r in contexts.iter_rows(named=True)}
+    assert set(rows) == {'Haemolytic anaemia', f'{inr} increased', 'Prothrombin time prolonged'}
+    assert (rows[f'{inr} increased']['frequencyWord'], rows[f'{inr} increased']['cutCellJoined']) == ('uncommon', True)
+
+
+@pytest.mark.parametrize(
+    ('event_name', 'quote', 'reason', 'joins'),
+    [
+        (
+            'International Normalised Ratio (INR) increased',
+            'increased/Prothrombin time prolonged',
+            'event_not_in_quote',
+            True,
+        ),
+        ('International Normalised Ratio (INR) increased', 'Hypersensitivity', 'event_not_in_quote', False),
+        ('International Normalised Ratio (INR) increased', 'increased/Prothrombin time prolonged', None, False),
+        ('Prothrombin time prolonged', 'increased/Prothrombin time prolonged', 'event_not_in_quote', False),
+    ],
+)
+def test_quotes_the_rest(event_name, quote, reason, joins):
+    row = {'adverseEvent': event_name, 'evidenceQuote': quote, 'dropReason': reason}
+    assert _quotes_the_rest('International Normalised Ratio (INR)', row) is joins
+
+
+# Page ends and next-page heads where a run's last event and the next page's first are two whole terms
+WHOLE_TERM_CUTS = [
+    # Opdivo p164-165: "Rare vasculitis" ends a page, the next starts a row "Very common dyspnoea"
+    (
+        (
+            'Uncommon myocarditisa, pericardial disordersh, arrhythmia (including ventricular arrhythmia) '
+            'Vascular disorders Common hypertension Rare vasculitis 164'
+        ),
+        (
+            'Nivolumab monotherapy Respiratory, thoracic and mediastinal disorders Very common dyspnoeaa, '
+            'cough Common pneumonitisa, pleural effusion'
+        ),
+        'vasculitis',
+        'dyspnoea',
+    ),
+    # Opdivo p26-27
+    (
+        (
+            'thyroiditis Uncommon adrenal insufficiencyj, hypopituitarism, hypophysitis, diabetes mellitus '
+            'Rare diabetic ketoacidosis, hypoparathyroidism 26'
+        ),
+        (
+            'Nivolumab monotherapy Metabolism and nutrition disorders Very common decreased appetite, '
+            'hyperglycaemiab Common dehydration'
+        ),
+        'hypoparathyroidism',
+        'decreased appetite',
+    ),
+    # 004452 p28-29
+    (
+        (
+            'Gastrointestinal disorders very common: diarrhoea Skin and subcutaneous tissue disorders very '
+            'common: skin rashf common: pruritus, alopecia 28'
+        ),
+        ('uncommon: lichenoid eruption not known: drug reaction with eosinophilia and systemic symptoms (DRESS)e'),
+        'alopecia',
+        'lichenoid eruption',
+    ),
+    # 000709 p13-14
+    (
+        (
+            'lism and nutrition disorders Common appetite disturbancesa, hyperuricaemia Uncommon tumour '
+            'lysis syndrome, dehydration, hypoalbuminemia, hypercholesterolemia 13'
+        ),
+        'Rare diabetes mellitus Psychiatric disorders Common depression, insomnia',
+        'hypercholesterolemia',
+        'diabetes mellitus',
+    ),
+    # 004186 p11-12
+    (
+        (
+            'Common myalgia, back pain Renal and urinary disorders Uncommon haematuria Reproductive system '
+            'and breast disorders 11'
+        ),
+        (
+            'MedDRA system organ class (V.14.0) Adverse reaction Uncommon penile haemorrhage, '
+            'haematospermia, gynaecomastia'
+        ),
+        'haematuria',
+        'penile haemorrhage',
+    ),
+    # Ganfort p6-7: the next page's text is a parenthetical "including signs or symptoms of allergic dermatitis"
+    (
+        (
+            'all GANFORT formulations (multi-dose and single-dose) System Organ Class Frequency Adverse '
+            'reaction Immune system disorders Not known Hypersensitivity reactions'
+        ),
+        ('7 including signs or symptoms of allergic dermatitis, angioedema, eye allergy Psychiatric disorders'),
+        'Hypersensitivity reactions',
+        'allergic dermatitis',
+    ),
+    # 000481 p13-14: the page ends inside "urinary tract infections (including pyelonephritis)"
+    (
+        (
+            'oral herpes and tooth infections), reproductive tract infections (including vulvovaginal '
+            'mycotic infection), urinary tract infections (including'
+        ),
+        ('14 System Organ Class Frequency Adverse Reaction pyelonephritis), fungal infections, joint infections'),
+        'urinary tract infections',
+        'pyelonephritis',
+    ),
+]
+
+
+@pytest.mark.parametrize(('page', 'following', 'last', 'first'), WHOLE_TERM_CUTS)
+def test_two_whole_terms_across_a_page_break_are_not_joined(page, following, last, first):
+    contexts, _ = _cut((page, following), [_cell(last, 'rare')], [_cell(first, 'common')])
+    assert set(contexts['adverseEvent']) == {last, first}
+    assert not contexts['cutCellJoined'].any()
+
+
+@pytest.mark.parametrize(
+    ('continuation', 'head', 'starts'),
+    [
+        ('reflux disease', RYBELSUS_P9, True),
+        ('optic neuropathy', KYINSU_P11, True),
+        ('penile haemorrhage', 'MedDRA system organ class (V.14.0) Adverse reaction penile haemorrhage', True),
+        (
+            'penile haemorrhage',
+            'MedDRA system organ class (V.14.0) Adverse reaction Uncommon penile haemorrhage',
+            False,
+        ),
+        ('diabetes mellitus', 'Rare diabetes mellitus Psychiatric disorders', False),
+        ('allergic dermatitis', '7 including signs or symptoms of allergic dermatitis', False),
+    ],
+)
+def test_starts_the_page(continuation, head, starts):
+    assert _starts_the_page(continuation, head) is starts
+
+
+REVLIMID_P28 = (
+    'Table 1. ADRs reported in clinical trials in patients with multiple myeloma treated with lenalidomide '
+    'maintenance therapy Gastrointestinal disorders Very common Diarrhoea'
+)
+REVLIMID_P29 = (
+    'Musculoskeletal and connective tissue disorders Very common Muscle spasms '
+    'Table 2. ADRs reported in clinical studies in patients with multiple myeloma treated with lenalidomide in '
+    'combination with bortezomib and dexamethasone, dexamethasone, or melphalan and prednisone '
+    'Infections and infestations Very common Pneumonia◊, ◊◊, Upper respiratory tract infection◊'
+)
+REVLIMID_P28_CAPTION = REVLIMID_P28.split(' Gastrointestinal', maxsplit=1)[0]
+REVLIMID_P29_CAPTION = REVLIMID_P29[REVLIMID_P29.index('Table 2') : REVLIMID_P29.index(' Infections')]
+
+
+def test_runs_disagreeing_on_the_table_take_the_caption_nearest_before_the_context():
+    # Revlimid p29: one run files Pneumonia under Table 1, another under Table 2, whose caption p29 prints above it
+    revlimid = 'EMEA/H/C/001'
+    units = [unit(page=28, text=REVLIMID_P28, product=revlimid), unit(page=29, text=REVLIMID_P29, product=revlimid)]
+    table_1 = {'table_location': 'Gastrointestinal disorders', 'table_number': 'Table 1'}
+    rows = [
+        row(
+            'key-1-28',
+            1,
+            [event('Diarrhoea', 'Diarrhoea', 'very common', table_caption=REVLIMID_P28_CAPTION, **table_1)],
+        ),
+        row('key-1-29', 1, [event('Pneumonia', 'Pneumonia◊, ◊◊', 'very common', **table_1)]),
+        row(
+            'key-1-29',
+            2,
+            [
+                event(
+                    'Pneumonia',
+                    'Pneumonia◊, ◊◊',
+                    'very common',
+                    table_location='Infections and infestations',
+                    table_number='Table 2',
+                    table_caption=REVLIMID_P29_CAPTION,
+                )
+            ],
+        ),
+    ]
+    contexts, _ = layers(rows, units)
+    numbers = dict(zip(contexts['adverseEvent'], contexts['tableNumber'], strict=True))
+    assert numbers == {'Diarrhoea': 'Table 1', 'Pneumonia': 'Table 2'}
+
+
+# R4 (Task 12h): S2 and S3
+REVLIMID_TABLE_2_CAPTION = (
+    'Table 2. ADRs reported in clinical studies in patients with multiple myeloma treated with lenalidomide in '
+    'combination with bortezomib and dexamethasone, dexamethasone, or melphalan and prednisone'
+)
+REVLIMID_TYPES = {REVLIMID_TABLE_2_CAPTION: ('combination', ['bortezomib', 'dexamethasone', 'melphalan', 'prednisone'])}
+
+
+def test_a_cell_read_without_its_caption_does_not_outvote_the_caption_s_combination():
+    # Revlimid p30: one run reads Arrhythmia in Table 2 with its caption, another without any treatment
+    table = {'tableLocation': 'Cardiac disorders', 'tableNumber': 'Table 2'}
+    contexts = [
+        ctx(
+            '30', 'Arrhythmia', frequencyWord='uncommon', captionText=REVLIMID_TABLE_2_CAPTION, agreement=0.67, **table
+        ),
+        ctx('30', 'Arrhythmia', frequencyWord='uncommon', agreement=1.0, **table),
+    ]
+    row = summary(contexts, inn='lenalidomide', read=regimens(alone=True, partners=[]), types=REVLIMID_TYPES).row(
+        0, named=True
+    )
+    assert row['attribution'] == 'combination'
+
+
+def test_a_list_stating_nothing_does_not_make_an_all_combination_row_the_product_s():
+    # Revlimid p40 "Haemorrhagic disorders … rectal haemorrhage": its banded rows are all Table 2's
+    contexts = [
+        ctx(
+            '31',
+            'Rectal haemorrhage',
+            frequencyWord='common',
+            tableLocation='Gastrointestinal disorders',
+            tableNumber='Table 2',
+            captionText=REVLIMID_TABLE_2_CAPTION,
+        ),
+        ctx('40', 'Rectal haemorrhage', evidenceQuote='haemorrhagic disorders (e.g. epistaxis, rectal haemorrhage)'),
+    ]
+    rows = summary(contexts, inn='lenalidomide', read=regimens(alone=True, partners=[]), types=REVLIMID_TYPES)
+    assert rows.select('attribution', 'frequencyCategory').row(0) == ('combination', 'common')
+
+
+def test_a_row_with_its_own_context_never_takes_a_combination_band_on_a_drug_alone_label():
+    # Opdivo: a monotherapy prose mention without a band, very common only in a combination table
+    combination = 'Nivolumab in combination with ipilimumab'
+    contexts = [
+        ctx('20', 'Hypothyroidism', treatmentDescription='nivolumab monotherapy'),
+        ctx(
+            '30',
+            'Hypothyroidism',
+            frequencyWord='very common',
+            tableLocation='Table 19',
+            tableNumber='Table 19',
+            captionText=combination,
+        ),
+    ]
+    row = summary(
+        contexts,
+        inn='nivolumab',
+        read=regimens(alone=True, partners=[]),
+        types={combination: ('combination', ['ipilimumab'])},
+    ).row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', None)
+
+
+def test_a_footnote_member_takes_its_parent_cell_s_band():
+    # Sprycel Table 5 footnote "a includes decreased appetite": common there, very common in Table 7's combination
+    combination = 'dasatinib in combination with chemotherapy'
+    contexts = [
+        ctx(
+            '10',
+            'Appetite disturbances',
+            frequencyWord='common',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '11',
+            'Decreased appetite',
+            eventRole='manifestation',
+            parentEvent='Appetite disturbances',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            evidenceQuote='a Includes decreased appetite',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '14',
+            'Decreased appetite',
+            frequencyWord='very common',
+            tableLocation='Table 7',
+            tableNumber='Table 7',
+            captionText=combination,
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(
+        contexts,
+        inn='dasatinib',
+        read=regimens(alone=True, partners=[]),
+        types={combination: ('combination', ['chemotherapy'])},
+    )
+    row = rows.filter(pl.col('adverseEvent') == 'Decreased appetite').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'common')
+
+
+IBRANCE_POOLED_CAPTION = (
+    'Adverse reactions based on pooled dataset from 3 randomised studies (N=872) and during post-marketing experience'
+)
+
+
+def test_one_cell_read_with_two_wordings_of_its_caption_s_regimen_is_one_entry():
+    # Ibrance Table 4 neutropenia: runs word the pooled caption differently; neither caption text is a treatment
+    cell = {
+        'frequencyWord': 'very common',
+        'frequencyPercent': 80.6,
+        'tableLocation': 'Table 4',
+        'tableNumber': 'Table 4',
+    }
+    contexts = [
+        ctx('9', 'Neutropenia', captionText=IBRANCE_POOLED_CAPTION, agreement=0.67, **cell),
+        ctx(
+            '9',
+            'Neutropenia',
+            captionText='Adverse reactions based on pooled dataset from 3 randomised studies',
+            agreement=0.33,
+            **cell,
+        ),
+    ]
+    types = {
+        IBRANCE_POOLED_CAPTION: ('pooled', []),
+        'Adverse reactions based on pooled dataset from 3 randomised studies': ('pooled', []),
+    }
+    entries = summary(contexts, inn='palbociclib', read=regimens(alone=False, partners=['letrozole']), types=types).row(
+        0, named=True
+    )['frequencyByPopulation']
+    assert [(e['regimenType'], e['treatmentDescription'], e['agreement']) for e in entries] == [('pooled', None, 0.67)]
+
+
+def test_a_member_s_own_band_beats_its_parent_s_and_its_context_states_none():
+    # Xerava: "Infusion site reactions" common; its member "infusion site thrombosis" is uncommon in its own row
+    contexts = [
+        ctx(
+            '5',
+            'Infusion site reactions',
+            frequencyWord='common',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '5',
+            'Infusion site thrombosis',
+            eventRole='manifestation',
+            parentEvent='Infusion site reactions',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            smpcId='P1#1',
+            evidenceQuote='includes infusion site thrombosis',
+        ),
+        ctx(
+            '5',
+            'Infusion site thrombosis',
+            frequencyWord='uncommon',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '5',
+            'Infusion site phlebitis',
+            eventRole='manifestation',
+            parentEvent='Infusion site reactions',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            smpcId='P1#1',
+            evidenceQuote='includes infusion site phlebitis',
+        ),
+    ]
+    labelled_contexts = labelled(contexts, inn='eravacycline', read=regimens(alone=True, partners=[]))
+    member = labelled_contexts.filter(pl.col('adverseEvent') == 'Infusion site phlebitis').row(0, named=True)
+    assert (member['frequencyWord'], member['parentBand']) == (None, 'common')
+    rows = summary(contexts, inn='eravacycline', read=regimens(alone=True, partners=[]))
+    bands = dict(zip(rows['adverseEvent'], rows['frequencyCategory'], strict=True))
+    assert bands['Infusion site thrombosis'] == 'uncommon' and bands['Infusion site phlebitis'] == 'common'
+
+
+def test_a_member_s_own_percentage_beats_its_parent_s_band():
+    # Sprycel: Table 5 footnote "a includes decreased appetite" (common) and decreased appetite's own 15%
+    contexts = [
+        ctx(
+            '10',
+            'Appetite disturbances',
+            frequencyWord='common',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '11',
+            'Decreased appetite',
+            eventRole='manifestation',
+            parentEvent='Appetite disturbances',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            evidenceQuote='a Includes decreased appetite',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '12',
+            'Decreased appetite',
+            frequencyPercent=15.0,
+            treatmentDescription='dasatinib monotherapy',
+            evidenceQuote='decreased appetite was reported in 15% of patients',
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(contexts, inn='dasatinib', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Decreased appetite').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_word_naming_no_band_leaves_its_parent_s_band():
+    # Humira: "injection site reactions (erythema, …)" very common; a passage calls erythema "most commonly reported"
+    contexts = [
+        ctx(
+            '18',
+            'Injection site reactions',
+            frequencyWord='very common',
+            tableLocation='Table 7',
+            tableNumber='Table 7',
+            treatmentDescription='adalimumab',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '18',
+            'Erythema',
+            eventRole='manifestation',
+            parentEvent='Injection site reactions',
+            tableLocation='Table 7',
+            tableNumber='Table 7',
+            evidenceQuote='injection site reactions (erythema and/or itching, haemorrhage, pain or swelling)',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '60',
+            'Erythema',
+            frequencyWord='most commonly reported',
+            treatmentDescription='adalimumab',
+            evidenceQuote='injection site reactions (erythema, itching, haemorrhage, pain or swelling) were the most '
+            'commonly reported',
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(contexts, inn='adalimumab', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Erythema').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_graded_percentage_leaves_its_parent_s_band():
+    # Sprycel: anaemia is a member of a very common parent; its own rates are grade 3/4 only, which head no row
+    contexts = [
+        ctx(
+            '10',
+            'Myelosuppression',
+            frequencyWord='very common',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '11',
+            'Anaemia',
+            eventRole='manifestation',
+            parentEvent='Myelosuppression',
+            tableLocation='Table 5',
+            tableNumber='Table 5',
+            evidenceQuote='a Includes anaemia',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '19',
+            'Anaemia',
+            frequencyPercent=13.0,
+            severity='CTC grade 3/4',
+            tableLocation='Table 8',
+            tableNumber='Table 8',
+            treatmentDescription='dasatinib monotherapy',
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(contexts, inn='dasatinib', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Anaemia').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_pooled_rate_leaves_its_parent_s_band():
+    # Tecvayli: confusional state is a member of encephalopathy (common); its own 1.2% is a pooled rate
+    pooled = 'monotherapy and combination therapy'
+    contexts = [
+        ctx(
+            '18',
+            'Encephalopathy',
+            frequencyWord='common',
+            tableLocation='Table 3',
+            tableNumber='Table 3',
+            treatmentDescription='teclistamab',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '18',
+            'Confusional state',
+            eventRole='manifestation',
+            parentEvent='Encephalopathy',
+            tableLocation='Table 3',
+            tableNumber='Table 3',
+            evidenceQuote='Encephalopathy includes confusional state',
+            smpcId='P1#1',
+        ),
+        ctx(
+            '19',
+            'Confusional state',
+            frequencyPercent=1.2,
+            eventRole='manifestation',
+            parentEvent='ICANS',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+            evidenceQuote='The most frequent clinical manifestations of ICANS were confusional state (1.2%)',
+        ),
+    ]
+    rows = summary(contexts, inn='teclistamab', read=regimens(alone=True, partners=[]), types={pooled: ('pooled', [])})
+    row = rows.filter(pl.col('adverseEvent') == 'Confusional state').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory'], row['frequencyCategoryRegimen']) == (
+        'product',
+        'common',
+        None,
+    )
+
+
+def test_a_member_with_only_post_marketing_contexts_takes_its_parent_s_band():
+    # Degevma: coma is a member of hypocalcaemia (very common); no context of its own states a band
+    contexts = [
+        ctx(
+            '8',
+            'Hypocalcaemia',
+            frequencyWord='very common',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription='denosumab',
+            smpcId='P1#1',
+            source='postmarketing',
+        ),
+        ctx(
+            '8',
+            'Coma',
+            eventRole='manifestation',
+            parentEvent='Hypocalcaemia',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            evidenceQuote='hypocalcaemia (including coma)',
+            smpcId='P1#1',
+            source='postmarketing',
+        ),
+    ]
+    rows = summary(contexts, inn='denosumab', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Coma').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'very common')
+
+
+def test_a_member_s_own_band_in_a_pooled_table_beats_its_parent_s_band():
+    # Bonviva: dysphagia is uncommon in its own row and a member of oesophagitis (common), both in a pooled table
+    pooled = 'Bonviva 150 mg once monthly or ibandronic acid 2.5 mg daily'
+    contexts = [
+        ctx(
+            '7',
+            'Oesophagitis',
+            frequencyWord='common',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+        ),
+        ctx(
+            '7',
+            'Dysphagia',
+            eventRole='manifestation',
+            parentEvent='Oesophagitis',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            evidenceQuote='oesophagitis including dysphagia',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+        ),
+        ctx(
+            '7',
+            'Dysphagia',
+            frequencyWord='uncommon',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription=pooled,
+            smpcId='P1#1',
+        ),
+    ]
+    rows = summary(
+        contexts, inn='ibandronic acid', read=regimens(alone=True, partners=[]), types={pooled: ('pooled', [])}
+    )
+    row = rows.filter(pl.col('adverseEvent') == 'Dysphagia').row(0, named=True)
+    assert (row['attribution'], row['frequencyCategory']) == ('product', 'uncommon')
+
+
+def test_a_grade_3_4_band_never_sets_the_headline():
+    # Revlimid: herpes zoster is common only in Table 1's grade 3-4 column; Table 6 lists it, not known, in a member
+    # of "Viral infections, including …"; a severity-restricted band never heads the row (D41)
+    viral = 'Viral infections, including herpes zoster and hepatitis B virus reactivation'
+    contexts = [
+        ctx(
+            '28',
+            'Herpes zoster',
+            frequencyWord='common',
+            severity='Grade 3-4',
+            source='clinical_trial',
+            tableLocation='Table 1',
+            tableNumber='Table 1',
+            treatmentDescription='lenalidomide maintenance therapy',
+            evidenceQuote='Herpes zoster◊',
+        ),
+        ctx(
+            '37',
+            'Herpes zoster',
+            frequencyWord='not known',
+            eventRole='manifestation',
+            parentEvent='Viral infections',
+            source='postmarketing',
+            tableLocation='Table 6',
+            tableNumber='Table 6',
+            treatmentDescription='patients treated with lenalidomide',
+            evidenceQuote=viral,
+        ),
+    ]
+    rows = summary(contexts, inn='lenalidomide', read=regimens(alone=True, partners=[]))
+    row = rows.filter(pl.col('adverseEvent') == 'Herpes zoster').row(0, named=True)
+    assert row['attribution'] == 'product'
+    assert row['frequencyCategory'] != 'common'
+    assert row['frequencyCategory'] == 'not known'

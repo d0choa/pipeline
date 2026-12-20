@@ -1457,13 +1457,13 @@ steps:
           quoteFromPage: -0.3181
           n_pages: 0.0157
 
-  # The 100-product sample of side_effects_ema (decision D24): same transformer over
-  # input/ema/sample-100.jsonl, into its own dataset
+  # The sample of side_effects_ema (decision D24): same transformer over input/ema/sample-c.jsonl
+  # (the 100-product sample and the labels plan C lists), into its own dataset
   side_effects_ema_sample:
     - name: transform side_effects_ema_sample
       transformer: clinical_mira.side_effects_ema
       source:
-        manifest: input/ema/sample-100.jsonl
+        manifest: input/ema/sample-c.jsonl
         pdf_dir: input/ema/pdf
       destination:
         side_effects: side_effects_sample
@@ -1471,7 +1471,7 @@ steps:
         store_uri: gs://side_effects_staging/store
         snapshot: '{{snapshot}}'
         judge_sample_share: 0.1
-        # Humira and Ganfort, newly located, need 78 unit-runs before their retries and halves
+        # standing guards; set from the pending count for each run
         max_compute: 200
         max_judge: 600
         confidence_model: *side_effects_confidence_model

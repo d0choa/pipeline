@@ -1,0 +1,8 @@
+/home/dev/pipeline-side-effects/.worktrees/se-plan-1/pts/.venv/lib/python3.12/site-packages/platformdirs/api.py:459: RuntimeDirWarning: XDG_RUNTIME_DIR is not set, falling back to /run/user/1017
+  return Path(self.user_runtime_dir)
+full arm, union                                 {'events': [0.884, 0.735], 'category': [0.91, 0.727], 'percent': [0.725, 0.902]}
+full arm, reactions only                        {'events': [0.844, 0.857], 'category': [0.91, 0.741], 'percent': [0.714, 0.91]}
+default arm, union                              {'events': [0.828, 0.727], 'category': [0.881, 0.731], 'percent': [0.725, 0.902]}
+default arm, reactions only                     {'events': [0.793, 0.857], 'category': [0.881, 0.743], 'percent': [0.714, 0.91]}
+gold run on original PDFs (2e), union           {'events': [0.839, 0.747], 'category': [0.924, 0.862], 'percent': [0.867, 0.917]}
+gold run on original PDFs (2e), reactions only  {'events': [0.808, 0.887], 'category': [0.924, 0.881], 'percent': [0.855, 0.94]}
