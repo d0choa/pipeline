@@ -577,3 +577,195 @@ it is flagged for David.
 
 **Cost if wrong:** Part B merges with a small percent-precision dip that David may want reverted.
 `research/2026-12-17-part-b-rebuild.md`.
+
+## D59 — Schema and prompt v8: table structure on every context, and the drug alone recorded
+
+2026-12-17 · David (Part C design), with Ines's review · Extraction prompt `extract_v8` adds these fields to each
+context, as the page writes them:
+- `table_number`, `table_caption` and `column_header`;
+- `row_marks`;
+- `term_as_written`, the term as printed whenever `adverse_event` differs from it.
+
+Each page also gives two lists:
+- `footnotes`, with marker, text and table number;
+- `scope_statements`, with text, treatment, source and `applies_to`: a table, the `following text` or the `section`.
+
+`treatment_description` also records the drug given alone ("capecitabine monotherapy"). A component of a fixed
+combination (Akynzeo's "palonosetron alone") is never a drug-alone context. Conditions written into a term move to
+the population, treatment or dose fields. The v7 revision stays pinned. On the sample, v8 costs $0.00327 per unit-run,
+1.42 times v7. `research/2026-12-18-part-c-sample.md`.
+
+## D60 — Scope statements are carried in page order; label defaults fill; provenance on every context
+
+2026-12-17 · David (Part C design), controller rulings T6, T7 · The summary carries each scope statement over the
+contexts it covers, on its page and the following ones, until a statement at the same level replaces it. Treatment
+and source carry independently (T6 C2).
+
+Precedence, nearest first:
+1. the context's own text;
+2. its row's footnote;
+3. its column header;
+4. its table's caption or lead-in;
+5. a heading or following-text scope;
+6. the section scope;
+7. the main-regimen read;
+8. section 4.1.
+
+The last two fill a regimen and never override one that is stated. D54 still holds over them.
+
+Every context records `treatmentFrom` and `sourceFrom`. A row that restates a structural level's scope is credited to
+that level (T7 C1). A caption naming both sources gives `unspecified` (T6 C3).
+
+## D61 — Footnote marks join to the page's footnotes in code
+
+2026-12-17 · David (Part C design), rulings 12c · A row's marks join to the footnotes by marker and table number:
+first on the page, then on the pages before and after in the same section. A null-keyed footnote off the page is
+accepted from the nearest page, forward first. An "includes" footnote expands into manifestation contexts of its
+parent, and a member must be a term ("fatal outcome" and "grade 3" are not). On the sample, 0.938 of marks are
+resolved (bar 0.90).
+
+## D62 — Typing precedence and what a footnote says
+
+2026-12-17 · David (Part C design), controller rulings T7, T8 · Captions, column headers, resolved footnote texts and
+scope statements are typed with the regimen typing, `regimen_type_v2` since R3. A footnote's `footnoteSays` is one of:
+- `combination_only`;
+- `component_alone`;
+- `postmarketing`;
+- `not_components`.
+
+It sets the context's attribution or source. A footnote that says only `postmarketing` or `not_components` states no
+regimen, and it is skipped in the treatment walk. Since R4 a footnote wins the treatment level only when it states a
+regimen: a `combination_only` or `component_alone` reading, typed partners, a regimen word, or a substance of a fixed
+combination.
+
+## D63 — The headline counts every non-combination context (replaces D46's block rule)
+
+2026-12-17 · Ines and David (Part C design) · Unstated, `alone` and main-regimen contexts vote for the headline.
+Combination, sequence, comparator and component contexts do not.
+- **Safety net:** an unstated context in a table, keyed `(smpcId, tableNumber)`, whose rated typed contexts are all
+  combination follows the table.
+- **No page fallback** (T8 rulings).
+- The leak gate held at R4: 0 of 40.
+
+On the sample, the 1,700-row set D46 left without a headline now has 0.869 with a product headline or a
+combination-scoped band.
+
+## D64 — Intake: formerly authorised medicines, the 31 dropped products, one document per medicine, incremental download
+
+2026-12-17 · David (Part C design), controller ruling T1 · The EMA intake:
+- keeps D45's statuses: Authorised, Withdrawn, Lapsed, Expired, Revoked and Suspended;
+- adds `medicineStatus`, `authorisationDate` and `endDate`;
+- strips document numbers and falls back to the EPAR slug, so the 31 dropped products join;
+- accepts `_en.pdf-<n>` URLs;
+- copies forward PDFs unchanged since the previous staging version, and retries failed downloads in a second pass.
+
+**One document per medicine.** When two eligible rows resolve to one document, the row whose EPAR slug is the file's
+keeps it, else the authorised one. The other row gets no document.
+
+The 2026-12-18 intake has 1,958 labels: 1,574 authorised and 384 formerly authorised. 1,474 were copied and 484
+fetched, in 71 minutes. Docetaxel Mylan 002317 is not in it: its label is filed under a never-authorised sibling. The
+rule for that case is a prerequisite of the full run (backlog).
+
+## D65 — A capped half is split into quarters; a capped quarter is terminal
+
+2026-12-17 · Part C design, Task 4 (amends D56) · A half-page that stops at `max_tokens` is split again into quarters.
+A unit-run is done when every leaf of its split tree is stored, `ok` or capped. A capped quarter is terminal. The
+first-page SmPC count falls back to pdfplumber when pdfium finds no start (Pomalidomide Teva 006302). On the sample, 0
+products failed, 58 of 2,181 unit-runs were capped (2.7%), and 1 was quartered.
+
+## D66 — `regimenAmbiguous`: a table that lists several regimens gives no headline to unmarked rows
+
+2026-12-19 · controller ruling (R3, Task 12f) · Kaftrio's and Symkevi's Table 4 lead-in names several regimens and no
+column names a substance. In such a table, a marked row whose text repeats its footnote takes the footnote's regimen.
+Any other row is `regimenAmbiguous`, a new Boolean context column:
+- typed `pooled` from the caption;
+- attributed `component` when every other listed regimen names only some of the product's substances, else
+  `combination`;
+- never in a headline.
+
+Kaftrio and Kalydeco attribution is 96.6% at R3 and R4, against 76.4% at 12d. **Cost if wrong:** one schema
+column.
+
+## D67 — `parentBand`: a bandless table member shows its parent cell's band
+
+2026-12-19 · controller (R4 S3, fix round 1) · A table member with no band of its own (a footnote "includes" member, an
+"(including X)" item) carries its parent cell's band as a new context column, `parentBand`. The summary uses it only
+when the row states no rate of the product's own, as a band or a percent. A parent band never overrides a row's own
+percentage. The member's own `frequencyWord` stays empty.
+
+Readers accepted the bands as the parent's. They asked that the headline say it is the parent's: 117 such rows on the
+batch A labels, 24 Ibrance members, and Ines question 1. That display question is in the backlog.
+
+## D68 — A scope naming only the product takes the main regimen, and never backs `hasDrugAloneData`
+
+2026-12-19 · Ines (I2, 2026-12-18), refined by R4 S4a · A row, caption, heading or section text that names only the
+product, its brand, or every substance ("insulin icodec/semaglutide") states the product, not a regimen. It takes the
+label's main regimen at its own level:
+- `alone` when `hasDrugAloneData` is true from other evidence;
+- else `combination` with the read's partners (Myocet, with cyclophosphamide);
+- nothing when the read is null.
+
+Such a context never raises `hasDrugAloneData` itself. A product-only row yields to a nearer column, caption or
+footnote that states a regimen.
+
+The rule moved these rows to `product`: Qarziba 290, Paxlovid 11, Biopoin 7 and Oyavas 15. All are right by reader E.
+
+## D69 — A caption-less table page continues the last table opened
+
+2026-12-19 · controller (R4 S1) · A page with no caption continues the table opened last in page order: an earlier
+page's table opens at the top of the page, and a new table opens where the page first prints its number. Before, an
+unplaced quote at the page end let Table 1 win. When runs disagree on `tableNumber`, the table whose caption is nearest
+before the context wins. Revlimid p30–32 now continue Table 2: 147 of 148 rows are right.
+
+## D70 — A context that states nothing cannot make a row `product` beside stated combination contexts
+
+2026-12-19 · controller (R4 S2) · A `product` context that is `unstated` with no `treatmentFrom` is muted: it gives
+entries but no vote, when either:
+- its cell (same page, table and row) has a caption-typed combination context; or
+- every rate-stating context of its row is `combination`.
+
+The row stays `combination`. D54 holds.
+
+## D71 — No headline from a combination band when the row has a drug-alone context
+
+2026-12-19 · controller (R4 S3) · On a label with drug-alone data, a product row with a `product` or `alone` context
+takes no combination fallback: its headline is null rather than a partner table's band. Revlimid's combination
+headlines went from 9 to 0, Opdivo's from 11 to 0, and Sprycel's decreased appetite is `common` from its own table.
+
+## D72 — Term spelling variants merge on `termCanonical` before rows group
+
+2026-12-19 · controller (R4 S5, deviation accepted) · Before rows group, the event key merges:
+- leuco/leuko and poenia/penia spellings;
+- abbreviation plurals (MDSs);
+- "syndromes" with its singular;
+- "(including …)" and "(incl. …)" suffixes, which `termAsWritten` keeps;
+- "tumour flare reaction" with "tumour flare".
+
+The design's guard against merging terms that ground to different EFO ids is not built, because the step has no EFO
+ids. The merge keys on `termCanonical`, which keeps distinct canonical terms apart. **Cost if wrong:** judge verdicts
+lost on merged rows, which the judge gate would show.
+
+## D73 — The scope gate is scored on the regimen; the level is reported
+
+2026-12-19 · David approved with R3 ("Go again with your recommendation") · The readers' scope gate (95%) counts a
+context right when the regimen the label states for it is carried. Whether `treatmentFrom` names the right level is
+reported but not gated. The model often writes the stating sentence into `headingText`, so a strict reading fails on
+provenance with no summary cost: Ultibro 0 of 40, Kalydeco about 27 of 50. At R4: 395 of 413 = 95.6% on regimen.
+Strictly, batch B is about 138 of 210.
+
+## D74 — The Part C sample is accepted on David's bar readings; the full run is requested
+
+2026-12-20 · controller, on David's bar readings of 2026-12-18 and 2026-12-19 · After R4 (snapshot
+`3c6af1d4089c-p45779531`, logic 14) the sample's reader gates and rule-level gates pass. Under David's readings:
+- `tableNumber` counts numbered tables only (0.981);
+- a combination-scoped band counts as recovered in the 1,700-row set (0.869);
+- Revlimid's combination tables are accepted under D46 once the readers confirm them. They did: 147 of 148.
+
+Still failing:
+- OnSIDES default-arm recall with Revlimid: 0.692 against 0.765. Without Revlimid it is 0.808, level with A.
+- The concept arms without Revlimid, −0.016 and −0.012, from Akynzeo's components.
+- Gold events and percent precision, which are extraction-level and wait for the deferred v9.
+- The judge and Tecentriq recall, which were not measured.
+
+All these go to David with the full-run request. Plan C spent $9.89 of $15. **Cost if wrong:** a full run whose
+concept-arm or gold-precision shortfall David would not accept. `research/2026-12-18-part-c-sample.md`.
