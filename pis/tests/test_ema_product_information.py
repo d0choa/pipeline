@@ -357,7 +357,7 @@ def test_side_effects_ema_step_parses() -> None:
     assert spec.max_concurrency == 2
     assert spec.medicines_url.endswith('medicines_json-report_en.json')
     assert spec.documents_url.endswith('epar_documents_json-report_en.json')
-    assert spec.previous == 'gs://side_effects_staging/ema/2026-12-10/input/ema'
+    assert spec.previous == 'gs://side_effects_staging/ema/2026-12-18/input/ema'
 
 
 def test_side_effects_ema_step_runs_and_writes_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
